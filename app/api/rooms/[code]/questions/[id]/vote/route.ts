@@ -1,4 +1,4 @@
-import { castVote, withdrawVote } from "@/lib/db/vote";
+import { castVote } from "@/lib/db/vote";
 import { castVoteBodySchema, isValidUuid } from "@/lib/validation/vote";
 import {
   dbErrorResponse,
@@ -50,32 +50,4 @@ export async function PUT(
   }
 
   return jsonResponse({ status: "ok", myAnswer: parsedBody.data.answer });
-}
-
-export async function DELETE(
-  request: Request,
-  { params }: { params: Promise<{ code: string; id: string }> },
-) {
-  const { code, id } = await params;
-
-  const tokenCheck = readRequiredVoteTokenHash(request);
-  if (!tokenCheck.ok) {
-    return tokenCheck.response;
-  }
-
-  if (!isValidUuid(id)) {
-    return jsonResponse({ error: "not_found" }, 404);
-  }
-
-  const roomCheck = await resolveRoom(code);
-  if (!roomCheck.ok) {
-    return roomCheck.response;
-  }
-
-  const result = await withdrawVote(roomCheck.room.id, id, tokenCheck.tokenHash);
-  if (!result.ok) {
-    return dbErrorResponse(result.reason);
-  }
-
-  return jsonResponse({ status: "ok", myAnswer: null });
 }

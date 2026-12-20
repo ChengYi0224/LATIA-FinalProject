@@ -26,7 +26,7 @@ export function mapDbResultString(
   result: string,
 ): Exclude<
   DbMutationFailure,
-  "invalid_input" | "forbidden" | "unauthorized" | "conflict"
+  "already_voted" | "invalid_input" | "forbidden" | "unauthorized" | "conflict"
 > | "ok" {
   switch (result) {
     case "ok":
@@ -46,6 +46,8 @@ export function mapDbFailureToHttp(reason: DbMutationFailure): HttpErrorDescript
   switch (reason) {
     case "not_found":
       return { status: 404, error: "not_found" };
+    case "already_voted":
+      return { status: 409, error: "already_voted" };
     case "revealed":
       return { status: 409, error: "revealed" };
     case "room_closed":

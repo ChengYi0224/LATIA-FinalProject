@@ -28,6 +28,7 @@ export interface QuestionRecord {
 
 export type DbMutationFailure =
   | "not_found"
+  | "already_voted"
   | "revealed"
   | "room_closed"
   | "full"
@@ -79,11 +80,6 @@ export interface VoteDb {
     questionId: string,
     tokenHash: Sha256Hex,
     answer: VoteAnswer,
-  ): Promise<VoteMutationResult>;
-  withdrawVote(
-    roomId: string,
-    questionId: string,
-    tokenHash: Sha256Hex,
   ): Promise<VoteMutationResult>;
   revealQuestion(roomId: string, questionId: string): Promise<RevealQuestionResult>;
   broadcastRoomRevealed(roomCode: string): Promise<void>;

@@ -103,31 +103,6 @@ export function createVoteDb(client?: SupabaseClient): VoteDb {
     return null;
   }
 
-  async function runVoteRpc(
-    roomId: string,
-    questionId: string,
-    fn: "cast_vote" | "withdraw_vote",
-    params: Record<string, unknown>,
-  ): Promise<VoteMutationResult> {
-    const guardError = await ensureQuestionInRoom(roomId, questionId);
-    if (guardError) {
-      return guardError;
-    }
-
-    const { data, error } = await resolveClient().rpc(fn, params);
-    if (error) {
-      logDbError(fn, error.code);
-      return { ok: false, reason: mapPgErrorCode(error.code) };
-    }
-
-    const mapped = mapDbResultString(String(data));
-    if (mapped === "ok") {
-      return { ok: true };
-    }
-
-    return { ok: false, reason: mapped };
-  }
-
   async function getRoomByCode(
     code: string,
   ): Promise<RoomQueryResult | DbErrorResult> {
@@ -219,22 +194,35 @@ export function createVoteDb(client?: SupabaseClient): VoteDb {
     tokenHash: Sha256Hex,
     answer: VoteAnswer,
   ): Promise<VoteMutationResult> {
-    return runVoteRpc(roomId, questionId, "cast_vote", {
+    const guardError = await ensureQuestionInRoom(roomId, questionId);
+    if (guardError) {
+      return guardError;
+    }
+
+    const existing = await getMyVote(questionId, tokenHash);
+    if (!existing.ok) {
+      return existing;
+    }
+    if (existing.answer !== null) {
+      return { ok: false, reason: "already_voted" };
+    }
+
+    const { data, error } = await resolveClient().rpc("cast_vote", {
       p_question_id: questionId,
       p_token_hash: tokenHash,
       p_answer: answer,
     });
-  }
+    if (error) {
+      logDbError("cast_vote", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
 
-  async function withdrawVote(
-    roomId: string,
-    questionId: string,
-    tokenHash: Sha256Hex,
-  ): Promise<VoteMutationResult> {
-    return runVoteRpc(roomId, questionId, "withdraw_vote", {
-      p_question_id: questionId,
-      p_token_hash: tokenHash,
-    });
+    const mapped = mapDbResultString(String(data));
+    if (mapped === "ok") {
+      return { ok: true };
+    }
+
+    return { ok: false, reason: mapped };
   }
 
   async function revealQuestion(
@@ -300,7 +288,6 @@ export function createVoteDb(client?: SupabaseClient): VoteDb {
     getMyVote,
     getQuestionTurnout,
     castVote,
-    withdrawVote,
     revealQuestion,
     broadcastRoomRevealed,
   };
@@ -313,6 +300,5 @@ export const getQuestionsByRoom = defaultDb.getQuestionsByRoom;
 export const getMyVote = defaultDb.getMyVote;
 export const getQuestionTurnout = defaultDb.getQuestionTurnout;
 export const castVote = defaultDb.castVote;
-export const withdrawVote = defaultDb.withdrawVote;
 export const revealQuestion = defaultDb.revealQuestion;
 export const broadcastRoomRevealed = defaultDb.broadcastRoomRevealed;

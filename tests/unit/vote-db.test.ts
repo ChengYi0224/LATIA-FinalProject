@@ -81,6 +81,10 @@ describe("資料庫錯誤與回傳對照", () => {
     expect(mapPgErrorCode("99999")).toBe("internal_error");
 
     expect(mapDbFailureToHttp("not_found").status).toBe(404);
+    expect(mapDbFailureToHttp("already_voted")).toEqual({
+      status: 409,
+      error: "already_voted",
+    });
     expect(mapDbFailureToHttp("revealed").status).toBe(409);
     expect(mapDbFailureToHttp("room_closed").status).toBe(409);
     expect(mapDbFailureToHttp("full").status).toBe(409);
@@ -183,7 +187,7 @@ describe("投票資料層", () => {
     expect(res).toEqual({ ok: false, reason: "internal_error" });
   });
 
-  it("題目屬於該房間時才呼叫 cast_vote、withdraw_vote、reveal_question", async () => {
+  it("題目屬於該房間且未投過時才呼叫 cast_vote，並可呼叫 reveal_question", async () => {
     const fake = createFakeClient({
       from: () => ({
         maybeSingle: {
@@ -192,6 +196,9 @@ describe("投票資料層", () => {
         },
       }),
       rpc: (fn) => {
+        if (fn === "my_vote") {
+          return { data: null, error: null };
+        }
         if (fn === "reveal_question") {
           return {
             data: { result: "ok", outcome: "passed", closing_text: "可以散了" },
@@ -206,9 +213,6 @@ describe("投票資料層", () => {
     expect(await db.castVote(ROOM_ID, QUESTION_ID, TOKEN_HASH, "yes")).toEqual({
       ok: true,
     });
-    expect(await db.withdrawVote(ROOM_ID, QUESTION_ID, TOKEN_HASH)).toEqual({
-      ok: true,
-    });
     expect(await db.revealQuestion(ROOM_ID, QUESTION_ID)).toEqual({
       ok: true,
       outcome: "passed",
@@ -216,6 +220,10 @@ describe("投票資料層", () => {
     });
 
     expect(fake.rpcCalls[0]).toEqual({
+      fn: "my_vote",
+      params: { p_question_id: QUESTION_ID, p_token_hash: TOKEN_HASH },
+    });
+    expect(fake.rpcCalls[1]).toEqual({
       fn: "cast_vote",
       params: {
         p_question_id: QUESTION_ID,
@@ -223,14 +231,62 @@ describe("投票資料層", () => {
         p_answer: "yes",
       },
     });
-    expect(fake.rpcCalls[1]).toEqual({
-      fn: "withdraw_vote",
-      params: { p_question_id: QUESTION_ID, p_token_hash: TOKEN_HASH },
-    });
     expect(fake.rpcCalls[2]).toEqual({
       fn: "reveal_question",
       params: { p_question_id: QUESTION_ID },
     });
+  });
+
+  it("同一題已投過時，castVote 直接回 already_voted 且不呼叫 cast_vote", async () => {
+    const fake = createFakeClient({
+      from: () => ({
+        maybeSingle: {
+          data: { id: QUESTION_ID, room_id: ROOM_ID },
+          error: null,
+        },
+      }),
+      rpc: (fn) => {
+        if (fn === "my_vote") {
+          return { data: "yes", error: null };
+        }
+        return { data: "ok", error: null };
+      },
+    });
+
+    const db = createVoteDb(fake.client);
+    const res = await db.castVote(ROOM_ID, QUESTION_ID, TOKEN_HASH, "no");
+
+    expect(res).toEqual({ ok: false, reason: "already_voted" });
+    expect(fake.rpcCalls).toEqual([
+      {
+        fn: "my_vote",
+        params: { p_question_id: QUESTION_ID, p_token_hash: TOKEN_HASH },
+      },
+    ]);
+  });
+
+  it("castVote 查 my_vote 失敗時回傳錯誤且不呼叫 cast_vote", async () => {
+    const fake = createFakeClient({
+      from: () => ({
+        maybeSingle: {
+          data: { id: QUESTION_ID, room_id: ROOM_ID },
+          error: null,
+        },
+      }),
+      rpc: (fn) => {
+        if (fn === "my_vote") {
+          return { data: null, error: { code: "08006", message: "db error" } };
+        }
+        return { data: "ok", error: null };
+      },
+    });
+
+    const db = createVoteDb(fake.client);
+    const res = await db.castVote(ROOM_ID, QUESTION_ID, TOKEN_HASH, "yes");
+
+    expect(res).toEqual({ ok: false, reason: "internal_error" });
+    expect(fake.rpcCalls).toHaveLength(1);
+    expect(fake.rpcCalls[0].fn).toBe("my_vote");
   });
 
   it("cast_vote 遇到資料庫 23514 錯誤轉為 invalid_input", async () => {
@@ -241,7 +297,12 @@ describe("投票資料層", () => {
           error: null,
         },
       }),
-      rpc: () => ({ data: null, error: { code: "23514", message: "bad input" } }),
+      rpc: (fn) => {
+        if (fn === "my_vote") {
+          return { data: null, error: null };
+        }
+        return { data: null, error: { code: "23514", message: "bad input" } };
+      },
     });
 
     const db = createVoteDb(fake.client);
