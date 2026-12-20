@@ -1,0 +1,57 @@
+import type { DbMutationFailure } from "@/lib/db/types";
+
+export interface HttpErrorDescriptor {
+  status: number;
+  error: string;
+}
+
+/** 依 PLANS.md 函式回傳與錯誤對照表，將 PostgreSQL 錯誤代碼轉為內部失敗原因。 */
+export function mapPgErrorCode(code: string | undefined): DbMutationFailure {
+  switch (code) {
+    case "23514":
+      return "invalid_input";
+    case "42501":
+      return "forbidden";
+    default:
+      return "internal_error";
+  }
+}
+
+/** 將投票與揭曉資料庫函式回傳的狀態字串轉為內部失敗原因。 */
+export function mapDbResultString(
+  result: string,
+): Exclude<DbMutationFailure, "invalid_input" | "forbidden"> | "ok" {
+  switch (result) {
+    case "ok":
+    case "not_found":
+    case "revealed":
+    case "room_closed":
+    case "full":
+    case "not_enough":
+      return result;
+    default:
+      return "internal_error";
+  }
+}
+
+/** 將內部失敗原因轉成 API 回應的 HTTP 狀態碼與對外錯誤訊息。 */
+export function mapDbFailureToHttp(reason: DbMutationFailure): HttpErrorDescriptor {
+  switch (reason) {
+    case "not_found":
+      return { status: 404, error: "not_found" };
+    case "revealed":
+      return { status: 409, error: "revealed" };
+    case "room_closed":
+      return { status: 409, error: "room_closed" };
+    case "full":
+      return { status: 409, error: "full" };
+    case "not_enough":
+      return { status: 409, error: "not_enough" };
+    case "invalid_input":
+      return { status: 400, error: "invalid_input" };
+    case "forbidden":
+      return { status: 403, error: "forbidden" };
+    default:
+      return { status: 500, error: "internal_error" };
+  }
+}
