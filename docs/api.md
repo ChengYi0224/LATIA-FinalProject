@@ -18,9 +18,10 @@
 | `400` | `invalid_input` | JSON 無法解析、答案不是 `yes` 或 `no`，或資料庫 `23514` |
 | `403` | `forbidden` | 房主金鑰缺失或錯誤，或資料庫 `42501` |
 | `404` | `not_found` | 房間不存在、題目不存在，或題目不屬於該房間 |
-| `409` | `revealed` | 題目已揭曉，不能投票或取消 |
-| `409` | `room_closed` | 房間已關閉，不能投票、取消或揭曉未揭曉題目 |
-| `409` | `full` | 此題投票人數已達上限（已投過的人仍可改答案） |
+| `409` | `already_voted` | 同一題已投過，不能改答案或重複投票 |
+| `409` | `revealed` | 題目已揭曉，不能投票 |
+| `409` | `room_closed` | 房間已關閉，不能投票或揭曉未揭曉題目 |
+| `409` | `full` | 此題投票人數已達上限 |
 | `409` | `not_enough` | 票數少於 3 票，不能揭曉 |
 | `500` | `internal_error` | 未預期的伺服器或資料庫錯誤 |
 
@@ -175,20 +176,12 @@ Request Body 範例（`signal`）：
 
 ### `PUT /api/rooms/[code]/questions/[id]/vote`
 
-送出或更新自己對該題的回覆。重送結果相同。
+送出自己對該題的回覆。同一題投過就不能再改答案或取消，重送回 `409`（`already_voted`），不覆蓋原本的答案。
 
 - 必填 Header：`x-vote-token`
 - Body：`{ "answer": "yes" | "no" }`
 - 成功回應（`200`）：`{ "status": "ok", "myAnswer": "yes" }`
-- 常見錯誤：`400`、`404`、`409`（`room_closed`、`revealed`、`full`）
-
-### `DELETE /api/rooms/[code]/questions/[id]/vote`
-
-取消自己對該題的回覆。沒投過或重複取消一樣回 `200`。
-
-- 必填 Header：`x-vote-token`
-- 成功回應（`200`）：`{ "status": "ok", "myAnswer": null }`
-- 常見錯誤：`400`、`404`、`409`（`room_closed`、`revealed`）
+- 常見錯誤：`400`、`404`、`409`（`already_voted`、`room_closed`、`revealed`、`full`）
 
 ### `GET /api/rooms/[code]/manage`
 
@@ -251,7 +244,7 @@ Request Body 範例（`signal`）：
 
 ### `POST /api/rooms/[code]/manage/close`
 
-房主關閉房間。關閉後仍可讀取帳單與狀態，但不能再投票、取消或揭曉未揭曉題目。重複關閉具等冪性，不會覆蓋原本的 `closedAt`。
+房主關閉房間。關閉後仍可讀取帳單與狀態，但不能再投票或揭曉未揭曉題目。重複關閉具等冪性，不會覆蓋原本的 `closedAt`。
 
 - 必填 Header：`x-owner-key`
 - 成功回應（`200`）：

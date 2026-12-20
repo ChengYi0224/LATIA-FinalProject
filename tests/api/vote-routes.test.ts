@@ -114,6 +114,9 @@ vi.mock("@/lib/db/vote", () => ({
       if (!q || q.roomId !== roomId) {
         return { ok: false, reason: "not_found" };
       }
+      if (q.votes.has(tokenHash)) {
+        return { ok: false, reason: "already_voted" };
+      }
       const room = Array.from(state.rooms.values()).find((r) => r.id === roomId);
       if (room?.status === "closed") {
         return { ok: false, reason: "room_closed" };
@@ -121,35 +124,10 @@ vi.mock("@/lib/db/vote", () => ({
       if (q.status === "revealed") {
         return { ok: false, reason: "revealed" };
       }
-      if (!q.votes.has(tokenHash) && q.votes.size >= q.expectedTotal) {
+      if (q.votes.size >= q.expectedTotal) {
         return { ok: false, reason: "full" };
       }
       q.votes.set(tokenHash, answer);
-      return { ok: true };
-    },
-  ),
-  withdrawVote: vi.fn(
-    async (
-      roomId: string,
-      questionId: string,
-      tokenHash: Sha256Hex,
-    ): Promise<VoteMutationResult> => {
-      state.receivedTokenHashes.push(tokenHash);
-      if (!/^[0-9a-f]{64}$/.test(tokenHash)) {
-        return { ok: false, reason: "invalid_input" };
-      }
-      const q = state.questions.get(questionId);
-      if (!q || q.roomId !== roomId) {
-        return { ok: false, reason: "not_found" };
-      }
-      const room = Array.from(state.rooms.values()).find((r) => r.id === roomId);
-      if (room?.status === "closed") {
-        return { ok: false, reason: "room_closed" };
-      }
-      if (q.status === "revealed") {
-        return { ok: false, reason: "revealed" };
-      }
-      q.votes.delete(tokenHash);
       return { ok: true };
     },
   ),
@@ -191,7 +169,7 @@ vi.mock("@/lib/db/vote", () => ({
 
 import { GET as getManage } from "@/app/api/rooms/[code]/manage/route";
 import { POST as postReveal } from "@/app/api/rooms/[code]/manage/questions/[id]/reveal/route";
-import { DELETE as deleteVote, PUT as putVote } from "@/app/api/rooms/[code]/questions/[id]/vote/route";
+import { PUT as putVote } from "@/app/api/rooms/[code]/questions/[id]/vote/route";
 import { GET as getRoom } from "@/app/api/rooms/[code]/route";
 
 beforeEach(() => {
@@ -284,12 +262,11 @@ beforeEach(() => {
 });
 
 function makeVoteRequest(
-  method: "PUT" | "DELETE",
   headers: Record<string, string>,
   body?: unknown,
 ) {
   return new Request("http://localhost/api/rooms/K7M2QX/questions/id/vote", {
-    method,
+    method: "PUT",
     headers: {
       "Content-Type": "application/json",
       ...headers,
@@ -301,7 +278,7 @@ function makeVoteRequest(
 describe("PUT /api/rooms/[code]/questions/[id]/vote", () => {
   it("成功投票、房間代碼轉大寫去空白、傳入資料庫前做 SHA-256", async () => {
     const res = await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_1 }, { answer: "yes" }),
+      makeVoteRequest({ "x-vote-token": TOKEN_1 }, { answer: "yes" }),
       { params: Promise.resolve({ code: " k7m 2qx ", id: Q_OPEN_ID }) },
     );
     expect(res.status).toBe(200);
@@ -311,40 +288,47 @@ describe("PUT /api/rooms/[code]/questions/[id]/vote", () => {
     expect(state.receivedTokenHashes).not.toContain(TOKEN_1);
   });
 
-  it("重複投票與改答案具備等冪性，只算一票", async () => {
-    for (let i = 0; i < 5; i += 1) {
-      const res = await putVote(
-        makeVoteRequest("PUT", { "x-vote-token": TOKEN_1 }, { answer: "yes" }),
-        { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
-      );
-      expect(res.status).toBe(200);
-    }
-    expect(state.questions.get(Q_OPEN_ID)!.votes.size).toBe(1);
-
-    const changeRes = await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_1 }, { answer: "no" }),
+  it("同一題投過不能再投或改答案，第 2 次起回 409 already_voted 且不覆蓋", async () => {
+    const firstRes = await putVote(
+      makeVoteRequest({ "x-vote-token": TOKEN_1 }, { answer: "yes" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
     );
-    expect(changeRes.status).toBe(200);
-    expect(state.questions.get(Q_OPEN_ID)!.votes.get(sha256(TOKEN_1))).toBe("no");
+    expect(firstRes.status).toBe(200);
+
+    for (let i = 0; i < 4; i += 1) {
+      const retryRes = await putVote(
+        makeVoteRequest({ "x-vote-token": TOKEN_1 }, { answer: "yes" }),
+        { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
+      );
+      expect(retryRes.status).toBe(409);
+      expect(await retryRes.json()).toEqual({ error: "already_voted" });
+    }
+
+    const changeRes = await putVote(
+      makeVoteRequest({ "x-vote-token": TOKEN_1 }, { answer: "no" }),
+      { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
+    );
+    expect(changeRes.status).toBe(409);
+    expect(await changeRes.json()).toEqual({ error: "already_voted" });
+    expect(state.questions.get(Q_OPEN_ID)!.votes.get(sha256(TOKEN_1))).toBe("yes");
     expect(state.questions.get(Q_OPEN_ID)!.votes.size).toBe(1);
   });
 
   it("題目不存在或屬於其他房間回 404", async () => {
     const missingRes = await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_1 }, { answer: "yes" }),
+      makeVoteRequest({ "x-vote-token": TOKEN_1 }, { answer: "yes" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_MISSING_ID }) },
     );
     expect(missingRes.status).toBe(404);
 
     const wrongRoomRes = await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_1 }, { answer: "yes" }),
+      makeVoteRequest({ "x-vote-token": TOKEN_1 }, { answer: "yes" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_OTHER_ROOM_ID }) },
     );
     expect(wrongRoomRes.status).toBe(404);
 
     const badUuidRes = await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_1 }, { answer: "yes" }),
+      makeVoteRequest({ "x-vote-token": TOKEN_1 }, { answer: "yes" }),
       { params: Promise.resolve({ code: "K7M2QX", id: "not-a-uuid" }) },
     );
     expect(badUuidRes.status).toBe(404);
@@ -352,14 +336,14 @@ describe("PUT /api/rooms/[code]/questions/[id]/vote", () => {
 
   it("人數已滿、已關閉、已揭曉回 409", async () => {
     const fullRes = await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_4 }, { answer: "yes" }),
+      makeVoteRequest({ "x-vote-token": TOKEN_4 }, { answer: "yes" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_FULL_ID }) },
     );
     expect(fullRes.status).toBe(409);
     expect(await fullRes.json()).toEqual({ error: "full" });
 
     const closedRes = await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_1 }, { answer: "yes" }),
+      makeVoteRequest({ "x-vote-token": TOKEN_4 }, { answer: "yes" }),
       { params: Promise.resolve({ code: "WXYZBB", id: Q_CLOSED_ID }) },
     );
     expect(closedRes.status).toBe(409);
@@ -373,7 +357,7 @@ describe("PUT /api/rooms/[code]/questions/[id]/vote", () => {
       { params: Promise.resolve({ code: "K7M2QX", id: Q_FULL_ID }) },
     );
     const revealedRes = await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_1 }, { answer: "no" }),
+      makeVoteRequest({ "x-vote-token": TOKEN_4 }, { answer: "no" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_FULL_ID }) },
     );
     expect(revealedRes.status).toBe(409);
@@ -382,19 +366,19 @@ describe("PUT /api/rooms/[code]/questions/[id]/vote", () => {
 
   it("格式錯誤（空代號、壞代號、錯誤答案、壞 JSON）回 400", async () => {
     const noTokenRes = await putVote(
-      makeVoteRequest("PUT", {}, { answer: "yes" }),
+      makeVoteRequest({}, { answer: "yes" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
     );
     expect(noTokenRes.status).toBe(400);
 
     const badTokenRes = await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": "short" }, { answer: "yes" }),
+      makeVoteRequest({ "x-vote-token": "short" }, { answer: "yes" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
     );
     expect(badTokenRes.status).toBe(400);
 
     const badAnswerRes = await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_1 }, { answer: "maybe" }),
+      makeVoteRequest({ "x-vote-token": TOKEN_1 }, { answer: "maybe" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
     );
     expect(badAnswerRes.status).toBe(400);
@@ -411,67 +395,6 @@ describe("PUT /api/rooms/[code]/questions/[id]/vote", () => {
       { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
     );
     expect(badJsonRes.status).toBe(400);
-  });
-});
-
-describe("DELETE /api/rooms/[code]/questions/[id]/vote", () => {
-  it("取消投票成功，重複取消一樣成功", async () => {
-    await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_1 }, { answer: "yes" }),
-      { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
-    );
-    const res1 = await deleteVote(
-      makeVoteRequest("DELETE", { "x-vote-token": TOKEN_1 }),
-      { params: Promise.resolve({ code: "k7m2qx", id: Q_OPEN_ID }) },
-    );
-    expect(res1.status).toBe(200);
-    expect(await res1.json()).toEqual({ status: "ok", myAnswer: null });
-    expect(state.questions.get(Q_OPEN_ID)!.votes.size).toBe(0);
-
-    const res2 = await deleteVote(
-      makeVoteRequest("DELETE", { "x-vote-token": TOKEN_1 }),
-      { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
-    );
-    expect(res2.status).toBe(200);
-  });
-
-  it("題目不存在、別房題目、格式錯誤、已揭曉、房間關閉皆正確擋下", async () => {
-    const missing = await deleteVote(
-      makeVoteRequest("DELETE", { "x-vote-token": TOKEN_1 }),
-      { params: Promise.resolve({ code: "K7M2QX", id: Q_MISSING_ID }) },
-    );
-    expect(missing.status).toBe(404);
-
-    const wrongRoom = await deleteVote(
-      makeVoteRequest("DELETE", { "x-vote-token": TOKEN_1 }),
-      { params: Promise.resolve({ code: "K7M2QX", id: Q_OTHER_ROOM_ID }) },
-    );
-    expect(wrongRoom.status).toBe(404);
-
-    const badToken = await deleteVote(
-      makeVoteRequest("DELETE", { "x-vote-token": "   " }),
-      { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
-    );
-    expect(badToken.status).toBe(400);
-
-    const closed = await deleteVote(
-      makeVoteRequest("DELETE", { "x-vote-token": TOKEN_1 }),
-      { params: Promise.resolve({ code: "WXYZBB", id: Q_CLOSED_ID }) },
-    );
-    expect(closed.status).toBe(409);
-
-    await postReveal(
-      new Request("http://localhost/reveal", {
-        method: "POST",
-        headers: { "x-owner-key": OWNER_KEY },
-      }),
-      { params: Promise.resolve({ code: "K7M2QX", id: Q_FULL_ID }) },
-    );
-    const revealed = await deleteVote(
-      makeVoteRequest("DELETE", { "x-vote-token": TOKEN_1 }),
-      { params: Promise.resolve({ code: "K7M2QX", id: Q_FULL_ID }) },
-    );
-    expect(revealed.status).toBe(409);
   });
 });
 
@@ -739,15 +662,15 @@ describe("POST /api/rooms/[code]/manage/questions/[id]/reveal", () => {
 
   it("剛好達到門檻算成立，回應只有結果與台詞，成功後廣播揭曉事件，重複揭曉結果不變", async () => {
     await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_1 }, { answer: "yes" }),
+      makeVoteRequest({ "x-vote-token": TOKEN_1 }, { answer: "yes" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
     );
     await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_2 }, { answer: "yes" }),
+      makeVoteRequest({ "x-vote-token": TOKEN_2 }, { answer: "yes" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
     );
     await putVote(
-      makeVoteRequest("PUT", { "x-vote-token": TOKEN_3 }, { answer: "no" }),
+      makeVoteRequest({ "x-vote-token": TOKEN_3 }, { answer: "no" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
     );
 
