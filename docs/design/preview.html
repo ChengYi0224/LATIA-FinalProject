@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>設計預覽</title>
+<style>
+:root{
+  --bg:#111113; --surface:#1c1c1f; --control:#26262a; --line:#2a2a2e;
+  --text:#f5f5f7; --muted:#9a9aa1; --faint:#68686f;
+  --accent:#4c8dff; --ok:#9dbba6; --bad:#c9a29d; --r:10px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0a0a0b;color:var(--text);font:400 16px/1.5 -apple-system,"SF Pro Text","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.page{max-width:1400px;margin:0 auto;padding:40px 24px 96px}
+.sec{font-size:13px;font-weight:600;color:var(--faint);margin:48px 0 16px}
+.sec:first-child{margin-top:0}
+.frames{display:flex;flex-wrap:wrap;gap:28px}
+.fwrap{width:360px}
+.fwrap>small{display:block;text-align:center;color:var(--faint);font-size:12px;margin-top:8px}
+.phone{height:680px;background:var(--bg);border:1px solid var(--line);border-radius:28px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.screen{flex:1;display:flex;flex-direction:column;padding:28px 20px 0;overflow:hidden}
+.foot{padding:12px 20px 20px;background:var(--bg)}
+.sw{display:flex;gap:12px;flex-wrap:wrap}
+.sw div{width:96px;font-size:12px;color:var(--muted)}
+.sw i{display:block;height:44px;border-radius:var(--r);border:1px solid var(--line);margin-bottom:6px}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.cell{border:1px solid var(--line);border-radius:12px;padding:16px;position:relative;overflow:hidden;min-height:110px}
+.cell>small{display:block;font-size:12px;color:var(--faint);margin-bottom:12px}
+.stack{display:flex;flex-direction:column;gap:12px}
+
+/* 元件 */
+.title{font-size:28px;font-weight:700;letter-spacing:-.01em;line-height:1.2;margin-bottom:20px}
+.dots{display:flex;gap:6px;margin-bottom:20px}
+.dots i{width:6px;height:6px;border-radius:50%;background:var(--control)}
+.dots i.on{background:var(--text)}
+.muted{color:var(--muted)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 20px;border-radius:var(--r);font-weight:600;background:var(--control)}
+.btn:hover{background:#303036}
+.btn.primary{background:var(--text);color:#111}
+.btn.primary:hover{background:#fff}
+.btn.block{width:100%}
+.btn.off{opacity:.4;cursor:not-allowed}
+.link{color:var(--muted);font-size:14px}
+.link:hover{color:var(--text)}
+.input{width:100%;height:48px;padding:0 14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);outline:0}
+.input::placeholder{color:var(--faint)}
+.input:focus{border-color:var(--accent)}
+.input.code{height:64px;font-size:26px;font-weight:600;text-align:center;letter-spacing:.3em}
+.lbl{font-size:13px;color:var(--faint);display:block;margin-bottom:6px}
+
+.list{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;border-bottom:1px solid var(--line);width:100%;text-align:left}
+.row:last-child{border-bottom:0}
+button.row:hover{background:#17171a}
+.row .v{color:var(--muted);white-space:nowrap}
+.row .n{min-width:0;overflow-wrap:anywhere}
+.row .x{color:var(--faint)}
+.row .x:hover{color:var(--text)}
+.row .me{font-size:12px;color:var(--faint);margin-left:8px}
+.row.add input{background:none;border:0;outline:0;flex:1;height:52px}
+.row.add input::placeholder{color:var(--faint)}
+.chk{width:22px;height:22px;border-radius:6px;border:1.5px solid var(--faint);display:flex;align-items:center;justify-content:center;color:transparent;flex:none}
+.chk.on{background:var(--text);border-color:var(--text);color:#111}
+.chk svg{width:14px;height:14px;stroke-width:3}
+.sel .n{font-weight:600}
+.tick{color:var(--text);opacity:0}
+.row.on .tick{opacity:1}
+
+.mode{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;background:var(--control);font-size:14px;font-weight:500}
+.mode svg{width:14px;height:14px}
+.sub{padding:4px 0 12px 0}
+.sub .row{min-height:44px}
+.sub .head{display:flex;justify-content:flex-end;padding-bottom:4px}
+.step{display:inline-flex;align-items:center;background:var(--control);border-radius:var(--r)}
+.step button{width:36px;height:34px;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.step button:hover{color:var(--text)}
+.step output{min-width:24px;text-align:center;font-weight:600}
+.amt{color:var(--muted);font-size:14px;min-width:48px;text-align:right}
+
+.switch{width:46px;height:28px;border-radius:999px;background:var(--control);position:relative;flex:none}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--text);transition:transform .15s}
+.switch.on{background:var(--accent)}
+.switch.on::after{transform:translateX(18px)}
+.fold{display:none;padding:0 0 14px}
+.fold.open{display:block}
+.fold .input{height:44px}
+
+.copy{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;height:48px;padding:0 14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);text-align:left}
+.copy span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.copy:hover svg{color:var(--text)}
+.banner{display:flex;gap:10px;padding:12px 14px;border-radius:var(--r);background:#2a2113;color:#f0c674;font-size:14px}
+.empty{text-align:center;color:var(--muted);padding:20px 0}
+.vote{display:flex;gap:10px}
+.vote .btn{flex:1;height:44px}
+.vote .btn svg{display:none;color:var(--muted)}
+.vote .btn.picked{box-shadow:inset 0 0 0 1px var(--muted)}
+.vote .btn.picked svg{display:block}
+
+.tip{position:relative;display:flex}
+.tip::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:var(--control);border:1px solid var(--line);padding:6px 10px;border-radius:8px;font-size:12px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s}
+.tip:hover::after{opacity:1}
+.pwrap{position:relative}
+.pop{display:none;position:absolute;z-index:5;top:calc(100% + 8px);left:0;right:0;background:var(--control);border:1px solid var(--line);border-radius:12px;padding:6px 14px}
+.pop.open{display:block}
+.pop .row{min-height:40px;font-size:15px}
+.scrim{display:none;position:absolute;inset:0;background:rgba(0,0,0,.6);z-index:20;align-items:flex-end}
+.scrim.open{display:flex}
+.modal{width:100%;background:var(--surface);border-radius:20px 20px 0 0;padding:24px 20px 20px}
+.modal h3{font-size:20px;font-weight:600;margin-bottom:20px}
+.modal .acts{display:flex;gap:10px}.modal .acts .btn{flex:1}
+.toast{position:fixed;left:50%;bottom:32px;transform:translate(-50%,16px);background:var(--text);color:#111;padding:10px 18px;border-radius:999px;font-weight:600;font-size:14px;opacity:0;pointer-events:none;transition:all .2s;z-index:99}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.recent{display:none;position:absolute;left:0;right:0;top:calc(100% + 8px);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:0 14px;z-index:5}
+.recent.open{display:block}
+.recent .row{min-height:44px;letter-spacing:.15em}
+.qr{width:200px;height:200px;margin:8px auto 28px;background:#f5f5f7;border-radius:12px;padding:14px;display:grid;grid-template-columns:repeat(21,1fr);gap:0}
+.qr i{background:#111}
+.bigamt{font-size:56px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.bigamt small{font-size:20px;font-weight:500;color:var(--muted);margin-right:6px}
+.q{font-size:28px;font-weight:700;line-height:1.3;margin-bottom:28px}
+.tiles{flex:1;display:flex;flex-direction:column;gap:12px;padding-bottom:20px}
+.tile{flex:1;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;padding:20px;border-radius:16px;background:var(--surface);font-size:26px;font-weight:700;text-align:left;border:1px solid transparent}
+.tile:hover{background:#222226}
+.tile svg{width:32px;height:32px;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid2 .tile{flex:none;height:96px;font-size:20px;justify-content:flex-end;padding:16px}
+.tile.sel{border-color:var(--text)}
+.addrow{display:grid;grid-template-columns:1fr 92px 48px;gap:8px;margin-bottom:8px}
+.addrow .btn{padding:0}
+.radio{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--faint);flex:none}
+.row.sel .radio{border-color:var(--text);background:var(--text);box-shadow:inset 0 0 0 5px var(--bg)}
+.cols{display:grid !important;grid-template-columns:1fr 64px 64px;gap:8px;align-items:center}
+.cols.two{grid-template-columns:1fr 72px}
+.cols>span:not(:first-child){text-align:right}
+.cols.h{min-height:0;padding-bottom:6px;border-bottom:1px solid var(--line);font-size:12px;color:var(--faint)}
+.cols.tot{font-weight:700}
+.vcard{background:var(--surface);border-radius:16px;padding:16px;margin-bottom:20px}
+.vq{display:flex;justify-content:space-between;align-items:baseline;font-size:20px;font-weight:700;margin-bottom:16px}
+.res{padding-top:96px}
+.res h2{font-size:48px;font-weight:800;letter-spacing:-.02em;line-height:1.1;margin-bottom:16px}
+.res h2.ok{color:var(--ok)}.res h2.bad{color:var(--bad)}
+.res p{font-size:20px;line-height:1.5}
+.res .n{margin-top:36px;color:var(--muted);font-size:15px}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="sec">顏色</div>
+  <div class="sw">
+    <div><i style="background:#111113"></i>底 #111113</div>
+    <div><i style="background:#1c1c1f"></i>面 #1c1c1f</div>
+    <div><i style="background:#26262a"></i>控制 #26262a</div>
+    <div><i style="background:#f5f5f7"></i>文字 #f5f5f7</div>
+    <div><i style="background:#9a9aa1"></i>次要 #9a9aa1</div>
+    <div><i style="background:#4c8dff"></i>強調 #4c8dff</div>
+    <div><i style="background:#9dbba6"></i>成立 #9dbba6</div>
+    <div><i style="background:#c9a29d"></i>不成立 #c9a29d</div>
+  </div>
+
+  <div class="sec">開房間的人</div>
+  <div class="frames">
+
+    <div class="fwrap"><div class="phone"><div class="screen">
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:center;position:relative">
+        <input class="input code" id="code" placeholder="代碼" maxlength="6" autocomplete="off">
+        <div class="recent" id="recent" style="top:calc(50% + 40px)">
+          <button class="row">K7M2QX</button><button class="row">P4T9RB</button>
+        </div>
+      </div>
+      <div class="foot" style="margin:0 -20px;text-align:center;padding-bottom:28px"><button class="link">建立房間</button></div>
+    </div></div><small>1</small></div>
+
+    <div class="fwrap"><div class="phone"><div class="screen">
+      <div class="tiles">
+        <button class="tile" style="justify-content:flex-end">分帳</button>
+        <button class="tile" style="justify-content:flex-end">匿名投票</button>
+      </div>
+    </div></div><small>2</small></div>
+
+    <div class="fwrap"><div class="phone"><div class="screen">
+      <div class="dots"><i class="on"></i><i></i><i></i><i></i></div>
+      <div class="title">品項</div>
+      <div class="addrow"><input class="input" placeholder="品項"><input class="input" placeholder="價格" inputmode="numeric"><button class="btn" aria-label="新增"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+      <div class="list">
+        <div class="row"><span class="n">炒飯</span><span class="v">280</span></div>
+        <div class="row"><span class="n">氣泡水 6 瓶</span><span class="v">180</span></div>
+        <div class="row"><span class="n">披薩</span><span class="v">599</span></div>
+      </div>
+      <div style="margin-top:12px"><div class="list"><button class="row" data-fold="rcpt"><span class="muted">AI 讀收據</span><svg viewBox="0 0 24 24" class="x"><path d="M6 9l6 6 6-6"/></svg></button></div>
+        <div class="fold" id="rcpt"><button class="copy" data-copy="prompt" style="margin-bottom:10px"><span>Prompt</span><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg></button><input class="input" placeholder="貼上"></div></div>
+      <div style="flex:1"></div>
+      <div class="foot" style="margin:0 -20px"><button class="btn primary block">下一步</button></div>
+    </div></div><small>3</small></div>
+
+    <div class="fwrap"><div class="phone"><div class="screen">
+      <div class="dots"><i></i><i class="on"></i><i></i><i></i></div>
+      <div class="title">名單</div>
+      <div class="list">
+        <div class="row"><span class="n">阿志<span class="me">我</span></span></div>
+        <div class="row"><span class="n">小安</span><button class="x" aria-label="移除"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <div class="row"><span class="n">小華</span><button class="x" aria-label="移除"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <div class="row add"><input placeholder="名字"></div>
+      </div>
+      <div style="flex:1"></div>
+      <div class="foot" style="margin:0 -20px"><button class="btn primary block">下一步</button></div>
+    </div></div><small>4</small></div>
+
+    <div class="fwrap"><div class="phone"><div class="screen">
+      <div class="dots"><i></i><i></i><i class="on"></i><i></i></div>
+      <div class="title">分帳</div>
+      <div class="list" id="split">
+        <div class="item" data-price="280" data-mode="equal">
+          <button class="row" data-item><span class="n">炒飯</span><span class="v">280</span></button>
+          <div class="sub fold"></div>
+        </div>
+        <div class="item" data-price="180" data-mode="ratio" data-open="1">
+          <button class="row" data-item><span class="n">氣泡水 6 瓶</span><span class="v">180</span></button>
+          <div class="sub fold"></div>
+        </div>
+      </div>
+      <div style="flex:1"></div>
+      <div class="foot" style="margin:0 -20px"><button class="btn primary block">下一步</button></div>
+    </div></div><small>5</small></div>
+
+    <div class="fwrap"><div class="phone"><div class="screen">
+      <div class="dots"><i></i><i></i><i></i><i class="on"></i></div>
+      <div class="title">額外選項</div>
+      <div class="list">
+        <div><div class="row"><span>服務費</span><button class="switch" data-sw="f1" aria-label="服務費"></button></div>
+          <div class="fold" id="f1"><div style="display:flex;align-items:center;gap:10px"><input class="input" style="width:96px" value="10" inputmode="numeric"><span class="muted">%</span></div></div></div>
+        <div><div class="row"><span>暗號</span><button class="switch" data-sw="f2" aria-label="暗號"></button></div>
+          <div class="fold" id="f2"><span class="lbl">題目</span><input class="input" value="該散了嗎"></div></div>
+        <div><div class="row"><span>轉帳資訊</span><button class="switch" data-sw="f3" aria-label="轉帳資訊"></button></div>
+          <div class="fold" id="f3"><input class="input" placeholder="銀行與帳號"></div></div>
+      </div>
+      <div style="flex:1"></div>
+      <div class="foot" style="margin:0 -20px"><button class="btn primary block">儲存</button></div>
+    </div></div><small>6</small></div>
+
+    <div class="fwrap"><div class="phone"><div class="screen">
+      <div class="title">阿志的生日聚餐</div>
+      <div class="qr" id="qr"></div>
+      <div class="stack">
+        <button class="copy" data-copy="https://example.app/r/K7M2QX"><span>example.app/r/K7M2QX</span><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg></button>
+        <button class="copy" data-copy="https://example.app/manage/K7M2QX?k=x"><span class="muted">房主連結</span><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg></button>
+      </div>
+    </div></div><small>7</small></div>
+  </div>
+
+  <div class="sec">付錢的人</div>
+  <div class="frames">
+    <div class="fwrap"><div class="phone"><div class="screen">
+      <div class="title">阿志的生日聚餐</div>
+      <div class="list" data-pick>
+        <button class="row"><span class="n">阿志</span><span class="radio"></span></button>
+        <button class="row"><span class="n">小安</span><span class="radio"></span></button>
+        <button class="row"><span class="n">小華</span><span class="radio"></span></button>
+      </div>
+    </div></div><small>1</small></div>
+
+    <div class="fwrap"><div class="phone"><div class="screen">
+      <div class="title">阿志的生日聚餐</div>
+      <div class="cols h"><span>品項</span><span>總價</span><span>負擔</span></div>
+      <div class="list">
+        <div class="cols row"><span class="n">炒飯</span><span class="v">280</span><span>140</span></div>
+        <div class="cols row"><span class="n">氣泡水 6 瓶</span><span class="v">180</span><span>30</span></div>
+        <div class="cols row"><span class="n">披薩</span><span class="v">600</span><span>200</span></div>
+        <div class="cols row tot"><span>合計</span><span class="v">1,060</span><span>370</span></div>
+      </div>
+      <div style="margin-top:28px"><span class="lbl">付款資訊</span>
+        <div style="display:grid;grid-template-columns:84px 1fr;gap:8px"><button class="copy" data-copy="822" aria-label="銀行代碼"><span>822</span></button><button class="copy" data-copy="0123456789" aria-label="帳號"><span style="color:var(--text)">0123456789</span><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg></button></div></div>
+      <div style="flex:1"></div>
+      <div class="vcard">
+        <div class="vq"><span>該散了嗎</span></div>
+        <div class="vote" data-vote>
+          <button class="btn">要<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></button>
+          <button class="btn">不要<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></button>
+        </div>
+      </div>
+    </div></div><small>2</small></div>
+  </div>
+
+  <div class="sec">房主</div>
+  <div class="frames">
+    <div class="fwrap"><div class="phone" style="height:780px"><div class="screen">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start">
+        <div class="title">阿志的生日聚餐</div>
+        <div class="pwrap" style="width:auto"><button data-pop="hm" aria-label="更多" style="padding:4px 0 0 12px"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+          <div class="pop" id="hm" style="left:auto;width:170px"><button class="row" data-copy="https://example.app/r/K7M2QX">複製連結</button><button class="row" style="color:var(--bad)">關閉房間</button></div></div>
+      </div>
+      <div class="cols h two"><span>品項</span><span>總價</span></div>
+      <div class="list">
+        <div class="cols two row"><span class="n">炒飯</span><span class="v">280</span></div>
+        <div class="cols two row"><span class="n">氣泡水 6 瓶</span><span class="v">180</span></div>
+        <div class="cols two row"><span class="n">披薩</span><span class="v">600</span></div>
+        <div class="cols two row tot"><span>合計</span><span class="v">1,060</span></div>
+      </div>
+      <div class="cols h two" style="margin-top:20px"><span>名單</span><span>負擔</span></div>
+      <div class="list">
+        <div class="cols two row"><span class="n">阿志<span class="me">付款</span></span><span class="v">460</span></div>
+        <div class="cols two row"><span class="n">小安</span><span class="v">370</span></div>
+        <div class="cols two row"><span class="n">小華</span><span class="v">230</span></div>
+      </div>
+      <div style="flex:1"></div>
+      <div class="vcard">
+        <div class="vq" style="margin-bottom:0"><span>該散了嗎<span class="v" style="font-size:14px;font-weight:400;margin-left:10px">已投 5</span></span><button class="btn primary" style="height:36px;padding:0 16px;font-size:14px" data-modal="m1">揭曉</button></div>
+      </div>
+      <div class="scrim" id="m1"><div class="modal"><h3>揭曉後不能再投票</h3><div class="acts"><button class="btn" data-close>取消</button><button class="btn primary" data-close>揭曉</button></div></div></div>
+    </div></div><small>1</small></div>
+  </div>
+
+  <div class="sec">結果</div>
+  <div class="frames">
+    <div class="fwrap"><div class="phone"><div class="screen"><div class="res">
+      <h2 class="ok">可以散了</h2><p>手機先幫大家講了</p><div class="n">要 4　不要 2</div></div></div></div><small>成立</small></div>
+    <div class="fwrap"><div class="phone"><div class="screen"><div class="res">
+      <h2 class="bad">再坐一下</h2><p>手機說先不急</p><div class="n">要 2　不要 4</div></div></div></div><small>不成立</small></div>
+  </div>
+
+  <div class="sec">元件</div>
+  <div class="gal">
+    <div class="cell"><small>按鈕</small><div class="stack"><button class="btn primary">主要</button><button class="btn">次要</button><button class="link" style="text-align:left">文字</button><button class="btn off">停用</button></div></div>
+    <div class="cell"><small>輸入框</small><div class="stack"><div><span class="lbl">房間名稱</span><input class="input"></div><div><span class="lbl">預計人數</span><input class="input" style="border-color:var(--accent)" value="6"></div></div></div>
+    <div class="cell"><small>List</small><div class="list"><div class="row"><span>阿志<span class="me">我</span></span></div><div class="row"><span>小安</span><button class="x" aria-label="移除"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="row add"><input placeholder="名字"></div></div></div>
+    <div class="cell"><small>切換</small><button class="mode" data-mode><span>平分</span><svg viewBox="0 0 24 24"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg></button></div>
+    <div class="cell"><small>Stepper</small><div class="step" data-step><button aria-label="減少"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><output>1</output><button aria-label="增加"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div></div>
+    <div class="cell"><small>Collapsible</small><div class="list"><div class="row"><span>暗號</span><button class="switch" data-sw="g1" aria-label="暗號"></button></div></div><div class="fold" id="g1"><input class="input" value="該散了嗎"></div></div>
+    <div class="cell"><small>Copyable</small><button class="copy" data-copy="K7M2QX"><span>K7M2QX</span><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg></button></div>
+    <div class="cell"><small>Tooltip</small><span class="tip" data-tip="至少 3 人投票才能揭曉"><button class="btn off">揭曉</button></span></div>
+    <div class="cell"><small>Popover</small><div class="pwrap"><button class="btn" data-pop="pb">225</button><div class="pop" id="pb"><div class="row"><span>披薩</span><span class="v">225</span></div></div></div></div>
+    <div class="cell" style="min-height:230px"><small>Modal</small><button class="btn" data-modal="m2">開啟</button><div class="scrim" id="m2"><div class="modal"><h3>關閉房間</h3><div class="acts"><button class="btn" data-close>取消</button><button class="btn primary" data-close>關閉</button></div></div></div></div>
+    <div class="cell"><small>Toast</small><button class="btn" data-toast="已複製">觸發</button></div>
+    <div class="cell"><small>Banner</small><div class="banner"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L2.4 18a2 2 0 001.7 3h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg><span>品項加總 1,059，收據 1,095</span></div></div>
+    <div class="cell"><small>EmptyState</small><div class="empty">沒有品項<div style="margin-top:12px"><button class="btn">新增</button></div></div></div>
+    <div class="cell"><small>要與不要</small><div class="vote" data-vote><button class="btn">要<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></button><button class="btn">不要<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></button></div></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),1500)};
+const CHK='<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>';
+const SWAP='<svg viewBox="0 0 24 24"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>';
+// 入口：點輸入框才出現最近的房間
+const code=$('#code'),rec=$('#recent');
+code.addEventListener('focus',()=>rec.classList.add('open'));
+code.addEventListener('input',()=>{code.value=code.value.toUpperCase().replace(/\s/g,'');rec.classList.toggle('open',!code.value)});
+$$('#recent .row').forEach(b=>b.addEventListener('mousedown',()=>{code.value=b.textContent;rec.classList.remove('open')}));
+code.addEventListener('blur',()=>setTimeout(()=>rec.classList.remove('open'),120));
+// QR 示意
+(()=>{const q=$('#qr');let s=7;const r=()=>(s=(s*9301+49297)%233280)/233280;
+ const fp=(lx,ly)=>lx==0||lx==6||ly==0||ly==6||(lx>=2&&lx<=4&&ly>=2&&ly<=4);
+ for(let i=0;i<441;i++){const x=i%21,y=Math.floor(i/21);const e=document.createElement('i');let on;
+  if(x<7&&y<7)on=fp(x,y);else if(x>13&&y<7)on=fp(x-14,y);else if(x<7&&y>13)on=fp(x,y-14);
+  else if((x==7||x==13)&&y<8||(y==7||y==13)&&x<8||(x>12&&y==7)||(x==7&&y>12))on=false;else on=r()>.5;
+  e.style.opacity=on?1:0;q.appendChild(e)}})();
+// 開關展開
+$$('[data-sw]').forEach(b=>b.addEventListener('click',()=>{b.classList.toggle('on');$('#'+b.dataset.sw).classList.toggle('open')}));
+$$('[data-fold]').forEach(b=>b.addEventListener('click',()=>$('#'+b.dataset.fold).classList.toggle('open')));
+// 複製／toast／popover／modal
+$$('[data-copy]').forEach(b=>b.addEventListener('click',()=>{navigator.clipboard&&navigator.clipboard.writeText(b.dataset.copy).catch(()=>{});toast('已複製')}));
+$$('[data-toast]').forEach(b=>b.addEventListener('click',()=>toast(b.dataset.toast)));
+$$('[data-pop]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();$('#'+b.dataset.pop).classList.toggle('open')}));
+document.addEventListener('click',()=>$$('.pop.open').forEach(p=>p.classList.remove('open')));
+$$('[data-modal]').forEach(b=>b.addEventListener('click',()=>$('#'+b.dataset.modal).classList.add('open')));
+$$('.scrim').forEach(s=>s.addEventListener('click',e=>{if(e.target===s||e.target.hasAttribute('data-close'))s.classList.remove('open')}));
+// 要／不要：兩個答案按完長得一樣
+$$('[data-vote]').forEach(g=>$$('button',g).forEach(b=>b.addEventListener('click',()=>{const was=b.classList.contains('picked');$$('button',g).forEach(x=>x.classList.remove('picked'));if(!was)b.classList.add('picked')})));
+// 選角色
+$$('[data-pick]').forEach(l=>$$('.row',l).forEach(b=>b.addEventListener('click',()=>{$$('.row',l).forEach(x=>x.classList.remove('sel'));b.classList.add('sel')})));
+// 單獨的切換按鈕與 Stepper（元件區）
+$$('[data-mode]').forEach(b=>b.addEventListener('click',()=>{const s=$('span',b);s.textContent=s.textContent==='平分'?'按比例':'平分'}));
+$$('[data-step]').forEach(s=>{const [m,p]=$$('button',s),o=$('output',s);m.onclick=()=>o.textContent=Math.max(0,+o.textContent-1);p.onclick=()=>o.textContent=Math.min(99,+o.textContent+1)});
+// 分帳：點品項展開，一個按鈕在平分與按比例之間切換
+const people=['阿志','小安','小華'];
+$$('.item').forEach(it=>{
+  const price=+it.dataset.price,box=$('.sub',it);
+  const st={w:people.map(()=>1)};
+  const calc=()=>{const sum=st.w.reduce((a,b)=>a+b,0);return st.w.map(w=>sum?Math.round(price*w/sum):0)};
+  const draw=()=>{
+    const ratio=it.dataset.mode==='ratio',a=calc();
+    if(ratio&&it.dataset.init!=='r'){it.dataset.init='r'}
+    box.innerHTML='<div class="head"><button class="mode" type="button"><span>'+(ratio?'按比例':'平分')+'</span>'+SWAP+'</button></div>'+
+      people.map((n,i)=>'<div class="row"><span class="n">'+n+'</span><span style="display:flex;align-items:center;gap:12px"><span class="amt">'+a[i]+'</span>'+
+      (ratio?'<span class="step" data-i="'+i+'"><button type="button" data-d="-1" aria-label="減少"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><output>'+st.w[i]+'</output><button type="button" data-d="1" aria-label="增加"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></span>'
+        :'<button type="button" class="chk'+(st.w[i]>0?' on':'')+'" data-i="'+i+'" aria-label="'+n+'">'+CHK+'</button>')+'</span></div>').join('');
+    $('.mode',box).onclick=()=>{
+      if(it.dataset.mode==='equal'){it.dataset.mode='ratio'}else{it.dataset.mode='equal';st.w=st.w.map(w=>w>0?1:0)}
+      draw()};
+    $$('.chk',box).forEach(c=>c.onclick=()=>{const i=+c.dataset.i;if(st.w.filter(w=>w>0).length===1&&st.w[i]>0)return;st.w[i]=st.w[i]>0?0:1;draw()});
+    $$('.step',box).forEach(s=>$$('button',s).forEach(b=>b.onclick=()=>{const i=+s.dataset.i;const n=Math.max(0,Math.min(99,st.w[i]+ +b.dataset.d));const t=st.w.reduce((x,y)=>x+y,0)-st.w[i]+n;if(t===0)return;st.w[i]=n;draw()}));
+  };
+  if(it.dataset.mode==='ratio')st.w=[4,1,1];
+  draw();
+  $('[data-item]',it).addEventListener('click',()=>box.classList.toggle('open'));
+  if(it.dataset.open)box.classList.add('open');
+});
+</script>
+</body>
+</html>
