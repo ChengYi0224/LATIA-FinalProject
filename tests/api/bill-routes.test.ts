@@ -257,6 +257,46 @@ describe("GET /api/rooms/[code] 分帳擴充", () => {
     expect(Object.keys(json).sort()).toEqual(["questions", "room"]);
   });
 
+  it("分帳房間除不盡且成員勾選無條件進位時，正確回傳 roundUp、canRoundUp 與付款人差額", async () => {
+    const mA: MemberRecord = { id: M_A, roomId: BILL_ROOM_ID, name: "A", roundUp: false, paidAt: null };
+    const mB: MemberRecord = { id: M_B, roomId: BILL_ROOM_ID, name: "B", roundUp: true, paidAt: null };
+    const mC: MemberRecord = { id: M_C, roomId: BILL_ROOM_ID, name: "C", roundUp: false, paidAt: null };
+    state.members.set(M_A, mA);
+    state.members.set(M_B, mB);
+    state.members.set(M_C, mC);
+    state.bills.set(BILL_ROOM_ID, {
+      serviceFeePct: 0,
+      paymentBankCode: null,
+      paymentAccount: null,
+      payerMemberId: M_A,
+      members: [mA, mB, mC],
+      items: [
+        { id: I_DRINKS, roomId: BILL_ROOM_ID, name: "鍋底", price: 100, splitMode: "equal", sortOrder: 0 },
+      ],
+      shares: [
+        { itemId: I_DRINKS, memberId: M_A, weight: 1 },
+        { itemId: I_DRINKS, memberId: M_B, weight: 1 },
+        { itemId: I_DRINKS, memberId: M_C, weight: 1 },
+      ],
+    });
+
+    const res = await getRoom(new Request("http://localhost/room"), {
+      params: Promise.resolve({ code: "B2MMAA" }),
+    });
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.bill.items[0].shares).toEqual({
+      [M_A]: 33.33,
+      [M_B]: 33.33,
+      [M_C]: 33.33,
+    });
+    expect(json.bill.members).toEqual([
+      { id: M_A, name: "A", isPayer: true, roundUp: false, canRoundUp: false, paidAt: null, amount: 33 },
+      { id: M_B, name: "B", isPayer: false, roundUp: true, canRoundUp: true, paidAt: null, amount: 34 },
+      { id: M_C, name: "C", isPayer: false, roundUp: false, canRoundUp: true, paidAt: null, amount: 33 },
+    ]);
+  });
+
   it("未填付款資訊時 payment 為 null", async () => {
     const bill = state.bills.get(BILL_ROOM_ID)!;
     state.bills.set(BILL_ROOM_ID, {

@@ -186,6 +186,27 @@ describe("分帳計算", () => {
     expect(r2.items[0].shares).toEqual({ a: 99, b: 1, zero: 0 });
     expect(r2.memberTotals).toEqual({ a: 99, b: 1, zero: 0 });
     expect(r2.roundUpEligibleMemberIds).toEqual([]);
+
+    // 除不盡的 99:1:0（101 元）：0 份者仍為 0 且無無條件進位選項
+    const r3 = calculateBill({
+      memberIds: ["a", "b", "zero"],
+      payerMemberId: "a",
+      serviceFeePct: 0,
+      items: [
+        {
+          id: "ratio-99-1-odd",
+          price: 101,
+          shares: [
+            { memberId: "a", weight: 99 },
+            { memberId: "b", weight: 1 },
+            { memberId: "zero", weight: 0 },
+          ],
+        },
+      ],
+    });
+    expect(r3.items[0].shares).toEqual({ a: 99.99, b: 1.01, zero: 0 });
+    expect(r3.roundUpEligibleMemberIds).toEqual(["b"]);
+    expect(r3.memberTotals).toEqual({ a: 100, b: 1, zero: 0 });
   });
 
   it("處理價格 0 元、1 元多人分與 100000 元", () => {
@@ -377,6 +398,27 @@ describe("分帳計算", () => {
     expect(feeDecimal.memberRawTotals).toEqual({ a: 37.45, b: 37.45, c: 37.45 });
     expect(feeDecimal.roundUpEligibleMemberIds).toEqual(["b", "c"]);
     expect(feeDecimal.memberTotals).toEqual({ a: 37, b: 38, c: 37 });
+
+    // 邊緣情況：100 元三人平分 + 0.49% -> 精確值 33.4966... 被捨去成 33（依精確分數判斷，不用顯示值 33.5）
+    const feeEdge = calculateBill({
+      memberIds: ["a", "b", "c"],
+      payerMemberId: "a",
+      serviceFeePct: 0.49,
+      items: [
+        {
+          id: "meal",
+          price: 100,
+          shares: [
+            { memberId: "a", weight: 1 },
+            { memberId: "b", weight: 1 },
+            { memberId: "c", weight: 1 },
+          ],
+        },
+      ],
+    });
+    expect(feeEdge.memberRawTotals).toEqual({ a: 33.5, b: 33.5, c: 33.5 });
+    expect(feeEdge.roundUpEligibleMemberIds).toEqual(["b", "c"]);
+    expect(feeEdge.memberTotals).toEqual({ a: 34, b: 33, c: 33 });
   });
 
   it("無付款人時每個人各自四捨五入（或無條件進位），無人吸收差額", () => {
@@ -491,6 +533,24 @@ describe("分帳計算", () => {
         items: [{ id: "bad", price: 100, shares: [{ memberId: "a", weight: 1.5 }] }],
       }),
     ).toThrow(/weight/);
+
+    expect(() =>
+      calculateBill({
+        memberIds: ["a", "b"],
+        payerMemberId: "a",
+        serviceFeePct: 10.125,
+        items: [],
+      }),
+    ).toThrow(/serviceFeePct/);
+
+    expect(() =>
+      calculateBill({
+        memberIds: ["a", "b"],
+        payerMemberId: "a",
+        serviceFeePct: 0,
+        items: [{ id: "huge", price: 1e20, shares: [{ memberId: "a", weight: 1 }] }],
+      }),
+    ).toThrow(/price/);
   });
 
   it("小數兩位顯示全站一致", () => {
@@ -511,18 +571,20 @@ describe("分帳計算", () => {
     for (let trial = 0; trial < 10_000; trial += 1) {
       const memberCount = 2 + Math.floor(rng() * 14);
       const memberIds = Array.from({ length: memberCount }, (_, i) => `m${i}`);
-      const payerIndex = Math.floor(rng() * memberCount);
-      const payerMemberId = memberIds[payerIndex];
+      const hasPayer = rng() >= 0.05;
+      const payerIndex = hasPayer ? Math.floor(rng() * memberCount) : -1;
+      const payerMemberId = hasPayer ? memberIds[payerIndex] : null;
       const itemCount = Math.floor(rng() * 8);
       const serviceFeePct =
         rng() < 0.3 ? 0 : Math.floor(rng() * 10001) / 100;
 
       const items = Array.from({ length: itemCount }, (_, i) => {
         const price = Math.floor(rng() * 100001);
+        const maxW = rng() < 0.15 ? 100 : 10;
         const weights: number[] = memberIds.map(() =>
-          rng() < 0.3 ? 0 : Math.floor(rng() * 10),
+          rng() < 0.3 ? 0 : Math.floor(rng() * maxW),
         );
-        if (weights.every((w) => w === 0)) {
+        if (!weights.some((w) => w > 0)) {
           weights[Math.floor(rng() * memberCount)] = 1;
         }
         return {
@@ -545,15 +607,22 @@ describe("分帳計算", () => {
       };
       const result = calculateBill(input);
 
-      // 1. 全部人加起來等於總額
-      const sumTotals = memberIds.reduce(
-        (acc, id) => acc + result.memberTotals[id],
-        0,
-      );
-      if (sumTotals !== result.total) {
+      // 1. 服務費與總額一致，有付款人時全部人加起來等於總額
+      if (result.serviceFee !== result.total - result.subtotal) {
         throw new Error(
-          `Trial ${trial} total mismatch: sum=${sumTotals}, total=${result.total}, input=${JSON.stringify(input)}`,
+          `Trial ${trial} serviceFee mismatch: input=${JSON.stringify(input)}`,
         );
+      }
+      if (hasPayer) {
+        const sumTotals = memberIds.reduce(
+          (acc, id) => acc + result.memberTotals[id],
+          0,
+        );
+        if (sumTotals !== result.total) {
+          throw new Error(
+            `Trial ${trial} total mismatch: sum=${sumTotals}, total=${result.total}, input=${JSON.stringify(input)}`,
+          );
+        }
       }
 
       // 2. 獨立以 BigInt 驗算每人金額與品項份額
@@ -625,10 +694,12 @@ describe("分帳計算", () => {
         nonPayerSum += expected;
       }
 
-      if (result.memberTotals[payerMemberId] !== result.total - nonPayerSum) {
-        throw new Error(
-          `Trial ${trial} payer diff mismatch: input=${JSON.stringify(input)}`,
-        );
+      if (hasPayer && payerMemberId !== null) {
+        if (result.memberTotals[payerMemberId] !== result.total - nonPayerSum) {
+          throw new Error(
+            `Trial ${trial} payer diff mismatch: input=${JSON.stringify(input)}`,
+          );
+        }
       }
     }
   });
