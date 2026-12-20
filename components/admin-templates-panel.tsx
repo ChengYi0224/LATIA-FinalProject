@@ -96,7 +96,7 @@ const LIGHT_ADD_BUTTON_CLASS =
   "action-link-muted h-8 shrink-0 rounded-[var(--r-sm)] px-2.5 text-[13px] font-medium transition-colors hover:bg-[var(--control)] active:scale-[0.97]";
 
 const HOVER_ACTION_GROUP_CLASS =
-  "opacity-100 transition-opacity duration-150 md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100";
+  "opacity-100 transition-opacity duration-150 [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:pointer-events-auto [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:pointer-events-auto [@media(hover:hover)]:group-focus-within:opacity-100";
 
 export function AdminTemplatesPanel({
   templates,
@@ -565,6 +565,13 @@ export function AdminTemplatesPanel({
             );
           })}
         </ul>
+
+        {templates.length === 0 ? (
+          <EmptyState
+            title="沒有題目"
+            className="mx-2 mb-2 flex-1 border-0 bg-transparent"
+          />
+        ) : null}
       </section>
 
       {/* 右欄：目前選取範圍的台詞 */}
