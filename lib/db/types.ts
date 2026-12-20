@@ -5,6 +5,7 @@ export type RoomType = "bill" | "signal";
 export type RoomStatus = "open" | "closed";
 export type QuestionStatus = "voting" | "revealed";
 export type QuestionOutcome = "passed" | "failed";
+export type SplitMode = "equal" | "ratio";
 
 export interface RoomRecord {
   id: string;

@@ -1,0 +1,580 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  BillDataRecord,
+  BillQueryResult,
+  CloseRoomResult,
+  MemberRecord,
+  UpdateMemberPaidResult,
+} from "@/lib/db/bill";
+import type {
+  DbErrorResult,
+  QuestionsQueryResult,
+  RoomQueryResult,
+  RoomRecord,
+} from "@/lib/db/types";
+import { hashOwnerKey } from "@/lib/vote/crypto";
+
+const BILL_ROOM_ID = "00000000-0000-0000-0000-000000000010";
+const SIGNAL_ROOM_ID = "00000000-0000-0000-0000-000000000011";
+const OTHER_ROOM_ID = "00000000-0000-0000-0000-000000000012";
+
+const M_A = "30000000-0000-0000-0000-000000000001";
+const M_B = "30000000-0000-0000-0000-000000000002";
+const M_C = "30000000-0000-0000-0000-000000000003";
+const M_OTHER = "30000000-0000-0000-0000-000000000099";
+
+const I_DRINKS = "40000000-0000-0000-0000-000000000001";
+const Q_BILL = "10000000-0000-0000-0000-000000000010";
+const OWNER_KEY = "owner-key-bill-room-secret";
+
+interface RoomState extends RoomRecord {
+  closedAt: string | null;
+}
+
+const state = vi.hoisted(() => ({
+  rooms: new Map<string, RoomState>(),
+  bills: new Map<string, BillDataRecord>(),
+  members: new Map<string, MemberRecord>(),
+  questionStatus: "voting" as "voting" | "revealed",
+}));
+
+vi.mock("@/lib/db/vote", () => ({
+  getRoomByCode: vi.fn(
+    async (code: string): Promise<RoomQueryResult | DbErrorResult> => {
+      const room = Array.from(state.rooms.values()).find((r) => r.code === code);
+      if (!room) {
+        return { ok: true, room: null };
+      }
+      return {
+        ok: true,
+        room: {
+          id: room.id,
+          code: room.code,
+          name: room.name,
+          type: room.type,
+          status: room.status,
+          ownerKeyHash: room.ownerKeyHash,
+        },
+      };
+    },
+  ),
+  getQuestionsByRoom: vi.fn(
+    async (roomId: string): Promise<QuestionsQueryResult | DbErrorResult> => {
+      if (roomId === BILL_ROOM_ID) {
+        const revealed = state.questionStatus === "revealed";
+        return {
+          ok: true,
+          questions: [
+            {
+              id: Q_BILL,
+              roomId: BILL_ROOM_ID,
+              text: "該散了嗎",
+              status: state.questionStatus,
+              outcome: revealed ? "passed" : null,
+              closingText: revealed ? "可以散了" : null,
+              sortOrder: 0,
+            },
+          ],
+        };
+      }
+      return { ok: true, questions: [] };
+    },
+  ),
+  getMyVote: vi.fn(async () => ({ ok: true as const, answer: "yes" as const })),
+  getQuestionTurnout: vi.fn(async () => ({ ok: true as const, turnout: 3 })),
+}));
+
+vi.mock("@/lib/db/bill", () => ({
+  getBillByRoom: vi.fn(async (roomId: string): Promise<BillQueryResult> => {
+    const bill = state.bills.get(roomId);
+    if (!bill) {
+      return { ok: false, reason: "not_found" };
+    }
+    return {
+      ok: true,
+      bill: {
+        ...bill,
+        members: bill.members.map((m) => state.members.get(m.id) ?? m),
+      },
+    };
+  }),
+  closeRoom: vi.fn(async (roomId: string): Promise<CloseRoomResult> => {
+    const room = state.rooms.get(roomId);
+    if (!room) {
+      return { ok: false, reason: "not_found" };
+    }
+    if (room.status === "open") {
+      room.status = "closed";
+      room.closedAt = "2026-12-20T13:00:00.000Z";
+    }
+    return { ok: true, status: "closed", closedAt: room.closedAt };
+  }),
+  setMemberPaid: vi.fn(
+    async (
+      roomId: string,
+      memberId: string,
+      paid: boolean,
+    ): Promise<UpdateMemberPaidResult> => {
+      const member = state.members.get(memberId);
+      if (!member || member.roomId !== roomId) {
+        return { ok: false, reason: "not_found" };
+      }
+      member.paidAt = paid ? "2026-12-20T13:05:00.000Z" : null;
+      return { ok: true, member: { ...member } };
+    },
+  ),
+}));
+
+import { POST as postClose } from "@/app/api/rooms/[code]/manage/close/route";
+import { PATCH as patchMember } from "@/app/api/rooms/[code]/manage/members/[id]/route";
+import { GET as getManage } from "@/app/api/rooms/[code]/manage/route";
+import { GET as getRoom } from "@/app/api/rooms/[code]/route";
+
+beforeEach(() => {
+  state.rooms.clear();
+  state.bills.clear();
+  state.members.clear();
+  state.questionStatus = "voting";
+
+  state.rooms.set(BILL_ROOM_ID, {
+    id: BILL_ROOM_ID,
+    code: "B2MMAA",
+    name: "聚餐分帳",
+    type: "bill",
+    status: "open",
+    ownerKeyHash: hashOwnerKey(OWNER_KEY),
+    closedAt: null,
+  });
+  state.rooms.set(SIGNAL_ROOM_ID, {
+    id: SIGNAL_ROOM_ID,
+    code: "S2GNAA",
+    name: "純投票房",
+    type: "signal",
+    status: "open",
+    ownerKeyHash: hashOwnerKey(OWNER_KEY),
+    closedAt: null,
+  });
+  state.rooms.set(OTHER_ROOM_ID, {
+    id: OTHER_ROOM_ID,
+    code: "R2THER",
+    name: "另一間",
+    type: "bill",
+    status: "open",
+    ownerKeyHash: hashOwnerKey("other-key"),
+    closedAt: null,
+  });
+
+  const mA: MemberRecord = { id: M_A, roomId: BILL_ROOM_ID, name: "A", paidAt: null };
+  const mB: MemberRecord = { id: M_B, roomId: BILL_ROOM_ID, name: "B", paidAt: null };
+  const mC: MemberRecord = { id: M_C, roomId: BILL_ROOM_ID, name: "C", paidAt: null };
+  const mOther: MemberRecord = {
+    id: M_OTHER,
+    roomId: OTHER_ROOM_ID,
+    name: "路人",
+    paidAt: null,
+  };
+
+  state.members.set(M_A, mA);
+  state.members.set(M_B, mB);
+  state.members.set(M_C, mC);
+  state.members.set(M_OTHER, mOther);
+
+  state.bills.set(BILL_ROOM_ID, {
+    serviceFeePct: 10,
+    paymentBankCode: "812",
+    paymentAccount: "1234567890",
+    payerMemberId: M_A,
+    members: [mA, mB, mC],
+    items: [
+      {
+        id: I_DRINKS,
+        roomId: BILL_ROOM_ID,
+        name: "飲料",
+        price: 180,
+        splitMode: "ratio",
+        sortOrder: 0,
+      },
+    ],
+    shares: [
+      { itemId: I_DRINKS, memberId: M_A, weight: 4 },
+      { itemId: I_DRINKS, memberId: M_B, weight: 1 },
+      { itemId: I_DRINKS, memberId: M_C, weight: 1 },
+    ],
+  });
+});
+
+describe("GET /api/rooms/[code] 分帳擴充", () => {
+  it("分帳房間回傳帳單、品項、名單負擔、付款資訊與合計，且不破壞投票雙盲欄位", async () => {
+    const res = await getRoom(
+      new Request("http://localhost/room", {
+        headers: { "x-vote-token": "device-token-000000000001" },
+      }),
+      { params: Promise.resolve({ code: " b2mmaa " }) },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+
+    const json = await res.json();
+    expect(Object.keys(json).sort()).toEqual(["bill", "questions", "room"]);
+    expect(Object.keys(json.room).sort()).toEqual(["code", "name", "status", "type"]);
+    expect(Object.keys(json.questions[0]).sort()).toEqual([
+      "id",
+      "myAnswer",
+      "status",
+      "text",
+    ]);
+
+    expect(json.bill.subtotal).toBe(180);
+    expect(json.bill.serviceFee).toBe(18);
+    expect(json.bill.total).toBe(198);
+    expect(json.bill.serviceFeePct).toBe(10);
+    expect(json.bill.payerMemberId).toBe(M_A);
+    expect(json.bill.payment).toEqual({ bankCode: "812", account: "1234567890" });
+    expect(json.bill.members).toEqual([
+      { id: M_A, name: "A", isPayer: true, paidAt: null, amount: 132 },
+      { id: M_B, name: "B", isPayer: false, paidAt: null, amount: 33 },
+      { id: M_C, name: "C", isPayer: false, paidAt: null, amount: 33 },
+    ]);
+    expect(json.bill.items).toEqual([
+      {
+        id: I_DRINKS,
+        name: "飲料",
+        price: 180,
+        splitMode: "ratio",
+        shares: { [M_A]: 120, [M_B]: 30, [M_C]: 30 },
+        weights: { [M_A]: 4, [M_B]: 1, [M_C]: 1 },
+      },
+    ]);
+  });
+
+  it("匿名投票房間不回傳 bill 欄位", async () => {
+    const res = await getRoom(new Request("http://localhost/room"), {
+      params: Promise.resolve({ code: "S2GNAA" }),
+    });
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(Object.keys(json).sort()).toEqual(["questions", "room"]);
+  });
+
+  it("未填付款資訊時 payment 為 null", async () => {
+    const bill = state.bills.get(BILL_ROOM_ID)!;
+    state.bills.set(BILL_ROOM_ID, {
+      ...bill,
+      paymentBankCode: null,
+      paymentAccount: null,
+    });
+
+    const res = await getRoom(new Request("http://localhost/room"), {
+      params: Promise.resolve({ code: "B2MMAA" }),
+    });
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.bill.payment).toBeNull();
+  });
+
+  it("分帳房間已關閉後仍可讀帳單，揭曉後題目不含人數", async () => {
+    state.rooms.get(BILL_ROOM_ID)!.status = "closed";
+    state.questionStatus = "revealed";
+
+    const res = await getRoom(new Request("http://localhost/room"), {
+      params: Promise.resolve({ code: "B2MMAA" }),
+    });
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.room.status).toBe("closed");
+    expect(json.bill.total).toBe(198);
+    expect(Object.keys(json.questions[0]).sort()).toEqual([
+      "closingText",
+      "id",
+      "myAnswer",
+      "outcome",
+      "status",
+      "text",
+    ]);
+  });
+
+  it("帳單資料異常導致計算拋錯時回 500", async () => {
+    const bill = state.bills.get(BILL_ROOM_ID)!;
+    state.bills.set(BILL_ROOM_ID, {
+      ...bill,
+      shares: [],
+    });
+
+    const res = await getRoom(new Request("http://localhost/room"), {
+      params: Promise.resolve({ code: "B2MMAA" }),
+    });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "internal_error" });
+  });
+});
+
+describe("GET /api/rooms/[code]/manage 分帳擴充", () => {
+  it("房主查詢分帳房間回傳帳單與已投人數，匿名投票房不回 bill 欄位", async () => {
+    const billRes = await getManage(
+      new Request("http://localhost/manage", {
+        headers: {
+          "x-owner-key": OWNER_KEY,
+          "x-vote-token": "device-token-000000000001",
+        },
+      }),
+      { params: Promise.resolve({ code: " b2mmaa " }) },
+    );
+    expect(billRes.status).toBe(200);
+    const billJson = await billRes.json();
+    expect(Object.keys(billJson).sort()).toEqual(["bill", "questions", "room"]);
+    expect(Object.keys(billJson.bill).sort()).toEqual([
+      "items",
+      "members",
+      "payerMemberId",
+      "payment",
+      "serviceFee",
+      "serviceFeePct",
+      "subtotal",
+      "total",
+    ]);
+    expect(Object.keys(billJson.questions[0]).sort()).toEqual([
+      "id",
+      "myAnswer",
+      "status",
+      "text",
+      "turnout",
+    ]);
+    expect(billJson.questions[0].turnout).toBe(3);
+    expect(billJson.bill.total).toBe(198);
+    expect(billJson.bill.members).toHaveLength(3);
+    expect(billJson.bill.members[0]).toMatchObject({
+      id: M_A,
+      isPayer: true,
+      amount: 132,
+    });
+
+    const signalRes = await getManage(
+      new Request("http://localhost/manage", {
+        headers: { "x-owner-key": OWNER_KEY },
+      }),
+      { params: Promise.resolve({ code: "S2GNAA" }) },
+    );
+    expect(signalRes.status).toBe(200);
+    const signalJson = await signalRes.json();
+    expect(Object.keys(signalJson).sort()).toEqual(["questions", "room"]);
+  });
+
+  it("房主查詢揭曉後的分帳房間不含 turnout 但保留 bill", async () => {
+    state.questionStatus = "revealed";
+    const res = await getManage(
+      new Request("http://localhost/manage", {
+        headers: { "x-owner-key": OWNER_KEY },
+      }),
+      { params: Promise.resolve({ code: "B2MMAA" }) },
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.bill.total).toBe(198);
+    expect(Object.keys(json.questions[0]).sort()).toEqual([
+      "closingText",
+      "id",
+      "myAnswer",
+      "outcome",
+      "status",
+      "text",
+    ]);
+  });
+});
+
+describe("POST /api/rooms/[code]/manage/close", () => {
+  it("房主可關閉房間且重複關閉具等冪性", async () => {
+    const res1 = await postClose(
+      new Request("http://localhost/close", {
+        method: "POST",
+        headers: { "x-owner-key": OWNER_KEY },
+      }),
+      { params: Promise.resolve({ code: " b2mmaa " }) },
+    );
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get("Cache-Control")).toBe("no-store");
+    expect(await res1.json()).toEqual({
+      status: "closed",
+      closedAt: "2026-12-20T13:00:00.000Z",
+    });
+
+    const res2 = await postClose(
+      new Request("http://localhost/close", {
+        method: "POST",
+        headers: { "x-owner-key": OWNER_KEY },
+      }),
+      { params: Promise.resolve({ code: "B2MMAA" }) },
+    );
+    expect(res2.status).toBe(200);
+    expect(await res2.json()).toEqual({
+      status: "closed",
+      closedAt: "2026-12-20T13:00:00.000Z",
+    });
+    expect(state.rooms.get(BILL_ROOM_ID)?.status).toBe("closed");
+  });
+
+  it("沒權限回 403，房間不存在回 404", async () => {
+    const noKey = await postClose(
+      new Request("http://localhost/close", { method: "POST" }),
+      { params: Promise.resolve({ code: "B2MMAA" }) },
+    );
+    expect(noKey.status).toBe(403);
+
+    const wrongKey = await postClose(
+      new Request("http://localhost/close", {
+        method: "POST",
+        headers: { "x-owner-key": "wrong-key" },
+      }),
+      { params: Promise.resolve({ code: "B2MMAA" }) },
+    );
+    expect(wrongKey.status).toBe(403);
+
+    const missing = await postClose(
+      new Request("http://localhost/close", {
+        method: "POST",
+        headers: { "x-owner-key": OWNER_KEY },
+      }),
+      { params: Promise.resolve({ code: "ZZZZZZ" }) },
+    );
+    expect(missing.status).toBe(404);
+  });
+});
+
+describe("PATCH /api/rooms/[code]/manage/members/[id]", () => {
+  it("房主可勾選與取消已收到款項", async () => {
+    const paidRes = await patchMember(
+      new Request("http://localhost/member", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-owner-key": OWNER_KEY,
+        },
+        body: JSON.stringify({ paid: true }),
+      }),
+      { params: Promise.resolve({ code: " b2mmaa ", id: M_B }) },
+    );
+    expect(paidRes.status).toBe(200);
+    expect(paidRes.headers.get("Cache-Control")).toBe("no-store");
+    expect(await paidRes.json()).toEqual({
+      id: M_B,
+      name: "B",
+      paidAt: "2026-12-20T13:05:00.000Z",
+    });
+
+    const unpaidRes = await patchMember(
+      new Request("http://localhost/member", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-owner-key": OWNER_KEY,
+        },
+        body: JSON.stringify({ paid: false }),
+      }),
+      { params: Promise.resolve({ code: "B2MMAA", id: M_B }) },
+    );
+    expect(unpaidRes.status).toBe(200);
+    expect((await unpaidRes.json()).paidAt).toBeNull();
+  });
+
+  it("沒權限回 403、格式錯誤回 400、不存在或跨房成員回 404", async () => {
+    const noKey = await patchMember(
+      new Request("http://localhost/member", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paid: true }),
+      }),
+      { params: Promise.resolve({ code: "B2MMAA", id: M_B }) },
+    );
+    expect(noKey.status).toBe(403);
+
+    const wrongKey = await patchMember(
+      new Request("http://localhost/member", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-owner-key": "wrong-key",
+        },
+        body: JSON.stringify({ paid: true }),
+      }),
+      { params: Promise.resolve({ code: "B2MMAA", id: M_B }) },
+    );
+    expect(wrongKey.status).toBe(403);
+
+    const signalRoom = await patchMember(
+      new Request("http://localhost/member", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-owner-key": OWNER_KEY,
+        },
+        body: JSON.stringify({ paid: true }),
+      }),
+      { params: Promise.resolve({ code: "S2GNAA", id: M_B }) },
+    );
+    expect(signalRoom.status).toBe(404);
+
+    const badBody = await patchMember(
+      new Request("http://localhost/member", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-owner-key": OWNER_KEY,
+        },
+        body: JSON.stringify({ paid: "yes" }),
+      }),
+      { params: Promise.resolve({ code: "B2MMAA", id: M_B }) },
+    );
+    expect(badBody.status).toBe(400);
+
+    const badJson = await patchMember(
+      new Request("http://localhost/member", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-owner-key": OWNER_KEY,
+        },
+        body: "{bad",
+      }),
+      { params: Promise.resolve({ code: "B2MMAA", id: M_B }) },
+    );
+    expect(badJson.status).toBe(400);
+
+    const badUuid = await patchMember(
+      new Request("http://localhost/member", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-owner-key": OWNER_KEY,
+        },
+        body: JSON.stringify({ paid: true }),
+      }),
+      { params: Promise.resolve({ code: "B2MMAA", id: "not-a-uuid" }) },
+    );
+    expect(badUuid.status).toBe(404);
+
+    const crossRoom = await patchMember(
+      new Request("http://localhost/member", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-owner-key": OWNER_KEY,
+        },
+        body: JSON.stringify({ paid: true }),
+      }),
+      { params: Promise.resolve({ code: "B2MMAA", id: M_OTHER }) },
+    );
+    expect(crossRoom.status).toBe(404);
+
+    const missingRoom = await patchMember(
+      new Request("http://localhost/member", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-owner-key": OWNER_KEY,
+        },
+        body: JSON.stringify({ paid: true }),
+      }),
+      { params: Promise.resolve({ code: "ZZZZZZ", id: M_B }) },
+    );
+    expect(missingRoom.status).toBe(404);
+  });
+});

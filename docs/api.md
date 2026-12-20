@@ -26,9 +26,68 @@
 
 ## 端點
 
+### `POST /api/rooms`
+
+建立分帳房間（`bill`）或匿名投票房間（`signal`）。寫入多張表透過資料庫函式 `public.create_room` 在單一交易內完成。
+
+- 回傳房主金鑰 `ownerKey`，**只在建房當下回傳一次**；資料庫僅存 SHA-256 雜湊。
+- 上限：成員 2 到 200 人（匿名投票與有題目的分帳房至少 3 人）、品項最多 100 筆、題目最多 20 題。
+- 分帳房 `expectedTotal` 省略時預設等於 `members.length`；有填時必須相等。`payerIndex` 為 0-based 名單索引。
+- 題目支援啟用中的 `templateId` 或自訂 `text`（1 到 40 字），兩者互斥。門檻支援 `requiredVotes` 或 `thresholdPct`（1 到 100 整數，無條件進位）二選一；選模板且省略門檻時套用模板預設門檻。
+- 匿名投票房不能帶 `members`、`items`、`payerIndex`、`serviceFeePct`、`payment`，`questions` 至少 1 題。
+- 付款資訊 `payment` 須同時包含 3 碼數字 `bankCode` 與 4 到 20 碼數字 `account`，或省略／傳 `null`。
+- `serviceFeePct` 為 `0` 到 `100`，最多兩位小數，省略時預設 `0`。
+
+Request Body 範例（`bill`）：
+
+```json
+{
+  "type": "bill",
+  "name": "週五聚餐",
+  "members": [{ "name": "小明" }, { "name": "小華" }, { "name": "小美" }],
+  "payerIndex": 0,
+  "items": [
+    { "name": "飲料", "price": 180, "splitMode": "ratio", "weights": [4, 1, 1] }
+  ],
+  "serviceFeePct": 10,
+  "payment": { "bankCode": "812", "account": "1234567890" },
+  "questions": [{ "templateId": "20000000-0000-0000-0000-000000000001", "thresholdPct": 60 }]
+}
+```
+
+Request Body 範例（`signal`）：
+
+```json
+{
+  "type": "signal",
+  "name": "匿名投票房",
+  "expectedTotal": 6,
+  "questions": [
+    { "templateId": "20000000-0000-0000-0000-000000000001" },
+    { "text": "要續攤嗎", "requiredVotes": 4 }
+  ]
+}
+```
+
+- 成功回應（`201`）：
+
+```json
+{
+  "room": {
+    "code": "K7M2QX",
+    "name": "週五聚餐",
+    "type": "bill",
+    "status": "open"
+  },
+  "ownerKey": "<僅此一次回傳的房主金鑰>"
+}
+```
+
+- 常見錯誤：`400`（`invalid_input`，含停用或不存在的題目模板、欄位違規）、`500`（`internal_error`，含代碼重試用盡）
+
 ### `GET /api/rooms/[code]`
 
-讀取房間狀態、題目清單與自己的答案。目前僅回傳基本房間與題目欄位，分帳欄位見下方尚未實作清單。
+讀取房間狀態、題目清單與自己的答案。房間類型為 `bill` 時會額外回傳 `bill` 帳單欄位（`signal` 房間不含 `bill`）。
 
 - 選填 Header：`x-vote-token`（未帶時 `myAnswer` 一律為 `null`；有帶但格式錯誤回 `400`）
 - 成功回應（`200`）：
@@ -57,6 +116,34 @@
       "myAnswer": null
     }
   ]
+}
+```
+
+- `room.type` 為 `"bill"` 時額外包含：
+
+```json
+{
+  "bill": {
+    "members": [
+      { "id": "30000000-0000-0000-0000-000000000001", "name": "A", "isPayer": true, "paidAt": null, "amount": 132 }
+    ],
+    "items": [
+      {
+        "id": "40000000-0000-0000-0000-000000000001",
+        "name": "飲料",
+        "price": 180,
+        "splitMode": "ratio",
+        "shares": { "30000000-0000-0000-0000-000000000001": 120 },
+        "weights": { "30000000-0000-0000-0000-000000000001": 4 }
+      }
+    ],
+    "payerMemberId": "30000000-0000-0000-0000-000000000001",
+    "serviceFeePct": 10,
+    "payment": { "bankCode": "812", "account": "1234567890" },
+    "subtotal": 180,
+    "serviceFee": 18,
+    "total": 198
+  }
 }
 ```
 
@@ -117,6 +204,7 @@
 ```
 
 - 雙盲約束：不包含 `expectedTotal`、`requiredVotes`、`yes`/`no` 人數或他人的答案。揭曉後的題目不含 `turnout`。
+- 房間類型為 `"bill"` 時額外回傳與 `GET /api/rooms/[code]` 相同結構的 `bill` 欄位（含每人負擔金額、付款人標記 `isPayer` 與已收款時間 `paidAt`）。`"signal"` 房間不含 `bill`。
 - 常見錯誤：`400`、`403`、`404`
 
 ### `POST /api/rooms/[code]/manage/questions/[id]/reveal`
@@ -137,6 +225,41 @@
 
 - 雙盲約束：不包含票數、總人數或揭曉時間。
 - 常見錯誤：`403`、`404`、`409`（`not_enough`、`room_closed`）
+
+### `POST /api/rooms/[code]/manage/close`
+
+房主關閉房間。關閉後仍可讀取帳單與狀態，但不能再投票、取消或揭曉未揭曉題目。重複關閉具等冪性，不會覆蓋原本的 `closedAt`。
+
+- 必填 Header：`x-owner-key`
+- 成功回應（`200`）：
+
+```json
+{
+  "status": "closed",
+  "closedAt": "2026-12-20T13:00:00.000Z"
+}
+```
+
+- 常見錯誤：`403`、`404`
+
+### `PATCH /api/rooms/[code]/manage/members/[id]`
+
+房主勾選或取消某位成員已收到款項。
+
+- 必填 Header：`x-owner-key`
+- Body：`{ "paid": boolean }`
+- 成功回應（`200`）：
+
+```json
+{
+  "id": "30000000-0000-0000-0000-000000000002",
+  "name": "B",
+  "paidAt": "2026-12-20T13:05:00.000Z"
+}
+```
+
+- `paid` 為 `false` 時 `paidAt` 為 `null`。
+- 常見錯誤：`400`、`403`、`404`（成員不存在、格式錯誤或不屬於該房間）
 
 ## 後台端點（`/api/admin/*`）
 
@@ -293,10 +416,3 @@
 ```
 
 - 常見錯誤：`401`、`403`
-
-## 尚未實作的端點
-
-- `POST /api/rooms`（建房）
-- `GET /api/rooms/[code]` 與 `GET /api/rooms/[code]/manage` 的分帳欄位
-- `POST /api/rooms/[code]/manage/close`（關閉房間）
-- `PATCH /api/rooms/[code]/manage/members/[id]`（勾選已收到）
