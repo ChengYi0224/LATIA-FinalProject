@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { BackButton } from "@/components/back-button";
 import { Banner } from "@/components/banner";
+import { BillItemsTable, BillPaymentInfo } from "@/components/bill-view";
 import {
   castVote,
   fetchRoom,
@@ -13,6 +14,8 @@ import { useRoomRevealSync } from "@/components/client/realtime";
 import {
   getOrCreateVoteToken,
   pushRecentRoom,
+  readSelectedMember,
+  saveSelectedMember,
 } from "@/components/client/storage";
 import { EmptyState } from "@/components/empty-state";
 import { CheckIcon } from "@/components/icons";
@@ -41,6 +44,14 @@ export function RoomScreen({ code }: RoomScreenProps) {
     validCode ? { kind: "loading" } : { kind: "not_found" },
   );
   const [busyQuestionIds, setBusyQuestionIds] = useState<Record<string, boolean>>({});
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const [showingPicker, setShowingPicker] = useState(false);
+  const selectedMemberIdRef = useRef<string | null>(null);
+  const roleInitializedRef = useRef(false);
+
+  useEffect(() => {
+    selectedMemberIdRef.current = selectedMemberId;
+  }, [selectedMemberId]);
 
   const loadRoom = useCallback(
     async (token: string | null) => {
@@ -64,10 +75,45 @@ export function RoomScreen({ code }: RoomScreenProps) {
       }
 
       pushRecentRoom(res.data.room.code);
+      if (res.data.room.type === "bill" && res.data.bill) {
+        const members = res.data.bill.members;
+        const storedId = readSelectedMember(res.data.room.code);
+        const validStored =
+          storedId && members.some((member) => member.id === storedId)
+            ? storedId
+            : null;
+
+        if (!roleInitializedRef.current) {
+          roleInitializedRef.current = true;
+          setSelectedMemberId(validStored);
+          setShowingPicker(validStored === null);
+        } else if (
+          selectedMemberIdRef.current &&
+          !members.some((member) => member.id === selectedMemberIdRef.current)
+        ) {
+          setSelectedMemberId(null);
+          setShowingPicker(true);
+        }
+      }
       setState({ kind: "ready", data: res.data });
     },
     [normalizedCode, validCode],
   );
+
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const billView = (event.state as { billView?: string } | null)?.billView;
+      if (billView === "pick") {
+        setShowingPicker(true);
+      } else if (billView === "bill") {
+        setShowingPicker(false);
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, []);
 
   useEffect(() => {
     if (!validCode) {
@@ -94,12 +140,39 @@ export function RoomScreen({ code }: RoomScreenProps) {
 
   const isRoomOpen =
     state.kind === "ready" && state.data.room.status === "open";
+  const isBillRoom =
+    state.kind === "ready" && state.data.room.type === "bill";
 
   useRoomRevealSync({
     code: normalizedCode,
-    enabled: validCode && isRoomOpen,
+    enabled: validCode && (isRoomOpen || isBillRoom),
+    connectedPollMs: 5_000,
     onRefresh: handleRefresh,
   });
+
+  const handleSelectMember = (memberId: string) => {
+    saveSelectedMember(normalizedCode, memberId);
+    setSelectedMemberId(memberId);
+    if (typeof window !== "undefined") {
+      const currentState = window.history.state as { billView?: string } | null;
+      if (currentState?.billView !== "pick") {
+        window.history.replaceState({ ...currentState, billView: "pick" }, "");
+      }
+      window.history.pushState({ billView: "bill" }, "");
+    }
+    setShowingPicker(false);
+  };
+
+  const handleBackToPicker = () => {
+    if (
+      typeof window !== "undefined" &&
+      (window.history.state as { billView?: string } | null)?.billView === "bill"
+    ) {
+      window.history.back();
+      return;
+    }
+    setShowingPicker(true);
+  };
 
   const handleVote = async (questionId: string, target: VoteAnswer) => {
     if (
@@ -231,16 +304,116 @@ export function RoomScreen({ code }: RoomScreenProps) {
     );
   }
 
-  const { room, questions } = state.data;
+  const { room, questions, bill } = state.data;
   const closed = room.status === "closed";
   const multipleQuestions = questions.length > 1;
   const allRevealed =
     questions.length > 0 && questions.every((q) => q.status === "revealed");
 
+  const hasBill = room.type === "bill" && Boolean(bill);
+  const selectedMember =
+    hasBill && bill && selectedMemberId
+      ? (bill.members.find((member) => member.id === selectedMemberId) ?? null)
+      : null;
+
+  if (hasBill && bill && (showingPicker || !selectedMember)) {
+    return (
+      <div className="flex flex-1 flex-col page-enter">
+        <div className="mb-3 flex items-center justify-between">
+          <BackButton href="/" preferHistoryBack />
+        </div>
+
+        <h1
+          className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em] wrap-anywhere"
+          style={{ ["--i" as string]: 0 }}
+        >
+          {room.name}
+        </h1>
+
+        {closed ? (
+          <Banner tone="neutral" className="stagger-item mb-5">
+            房間已關閉
+          </Banner>
+        ) : null}
+
+        {bill.members.length === 0 ? (
+          <EmptyState title="沒有名單" />
+        ) : (
+          <div
+            className="stagger-item divide-y divide-[var(--line)] border-t border-b border-[var(--line)]"
+            style={{ ["--i" as string]: 1 }}
+            role="radiogroup"
+            aria-label="選擇身分"
+          >
+            {bill.members.map((member) => {
+              const isSelected = selectedMemberId === member.id;
+              return (
+                <button
+                  key={member.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  onClick={() => handleSelectMember(member.id)}
+                  className="flex min-h-[54px] w-full items-center justify-between gap-3 py-2 text-left transition-colors hover:bg-[var(--surface)]/70 active:scale-[0.995]"
+                >
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <span
+                      className={`min-w-0 text-[16px] wrap-anywhere ${
+                        isSelected
+                          ? "font-semibold text-[var(--text)]"
+                          : "text-[var(--text)]"
+                      }`}
+                    >
+                      {member.name}
+                    </span>
+                    {member.isPayer ? (
+                      <span className="shrink-0 text-[12px] text-[var(--faint)]">
+                        付款
+                      </span>
+                    ) : null}
+                    {member.paidAt ? (
+                      <span className="shrink-0 text-[12px] text-[var(--ok)]">
+                        已收到
+                      </span>
+                    ) : null}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`h-[20px] w-[20px] shrink-0 rounded-full border-[1.5px] transition-all duration-150 ${
+                      isSelected
+                        ? "border-[var(--text)] bg-[var(--text)] shadow-[inset_0_0_0_4px_var(--bg)]"
+                        : "border-[var(--faint)]"
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const paidMembers = bill
+    ? bill.members.filter((member) => member.paidAt !== null)
+    : [];
+
   return (
     <div className="flex flex-1 flex-col page-enter">
       <div className="mb-3 flex items-center justify-between">
-        <BackButton href="/" preferHistoryBack />
+        {hasBill ? (
+          <BackButton onClick={handleBackToPicker} />
+        ) : (
+          <BackButton href="/" preferHistoryBack />
+        )}
+        {selectedMember ? (
+          <span className="text-[14px] text-[var(--muted)]">
+            {selectedMember.name}
+            {selectedMember.paidAt ? (
+              <span className="ml-2 text-[12px] text-[var(--ok)]">已收到</span>
+            ) : null}
+          </span>
+        ) : null}
       </div>
 
       <h1
@@ -251,21 +424,38 @@ export function RoomScreen({ code }: RoomScreenProps) {
       </h1>
 
       {closed ? (
-        <Banner tone="neutral" className="stagger-item mb-5" >
+        <Banner tone="neutral" className="stagger-item mb-5">
           房間已關閉
         </Banner>
       ) : null}
 
-      {room.type === "bill" ? (
-        <EmptyState title="分帳還沒開放" className="mb-5" />
+      {hasBill && bill && selectedMember ? (
+        <div className="stagger-item space-y-7" style={{ ["--i" as string]: 1 }}>
+          <BillItemsTable bill={bill} selectedMember={selectedMember} />
+          <BillPaymentInfo payment={bill.payment} />
+          {paidMembers.length > 0 ? (
+            <section aria-label="已收到款項" className="border-t border-[var(--line)] pt-4">
+              <div className="flex items-baseline justify-between gap-3 text-[13px]">
+                <span className="shrink-0 text-[var(--faint)]">已收到</span>
+                <span className="text-right text-[var(--muted)] wrap-anywhere">
+                  {paidMembers.map((member) => member.name).join("、")}
+                </span>
+              </div>
+            </section>
+          ) : null}
+        </div>
       ) : null}
 
       {questions.length === 0 ? (
-        <EmptyState title="沒有題目" />
+        hasBill ? null : <EmptyState title="沒有題目" />
       ) : (
         <div
           className={`flex flex-col gap-4 ${
-            allRevealed && !multipleQuestions ? "flex-1 justify-center pb-14" : ""
+            hasBill
+              ? "mt-auto pt-8"
+              : allRevealed && !multipleQuestions
+                ? "flex-1 justify-center pb-14"
+                : ""
           }`}
         >
           {questions.map((question, index) => {

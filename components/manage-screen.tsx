@@ -6,16 +6,22 @@ import { useSearchParams } from "next/navigation";
 import { BackButton } from "@/components/back-button";
 import { Banner } from "@/components/banner";
 import {
+  BillItemsTable,
+  BillPaymentInfo,
+  formatAmount,
+} from "@/components/bill-view";
+import {
   closeRoom,
   fetchManageRoom,
   revealQuestion,
+  updateMemberPaid,
   type ManageResponseDto,
   type ManageVotingQuestionDto,
 } from "@/components/client/api";
 import { useRoomRevealSync } from "@/components/client/realtime";
 import { copyText } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
-import { MoreIcon } from "@/components/icons";
+import { CheckIcon, MoreIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { Popover } from "@/components/popover";
 import { QuestionRevealCard } from "@/components/question-reveal-card";
@@ -57,6 +63,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
   const [revealing, setRevealing] = useState(false);
   const [closeModalOpen, setCloseModalOpen] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [busyMemberIds, setBusyMemberIds] = useState<Record<string, boolean>>({});
 
   const loadRoom = useCallback(async () => {
     if (!ownerKey) {
@@ -139,6 +146,75 @@ export function ManageScreen({ code }: ManageScreenProps) {
     }
 
     await loadRoom();
+  };
+
+  const handleToggleMemberPaid = async (memberId: string, nextPaid: boolean) => {
+    if (!ownerKey || busyMemberIds[memberId]) {
+      return;
+    }
+
+    setBusyMemberIds((prev) => ({ ...prev, [memberId]: true }));
+    setState((prev) => {
+      if (prev.kind !== "ready" || !prev.data.bill) {
+        return prev;
+      }
+      return {
+        kind: "ready",
+        data: {
+          ...prev.data,
+          bill: {
+            ...prev.data.bill,
+            members: prev.data.bill.members.map((member) =>
+              member.id === memberId
+                ? {
+                    ...member,
+                    paidAt: nextPaid ? new Date().toISOString() : null,
+                  }
+                : member,
+            ),
+          },
+        },
+      };
+    });
+
+    const res = await updateMemberPaid(
+      normalizedCode,
+      memberId,
+      ownerKey,
+      nextPaid,
+    );
+
+    setBusyMemberIds((prev) => {
+      const next = { ...prev };
+      delete next[memberId];
+      return next;
+    });
+
+    if (!res.ok) {
+      showToast(res.message);
+      await loadRoom();
+      return;
+    }
+
+    setState((prev) => {
+      if (prev.kind !== "ready" || !prev.data.bill) {
+        return prev;
+      }
+      return {
+        kind: "ready",
+        data: {
+          ...prev.data,
+          bill: {
+            ...prev.data.bill,
+            members: prev.data.bill.members.map((member) =>
+              member.id === res.data.id
+                ? { ...member, paidAt: res.data.paidAt }
+                : member,
+            ),
+          },
+        },
+      };
+    });
   };
 
   const handleConfirmClose = async () => {
@@ -236,8 +312,9 @@ export function ManageScreen({ code }: ManageScreenProps) {
     );
   }
 
-  const { room, questions } = state.data;
+  const { room, questions, bill } = state.data;
   const closed = room.status === "closed";
+  const hasBill = room.type === "bill" && Boolean(bill);
   const multipleQuestions = questions.length > 1;
   const allRevealed =
     questions.length > 0 && questions.every((q) => q.status === "revealed");
@@ -293,16 +370,100 @@ export function ManageScreen({ code }: ManageScreenProps) {
         </Banner>
       ) : null}
 
-      {room.type === "bill" ? (
-        <EmptyState title="分帳還沒開放" className="mb-5" />
+      {hasBill && bill ? (
+        <div className="stagger-item space-y-7" style={{ ["--i" as string]: 1 }}>
+          <BillItemsTable bill={bill} />
+
+          <section aria-label="名單負擔">
+            <div className="grid grid-cols-[1fr_76px] items-center gap-2 border-b border-[var(--line)] pb-2 text-[12px] text-[var(--faint)]">
+              <span>名單</span>
+              <span className="text-right">負擔</span>
+            </div>
+            <div className="divide-y divide-[var(--line)]">
+              {bill.members.map((member) => {
+                const isPaid = member.paidAt !== null;
+                const busy = Boolean(busyMemberIds[member.id]);
+
+                return (
+                  <div
+                    key={member.id}
+                    className="grid min-h-[50px] grid-cols-[1fr_76px] items-center gap-2 py-2 text-[15px]"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {member.isPayer ? (
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="min-w-0 text-[var(--text)] wrap-anywhere">
+                            {member.name}
+                          </span>
+                          <span className="shrink-0 text-[12px] text-[var(--faint)]">
+                            付款
+                          </span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={isPaid}
+                          disabled={busy}
+                          aria-label={`${member.name} 已收到`}
+                          onClick={() =>
+                            void handleToggleMemberPaid(member.id, !isPaid)
+                          }
+                          className="flex min-w-0 items-center gap-2.5 text-left transition-opacity disabled:opacity-50"
+                        >
+                          <span
+                            className={`flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-[6px] border-[1.5px] transition-all duration-150 ${
+                              isPaid
+                                ? "border-[var(--ok)] bg-[var(--ok)] text-[#111113]"
+                                : "border-[var(--faint)] bg-transparent text-transparent"
+                            }`}
+                          >
+                            {isPaid ? (
+                              <CheckIcon className="h-3 w-3 stroke-[3] check-draw" />
+                            ) : null}
+                          </span>
+                          <span
+                            className={`min-w-0 wrap-anywhere ${
+                              isPaid ? "text-[var(--muted)]" : "text-[var(--text)]"
+                            }`}
+                          >
+                            {member.name}
+                          </span>
+                          {isPaid ? (
+                            <span className="shrink-0 text-[12px] text-[var(--ok)]">
+                              已收到
+                            </span>
+                          ) : null}
+                        </button>
+                      )}
+                    </div>
+                    <span
+                      className={`text-right ${
+                        isPaid ? "text-[var(--faint)]" : "text-[var(--muted)]"
+                      }`}
+                    >
+                      {formatAmount(member.amount)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <BillPaymentInfo payment={bill.payment} />
+        </div>
       ) : null}
 
       {questions.length === 0 ? (
-        <EmptyState title="沒有題目" />
+        hasBill ? null : <EmptyState title="沒有題目" />
       ) : (
         <div
           className={`flex flex-col gap-4 ${
-            allRevealed && !multipleQuestions ? "flex-1 justify-center pb-14" : ""
+            hasBill
+              ? "mt-auto pt-8"
+              : allRevealed && !multipleQuestions
+                ? "flex-1 justify-center pb-14"
+                : ""
           }`}
         >
           {questions.map((question, index) => {

@@ -3,6 +3,7 @@ import { isValidVoteToken } from "@/lib/validation/vote";
 
 const VOTE_TOKEN_PREFIX = "signal:vote-token:";
 const OWNER_KEY_PREFIX = "signal:owner-key:";
+const SELECTED_MEMBER_PREFIX = "signal:member:";
 const RECENT_ROOMS_KEY = "signal:recent-rooms";
 const MAX_RECENT_ROOMS = 5;
 
@@ -119,6 +120,60 @@ export function readOwnerKey(
     return value && value.trim().length > 0 ? value.trim() : null;
   } catch {
     return null;
+  }
+}
+
+/** 儲存分帳房間選定的身分（只存於瀏覽器，伺服器不會記錄）。 */
+export function saveSelectedMember(
+  rawCode: string,
+  memberId: string,
+  customStorage?: StorageLike,
+): void {
+  const storage = resolveStorage(customStorage);
+  const code = normalizeRoomCode(rawCode);
+  const trimmed = memberId.trim();
+  if (!storage || !isValidRoomCode(code) || !trimmed) {
+    return;
+  }
+  try {
+    storage.setItem(`${SELECTED_MEMBER_PREFIX}${code}`, trimmed);
+  } catch {
+    // 忽略寫入失敗
+  }
+}
+
+/** 讀取指定分帳房間上次選定的成員 ID。 */
+export function readSelectedMember(
+  rawCode: string,
+  customStorage?: StorageLike,
+): string | null {
+  const storage = resolveStorage(customStorage);
+  const code = normalizeRoomCode(rawCode);
+  if (!storage || !isValidRoomCode(code)) {
+    return null;
+  }
+  try {
+    const value = storage.getItem(`${SELECTED_MEMBER_PREFIX}${code}`);
+    return value && value.trim().length > 0 ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 清除指定分帳房間已選定的身分。 */
+export function clearSelectedMember(
+  rawCode: string,
+  customStorage?: StorageLike,
+): void {
+  const storage = resolveStorage(customStorage);
+  const code = normalizeRoomCode(rawCode);
+  if (!storage || !isValidRoomCode(code)) {
+    return;
+  }
+  try {
+    storage.removeItem(`${SELECTED_MEMBER_PREFIX}${code}`);
+  } catch {
+    // 忽略清除失敗
   }
 }
 

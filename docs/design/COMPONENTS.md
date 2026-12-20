@@ -7,7 +7,7 @@
 - 檔案：[components/tooltip.tsx](../../components/tooltip.tsx)
 - 用途：滑鼠移入、鍵盤聚焦或手機輕點時顯示一句以內的短說明，包住停用按鈕時仍可觸發。
 - 取代：瀏覽器內建 `title` 提示、寫在畫面上的常駐說明小字。
-- 目前使用：房主頁停用的「揭曉」按鈕。
+- 目前使用：房主頁停用的「揭曉」按鈕、分帳頁平分與按比例切換圖示按鈕。
 
 ## Popover
 
@@ -28,46 +28,48 @@
 - 檔案：[components/collapsible.tsx](../../components/collapsible.tsx)
 - 用途：可收合區塊，支援箭頭展開（`chevron`）與開關展開（`switch`），預設收起。
 - 取代：把低頻設定直接攤開在畫面上。
-- 目前使用：建房頁每題的「門檻」設定。
+- 目前使用：建房頁每題的「門檻」設定、分帳建房的「AI 讀收據」、每個品項的分帳展開、額外選項（服務費、匿名投票、付款資訊）。
 
 ## Stepper
 
 - 檔案：[components/stepper.tsx](../../components/stepper.tsx)
 - 用途：「− 數字 ＋」微調元件，支援上下限、動畫與可選的直接輸入模式。
-- 目前使用：建房頁的預計人數與成立門檻。
+- 目前使用：建房頁的預計人數、成立門檻、分帳按比例時的個人份數。
 
 ## Copyable
 
 - 檔案：[components/copyable.tsx](../../components/copyable.tsx)
 - 用途：點擊複製到剪貼簿，支援遮蔽顯示文字（例如房主連結）與置中代碼條樣式（`variant="code"`），完成後顯示勾選動畫與 Toast。
-- 目前使用：建房分享頁的房間代碼、房間連結、房主連結。
+- 目前使用：建房分享頁的房間代碼、房間連結、房主連結、AI 讀收據 prompt、帳單頁的銀行代碼與帳號。
 
 ## Toast
 
 - 檔案：[components/toast.tsx](../../components/toast.tsx)
 - 用途：透過 `ToastProvider` 與 `useToast()` 顯示短暫的操作結果提示，1.8 秒後自動消失。
 - 取代：改按鈕文字表示完成、把結果文字長期留在畫面上。
-- 目前使用：複製成功、儲存成功、分帳尚未開放、操作失敗提示。
+- 目前使用：複製成功、儲存成功、操作失敗提示。
 
 ## Banner
 
 - 檔案：[components/banner.tsx](../../components/banner.tsx)
 - 用途：需要使用者留意或處理才會消失的提示條（`warning`、`neutral`、`error`）。
 - 取代：用 Toast 閃一下就消失的重要狀態。
-- 目前使用：房間已關閉狀態、表單與請求錯誤提示。
+- 目前使用：房間已關閉狀態、收據品項加總不符提示、表單與請求錯誤提示。
 
 ## EmptyState
 
 - 檔案：[components/empty-state.tsx](../../components/empty-state.tsx)
 - 用途：沒有資料或尚未開放時的空狀態區塊，避免整塊空白。
-- 目前使用：找不到房間、沒有權限、尚未開放的分帳房間預留畫面、題目清單為空。
+- 目前使用：找不到房間、沒有權限、沒有品項、沒有名單、題目清單為空。
 
 ## 導覽與視覺輔助元件
 
 | 元件 | 檔案 | 用途 |
 |---|---|---|
 | QuestionRevealCard | [components/question-reveal-card.tsx](../../components/question-reveal-card.tsx) | 揭曉結果卡片，只顯示成立或不成立與台詞，共用在房間頁與房主頁 |
+| QuestionDraftList | [components/question-draft-list.tsx](../../components/question-draft-list.tsx) | 題目草稿與模板篩選選單，共用在匿名投票建房與分帳額外選項 |
+| BillItemsTable / BillPaymentInfo | [components/bill-view.tsx](../../components/bill-view.tsx) | 帳單明細表（兩欄房主版與三欄付錢的人版）與分開複製的付款資訊，共用在房間頁與房主頁 |
 | BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（站內導覽優先 `router.back()`，直接開網址則回退並搭配 `nav-back` 轉場動畫） |
 | PageTransition | [components/page-transition.tsx](../../components/page-transition.tsx) | 頁面外框，整合 React `ViewTransition` 與載入進場動畫 |
 | QrCode | [components/qr-code.tsx](../../components/qr-code.tsx) | 依據 [components/client/qr.ts](../../components/client/qr.ts) 繪製可掃描的 SVG QR code |
-| Icons | [components/icons.tsx](../../components/icons.tsx) | 統一線寬的 SVG 圖示集合 |
+| Icons | [components/icons.tsx](../../components/icons.tsx) | 統一線寬的 SVG 圖示集合（含平分與按比例切換圖示） |
