@@ -28,7 +28,7 @@
     {"id":"B03","category":"分帳","priority":"must","description":"名單可以一個個加入和刪除，同名被擋下，名字 1 到 12 字","steps":["加三個人","加同名","提示換一個名字"],"test":"auto","passes":false},
     {"id":"B04","category":"分帳","priority":"must","description":"可以指定名單中哪一位是自己（付款人）","steps":["標記自己","房間資料的付款人是該成員"],"test":"auto","passes":false},
     {"id":"B05","category":"分帳","priority":"must","description":"每個品項預設全部人平分，點品項才展開選人","steps":["新增品項","看到品項列","點開才出現每個人"],"test":"manual","passes":false},
-    {"id":"B06","category":"分帳","priority":"must","description":"每個品項用一個切換按鈕在平分和按比例之間換，按比例時每個人有「− 1 ＋」，預設值勾選的是 1、沒勾選的是 0","steps":["切換到按比例","勾選的人顯示 1，沒勾選的顯示 0","可調整 0 到 99"],"test":"auto","passes":false},
+    {"id":"B06","category":"分帳","priority":"must","description":"每個品項用一個沒有文字、只有圖示的按鈕，在平分和按比例之間切換。按比例時每個人有「− 1 ＋」，預設值勾選的是 1、沒勾選的是 0","steps":["切換到按比例","按鈕上沒有文字","勾選的人顯示 1，沒勾選的顯示 0","可調整 0 到 99"],"test":"auto","passes":false},
     {"id":"B07","category":"分帳","priority":"must","description":"一個品項所有人份數都是 0 時被擋下","steps":["全部調成 0","儲存被擋下並提示"],"test":"auto","passes":false},
     {"id":"B08","category":"分帳","priority":"must","description":"平分計算正確，300 元三人各 100 元","steps":["呼叫計算函式","每人 100"],"test":"auto","passes":false},
     {"id":"B09","category":"分帳","priority":"must","description":"按比例計算正確，180 元 4:1:1 是 120、30、30","steps":["呼叫計算函式","得到 120、30、30"],"test":"auto","passes":false},
@@ -98,7 +98,14 @@
     {"id":"J07","category":"付錢的人","priority":"must","description":"付款資訊按一下複製的只有帳號，銀行代碼可以另外複製","steps":["按付款資訊","貼上只有帳號","按銀行代碼","貼上只有代碼"],"test":"manual","passes":false},
     {"id":"D07","category":"雙盲","priority":"must","description":"揭曉的 API 回應和資料表都不含要與不要的人數，只有結果和台詞","steps":["揭曉後呼叫所有 GET","回應只有 outcome 與台詞","資料表沒有人數欄位"],"test":"auto","passes":false},
     {"id":"P04","category":"部署","priority":"must","description":"專案有 README.md，說明專案是什麼、怎麼在本機跑、環境變數、怎麼跑測試","steps":["依 README 從零跑起來","成功開啟網站","成功跑測試"],"test":"manual","passes":false},
-    {"id":"Z02","category":"收尾","priority":"should","description":"開房的人可以附上付款用的 QR code 圖片，帳單頁顯示","steps":["在付款資訊上傳圖片","帳單頁看到圖片","超過大小限制被擋下"],"test":"manual","passes":false},
-    {"id":"Z03","category":"收尾","priority":"could","description":"揭曉時有一個克制的轉場","steps":["揭曉","畫面轉場後出現結果"],"test":"manual","passes":false}
+    {"id":"AN01","category":"動畫","priority":"must","description":"每個頁面載入時有載入動畫","steps":["打開各頁","看到載入動畫"],"test":"manual","passes":false},
+    {"id":"AN02","category":"動畫","priority":"must","description":"換頁有跳轉動畫","steps":["在各步驟之間切換","看到跳轉動畫"],"test":"manual","passes":false},
+    {"id":"AN03","category":"動畫","priority":"must","description":"元素有延遲出現的動畫","steps":["進入畫面","元素依序延遲出現"],"test":"manual","passes":false},
+    {"id":"AN04","category":"動畫","priority":"must","description":"有邊緣炫光","steps":["打開畫面","看到邊緣炫光"],"test":"manual","passes":false},
+    {"id":"AN05","category":"動畫","priority":"must","description":"按鈕、開關、勾選有微動畫","steps":["點按鈕、開關、勾選","看到微動畫"],"test":"manual","passes":false},
+    {"id":"AN06","category":"動畫","priority":"must","description":"揭曉時有轉場，從投票畫面轉到結果畫面","steps":["揭曉","看到轉場"],"test":"manual","passes":false},
+    {"id":"N01","category":"導覽","priority":"must","description":"建房每個步驟都有上一頁，回去後已填的資料還在","steps":["在第三步按上一頁","回到第二步","資料還在"],"test":"manual","passes":false},
+    {"id":"N02","category":"導覽","priority":"must","description":"付錢的人的帳單頁有上一頁，可以回到選身分重選","steps":["在帳單頁按上一頁","回到選身分","重選後金額更新"],"test":"manual","passes":false},
+    {"id":"N03","category":"導覽","priority":"must","description":"手機的返回鍵和畫面上的上一頁行為一致","steps":["按手機返回鍵","回到上一個步驟，不會離開網站"],"test":"manual","passes":false}
   ]
 }
