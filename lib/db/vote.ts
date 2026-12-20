@@ -276,6 +276,24 @@ export function createVoteDb(client?: SupabaseClient): VoteDb {
     return { ok: false, reason: mapped };
   }
 
+  /** 透過 Realtime 廣播頻道送出揭曉事件名稱，不附帶任何票數、結果或台詞。 */
+  async function broadcastRoomRevealed(roomCode: string): Promise<void> {
+    const supabase = resolveClient();
+    const channel = supabase.channel(`room:${roomCode}`);
+    try {
+      const res = await channel.httpSend("revealed", {});
+      if (!res.success) {
+        console.error(
+          `[realtime:broadcastRoomRevealed] error status=${res.status}`,
+        );
+      }
+    } catch {
+      console.error("[realtime:broadcastRoomRevealed] unexpected error");
+    } finally {
+      await supabase.removeChannel(channel);
+    }
+  }
+
   return {
     getRoomByCode,
     getQuestionsByRoom,
@@ -284,6 +302,7 @@ export function createVoteDb(client?: SupabaseClient): VoteDb {
     castVote,
     withdrawVote,
     revealQuestion,
+    broadcastRoomRevealed,
   };
 }
 
@@ -296,3 +315,4 @@ export const getQuestionTurnout = defaultDb.getQuestionTurnout;
 export const castVote = defaultDb.castVote;
 export const withdrawVote = defaultDb.withdrawVote;
 export const revealQuestion = defaultDb.revealQuestion;
+export const broadcastRoomRevealed = defaultDb.broadcastRoomRevealed;

@@ -46,6 +46,7 @@ const state = vi.hoisted(() => ({
   rooms: new Map<string, RoomRecord>(),
   questions: new Map<string, FakeQuestionState>(),
   receivedTokenHashes: [] as string[],
+  broadcastedRoomCodes: [] as string[],
 }));
 
 vi.mock("@/lib/db/vote", () => ({
@@ -183,6 +184,9 @@ vi.mock("@/lib/db/vote", () => ({
       return { ok: true, outcome, closingText };
     },
   ),
+  broadcastRoomRevealed: vi.fn(async (roomCode: string): Promise<void> => {
+    state.broadcastedRoomCodes.push(roomCode);
+  }),
 }));
 
 import { GET as getManage } from "@/app/api/rooms/[code]/manage/route";
@@ -194,6 +198,7 @@ beforeEach(() => {
   state.rooms.clear();
   state.questions.clear();
   state.receivedTokenHashes.length = 0;
+  state.broadcastedRoomCodes.length = 0;
 
   state.rooms.set(ROOM_OPEN_ID, {
     id: ROOM_OPEN_ID,
@@ -664,7 +669,7 @@ describe("GET /api/rooms/[code]/manage", () => {
 });
 
 describe("POST /api/rooms/[code]/manage/questions/[id]/reveal", () => {
-  it("沒帶房主金鑰或金鑰錯誤回 403", async () => {
+  it("沒帶房主金鑰或金鑰錯誤回 403，且不發送廣播", async () => {
     const noKey = await postReveal(
       new Request("http://localhost/reveal", { method: "POST" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_FULL_ID }) },
@@ -679,9 +684,10 @@ describe("POST /api/rooms/[code]/manage/questions/[id]/reveal", () => {
       { params: Promise.resolve({ code: "K7M2QX", id: Q_FULL_ID }) },
     );
     expect(wrongKey.status).toBe(403);
+    expect(state.broadcastedRoomCodes).toHaveLength(0);
   });
 
-  it("少於 3 票回 409，房間已關閉回 409，題目不存在、別房或壞 UUID 回 404", async () => {
+  it("少於 3 票回 409，房間已關閉回 409，題目不存在、別房或壞 UUID 回 404，皆不發送廣播", async () => {
     const notEnough = await postReveal(
       new Request("http://localhost/reveal", {
         method: "POST",
@@ -728,9 +734,10 @@ describe("POST /api/rooms/[code]/manage/questions/[id]/reveal", () => {
       { params: Promise.resolve({ code: "K7M2QX", id: "not-a-uuid" }) },
     );
     expect(badUuid.status).toBe(404);
+    expect(state.broadcastedRoomCodes).toHaveLength(0);
   });
 
-  it("剛好達到門檻算成立，回應只有結果與台詞，重複揭曉結果不變", async () => {
+  it("剛好達到門檻算成立，回應只有結果與台詞，成功後廣播揭曉事件，重複揭曉結果不變", async () => {
     await putVote(
       makeVoteRequest("PUT", { "x-vote-token": TOKEN_1 }, { answer: "yes" }),
       { params: Promise.resolve({ code: "K7M2QX", id: Q_OPEN_ID }) },
@@ -756,6 +763,7 @@ describe("POST /api/rooms/[code]/manage/questions/[id]/reveal", () => {
     const json1 = await res1.json();
     expect(Object.keys(json1).sort()).toEqual(["closingText", "outcome"]);
     expect(json1).toEqual({ outcome: "passed", closingText: "可以散了" });
+    expect(state.broadcastedRoomCodes).toEqual(["K7M2QX"]);
 
     const res2 = await postReveal(
       new Request("http://localhost/reveal", {

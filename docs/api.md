@@ -123,6 +123,8 @@
 
 房主揭曉題目。重複揭曉會回原本的結果與台詞，不會改變。
 
+揭曉成功後，伺服器會透過 Supabase Realtime 廣播頻道 `room:<code>` 送出事件 `revealed`，內容為空物件 `{}`（不包含票數、結果或台詞）。前端收到後需重新呼叫 `GET /api/rooms/[code]` 或 `GET /api/rooms/[code]/manage` 取得最新狀態。廣播採 best-effort，若發送失敗仍會回傳 `200` 與已寫入的揭曉結果。
+
 - 必填 Header：`x-owner-key`
 - 成功回應（`200`）：
 

@@ -9,15 +9,26 @@ interface QueryOutcome {
   error: { code: string; message?: string } | null;
 }
 
+type BroadcastResult =
+  | { success: true }
+  | { success: false; status: number; error: string };
+
 function createFakeClient(handlers: {
   from?: (table: string, selectCols: string) => {
     maybeSingle?: QueryOutcome;
     returns?: QueryOutcome;
   };
   rpc?: (fn: string, params: Record<string, unknown>) => QueryOutcome;
+  httpSend?: (event: string, payload: unknown) => Promise<BroadcastResult>;
 }) {
   const fromCalls: Array<{ table: string; selectCols: string }> = [];
   const rpcCalls: Array<{ fn: string; params: Record<string, unknown> }> = [];
+  const broadcastCalls: Array<{
+    channel: string;
+    event: string;
+    payload: unknown;
+  }> = [];
+  const removeChannel = vi.fn(async () => "ok");
 
   const client = {
     from: vi.fn((table: string) => ({
@@ -37,12 +48,23 @@ function createFakeClient(handlers: {
       rpcCalls.push({ fn, params });
       return handlers.rpc?.(fn, params) ?? { data: null, error: null };
     }),
+    channel: vi.fn((name: string) => ({
+      httpSend: vi.fn(async (event: string, payload: unknown) => {
+        broadcastCalls.push({ channel: name, event, payload });
+        return handlers.httpSend
+          ? handlers.httpSend(event, payload)
+          : { success: true as const };
+      }),
+    })),
+    removeChannel,
   };
 
   return {
     client: client as unknown as SupabaseClient,
     fromCalls,
     rpcCalls,
+    broadcastCalls,
+    removeChannel,
   };
 }
 
@@ -262,5 +284,27 @@ describe("投票資料層", () => {
       ok: false,
       reason: "not_enough",
     });
+  });
+
+  it("揭曉廣播只送事件名稱與空 payload，結束後移除 channel，失敗不拋錯", async () => {
+    const fake = createFakeClient({});
+    const db = createVoteDb(fake.client);
+    await db.broadcastRoomRevealed("K7M2QX");
+
+    expect(fake.broadcastCalls).toEqual([
+      { channel: "room:K7M2QX", event: "revealed", payload: {} },
+    ]);
+    expect(fake.removeChannel).toHaveBeenCalledTimes(1);
+
+    const failingFake = createFakeClient({
+      httpSend: async () => ({
+        success: false,
+        status: 503,
+        error: "unavailable",
+      }),
+    });
+    const failingDb = createVoteDb(failingFake.client);
+    await expect(failingDb.broadcastRoomRevealed("K7M2QX")).resolves.toBeUndefined();
+    expect(failingFake.removeChannel).toHaveBeenCalledTimes(1);
   });
 });

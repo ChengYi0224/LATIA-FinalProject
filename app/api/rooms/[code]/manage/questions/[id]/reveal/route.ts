@@ -1,4 +1,4 @@
-import { revealQuestion } from "@/lib/db/vote";
+import { broadcastRoomRevealed, revealQuestion } from "@/lib/db/vote";
 import { isValidUuid } from "@/lib/validation/vote";
 import {
   dbErrorResponse,
@@ -24,6 +24,8 @@ export async function POST(
   if (!result.ok) {
     return dbErrorResponse(result.reason);
   }
+
+  await broadcastRoomRevealed(authCheck.room.code);
 
   return jsonResponse({
     outcome: result.outcome,

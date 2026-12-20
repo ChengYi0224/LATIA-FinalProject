@@ -83,4 +83,5 @@ export interface VoteDb {
     tokenHash: Sha256Hex,
   ): Promise<VoteMutationResult>;
   revealQuestion(roomId: string, questionId: string): Promise<RevealQuestionResult>;
+  broadcastRoomRevealed(roomCode: string): Promise<void>;
 }
