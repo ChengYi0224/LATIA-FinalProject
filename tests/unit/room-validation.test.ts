@@ -122,6 +122,27 @@ describe("建房與付款勾選驗證規則", () => {
         questions: [{ text: "該散了嗎", requiredVotes: 0 }],
       }).success,
     ).toBe(false);
+
+    expect(
+      createRoomBodySchema.safeParse({
+        type: "signal",
+        name: "題目互斥",
+        expectedTotal: 5,
+        questions: [{ templateId: TEMPLATE_ID, text: "同時傳兩者" }],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createRoomBodySchema.safeParse({
+        type: "signal",
+        name: "超過 20 題",
+        expectedTotal: 5,
+        questions: Array.from({ length: 21 }, (_, i) => ({
+          text: `題${i}`,
+          requiredVotes: 2,
+        })),
+      }).success,
+    ).toBe(false);
   });
 
   it("分帳房間驗證名單、重複名字、expectedTotal、份數、付款資訊與題目下限", () => {
@@ -264,6 +285,21 @@ describe("建房與付款勾選驗證規則", () => {
         payerIndex: 0,
         items: [],
         serviceFeePct: 10.123,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createRoomBodySchema.safeParse({
+        type: "bill",
+        name: "超過 100 筆品項",
+        members: [{ name: "A" }, { name: "B" }],
+        payerIndex: 0,
+        items: Array.from({ length: 101 }, (_, i) => ({
+          name: `品${i}`,
+          price: 10,
+          splitMode: "equal",
+          weights: [1, 1],
+        })),
       }).success,
     ).toBe(false);
   });

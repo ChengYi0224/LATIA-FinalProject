@@ -30,12 +30,15 @@ declare
   v_member_obj jsonb;
   v_member_name text;
   v_member_id uuid;
+  v_service_fee_pct numeric;
   v_item_obj jsonb;
   v_item_name text;
+  v_item_price_num numeric;
   v_item_price int;
   v_split_mode text;
   v_weights jsonb;
   v_weight_val jsonb;
+  v_weight_num numeric;
   v_weight int;
   v_weight_sum int;
   v_item_id uuid;
@@ -43,10 +46,14 @@ declare
   v_template_id uuid;
   v_tpl_text text;
   v_tpl_pct int;
+  v_has_template boolean;
+  v_has_text boolean;
   v_q_text text;
   v_has_required boolean;
   v_has_pct boolean;
+  v_req_num numeric;
   v_required_votes int;
+  v_pct_num numeric;
   v_pct int;
   v_idx int;
   v_w_idx int;
@@ -57,6 +64,13 @@ begin
   end if;
   if p_code is null or p_name is null or p_expected_total is null or p_owner_key_hash is null then
     raise exception 'missing required room fields' using errcode = '23514';
+  end if;
+
+  v_service_fee_pct := coalesce(p_service_fee_pct, 0);
+  if v_service_fee_pct < 0
+    or v_service_fee_pct > 100
+    or (v_service_fee_pct * 100) <> trunc(v_service_fee_pct * 100) then
+    raise exception 'invalid service_fee_pct' using errcode = '23514';
   end if;
 
   if p_members is null or jsonb_typeof(p_members) <> 'array' then
@@ -72,6 +86,13 @@ begin
   v_member_count := jsonb_array_length(p_members);
   v_item_count := jsonb_array_length(p_items);
   v_question_count := jsonb_array_length(p_questions);
+
+  if v_item_count > 100 then
+    raise exception 'too many items' using errcode = '23514';
+  end if;
+  if v_question_count > 20 then
+    raise exception 'too many questions' using errcode = '23514';
+  end if;
 
   if p_type = 'signal' then
     if v_member_count > 0 or v_item_count > 0 or p_payer_index is not null then
@@ -110,7 +131,7 @@ begin
     btrim(p_name),
     p_type,
     p_expected_total,
-    coalesce(p_service_fee_pct, 0),
+    v_service_fee_pct::numeric(5, 2),
     p_payment_bank_code,
     p_payment_account,
     null,
@@ -153,12 +174,20 @@ begin
         raise exception 'invalid item entry' using errcode = '23514';
       end if;
 
-      if (v_item_obj ->> 'price')::numeric <> trunc((v_item_obj ->> 'price')::numeric) then
-        raise exception 'item price must be an integer' using errcode = '23514';
+      begin
+        v_item_price_num := (v_item_obj ->> 'price')::numeric;
+      exception when numeric_value_out_of_range or invalid_text_representation then
+        raise exception 'invalid item price' using errcode = '23514';
+      end;
+
+      if v_item_price_num <> trunc(v_item_price_num)
+        or v_item_price_num < 0
+        or v_item_price_num > 100000 then
+        raise exception 'item price out of range' using errcode = '23514';
       end if;
 
       v_item_name := btrim(v_item_obj ->> 'name');
-      v_item_price := (v_item_obj ->> 'price')::int;
+      v_item_price := v_item_price_num::int;
       v_split_mode := v_item_obj ->> 'split_mode';
       v_weights := v_item_obj -> 'weights';
 
@@ -169,14 +198,23 @@ begin
       v_weight_sum := 0;
       for v_w_idx in 0 .. v_member_count - 1 loop
         v_weight_val := v_weights -> v_w_idx;
-        if jsonb_typeof(v_weight_val) <> 'number'
-          or (v_weight_val #>> '{}')::numeric <> trunc((v_weight_val #>> '{}')::numeric) then
-          raise exception 'item share weight must be an integer' using errcode = '23514';
+        if jsonb_typeof(v_weight_val) <> 'number' then
+          raise exception 'item share weight must be a number' using errcode = '23514';
         end if;
-        v_weight := (v_weight_val #>> '{}')::int;
-        if v_weight < 0 or v_weight > 99 then
+
+        begin
+          v_weight_num := (v_weight_val #>> '{}')::numeric;
+        exception when numeric_value_out_of_range or invalid_text_representation then
+          raise exception 'invalid item share weight' using errcode = '23514';
+        end;
+
+        if v_weight_num <> trunc(v_weight_num)
+          or v_weight_num < 0
+          or v_weight_num > 99 then
           raise exception 'item share weight out of range' using errcode = '23514';
         end if;
+
+        v_weight := v_weight_num::int;
         v_weight_sum := v_weight_sum + v_weight;
       end loop;
 
@@ -188,11 +226,9 @@ begin
       values (v_room_id, v_item_name, v_item_price, v_split_mode, v_idx)
       returning id into v_item_id;
 
-      for v_w_idx in 0 .. v_member_count - 1 loop
-        v_weight := (v_weights ->> v_w_idx)::int;
-        insert into public.item_shares (item_id, member_id, weight)
-        values (v_item_id, v_member_ids[v_w_idx + 1], v_weight);
-      end loop;
+      insert into public.item_shares (item_id, member_id, weight)
+      select v_item_id, v_member_ids[t.ord], t.val::int
+      from jsonb_array_elements_text(v_weights) with ordinality as t(val, ord);
     end loop;
   end if;
 
@@ -202,8 +238,20 @@ begin
       raise exception 'invalid question entry' using errcode = '23514';
     end if;
 
+    v_has_template := (v_q_obj ? 'template_id') and jsonb_typeof(v_q_obj -> 'template_id') <> 'null';
+    v_has_text := (v_q_obj ? 'text') and jsonb_typeof(v_q_obj -> 'text') <> 'null';
+
+    if v_has_template and v_has_text then
+      raise exception 'specify either template_id or text' using errcode = '23514';
+    end if;
+    if not v_has_template and not v_has_text then
+      raise exception 'question requires template_id or text' using errcode = '23514';
+    end if;
+
     v_template_id := null;
-    if (v_q_obj ? 'template_id') and jsonb_typeof(v_q_obj -> 'template_id') <> 'null' then
+    v_tpl_pct := null;
+
+    if v_has_template then
       if jsonb_typeof(v_q_obj -> 'template_id') <> 'string' then
         raise exception 'invalid template_id' using errcode = '23514';
       end if;
@@ -212,10 +260,7 @@ begin
       exception when invalid_text_representation then
         raise exception 'invalid template_id' using errcode = '23514';
       end;
-    end if;
 
-    v_tpl_pct := null;
-    if v_template_id is not null then
       select text, default_threshold_pct
         into v_tpl_text, v_tpl_pct
       from public.question_templates
@@ -242,20 +287,35 @@ begin
     end if;
 
     if v_has_required then
-      if jsonb_typeof(v_q_obj -> 'required_votes') <> 'number'
-        or (v_q_obj ->> 'required_votes')::numeric <> trunc((v_q_obj ->> 'required_votes')::numeric) then
-        raise exception 'required_votes must be an integer' using errcode = '23514';
+      if jsonb_typeof(v_q_obj -> 'required_votes') <> 'number' then
+        raise exception 'required_votes must be a number' using errcode = '23514';
       end if;
-      v_required_votes := (v_q_obj ->> 'required_votes')::int;
+      begin
+        v_req_num := (v_q_obj ->> 'required_votes')::numeric;
+      exception when numeric_value_out_of_range or invalid_text_representation then
+        raise exception 'invalid required_votes' using errcode = '23514';
+      end;
+      if v_req_num <> trunc(v_req_num)
+        or v_req_num < 1
+        or v_req_num > p_expected_total then
+        raise exception 'required_votes out of range' using errcode = '23514';
+      end if;
+      v_required_votes := v_req_num::int;
     elsif v_has_pct then
-      if jsonb_typeof(v_q_obj -> 'threshold_pct') <> 'number'
-        or (v_q_obj ->> 'threshold_pct')::numeric <> trunc((v_q_obj ->> 'threshold_pct')::numeric) then
-        raise exception 'threshold_pct must be an integer' using errcode = '23514';
+      if jsonb_typeof(v_q_obj -> 'threshold_pct') <> 'number' then
+        raise exception 'threshold_pct must be a number' using errcode = '23514';
       end if;
-      v_pct := (v_q_obj ->> 'threshold_pct')::int;
-      if v_pct < 1 or v_pct > 100 then
+      begin
+        v_pct_num := (v_q_obj ->> 'threshold_pct')::numeric;
+      exception when numeric_value_out_of_range or invalid_text_representation then
+        raise exception 'invalid threshold_pct' using errcode = '23514';
+      end;
+      if v_pct_num <> trunc(v_pct_num)
+        or v_pct_num < 1
+        or v_pct_num > 100 then
         raise exception 'threshold_pct out of range' using errcode = '23514';
       end if;
+      v_pct := v_pct_num::int;
       v_required_votes := ((p_expected_total * v_pct + 99) / 100)::int;
     elsif v_tpl_pct is not null then
       v_required_votes := ((p_expected_total * v_tpl_pct + 99) / 100)::int;

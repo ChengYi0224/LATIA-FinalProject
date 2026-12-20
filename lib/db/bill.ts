@@ -212,45 +212,50 @@ export function createBillDb(client?: SupabaseClient): BillDb {
   async function getBillByRoom(roomId: string): Promise<BillQueryResult> {
     const supabase = resolveClient();
 
-    const { data: roomRow, error: roomError } = await supabase
-      .from("rooms")
-      .select("service_fee_pct, payment_bank_code, payment_account, payer_member_id")
-      .eq("id", roomId)
-      .maybeSingle<RoomBillRow>();
+    const [roomResult, memberResult, itemResult] = await Promise.all([
+      supabase
+        .from("rooms")
+        .select("service_fee_pct, payment_bank_code, payment_account, payer_member_id")
+        .eq("id", roomId)
+        .maybeSingle<RoomBillRow>(),
+      supabase
+        .from("members")
+        .select("id, room_id, name, paid_at")
+        .eq("room_id", roomId)
+        .order("id", { ascending: true })
+        .returns<MemberRow[]>(),
+      supabase
+        .from("items")
+        .select("id, room_id, name, price, split_mode, sort_order")
+        .eq("room_id", roomId)
+        .order("sort_order", { ascending: true })
+        .returns<ItemRow[]>(),
+    ]);
 
-    if (roomError) {
-      logDbError("getBillByRoom.rooms", roomError.code);
-      return { ok: false, reason: mapPgErrorCode(roomError.code) };
+    if (roomResult.error) {
+      logDbError("getBillByRoom.rooms", roomResult.error.code);
+      return { ok: false, reason: mapPgErrorCode(roomResult.error.code) };
     }
-    if (!roomRow) {
+    if (!roomResult.data) {
       return { ok: false, reason: "not_found" };
     }
 
-    const { data: memberRows, error: memberError } = await supabase
-      .from("members")
-      .select("id, room_id, name, paid_at")
-      .eq("room_id", roomId)
-      .order("id", { ascending: true })
-      .returns<MemberRow[]>();
-
-    if (memberError) {
-      logDbError("getBillByRoom.members", memberError.code);
-      return { ok: false, reason: mapPgErrorCode(memberError.code) };
+    if (memberResult.error) {
+      logDbError("getBillByRoom.members", memberResult.error.code);
+      return { ok: false, reason: mapPgErrorCode(memberResult.error.code) };
+    }
+    const members = (memberResult.data ?? []).map(toMemberRecord);
+    if (members.length === 0) {
+      return { ok: false, reason: "not_found" };
     }
 
-    const { data: itemRows, error: itemError } = await supabase
-      .from("items")
-      .select("id, room_id, name, price, split_mode, sort_order")
-      .eq("room_id", roomId)
-      .order("sort_order", { ascending: true })
-      .returns<ItemRow[]>();
-
-    if (itemError) {
-      logDbError("getBillByRoom.items", itemError.code);
-      return { ok: false, reason: mapPgErrorCode(itemError.code) };
+    if (itemResult.error) {
+      logDbError("getBillByRoom.items", itemResult.error.code);
+      return { ok: false, reason: mapPgErrorCode(itemResult.error.code) };
     }
 
-    const items = (itemRows ?? []).map(toItemRecord);
+    const roomRow = roomResult.data;
+    const items = (itemResult.data ?? []).map(toItemRecord);
     let shares: ItemShareRecord[] = [];
 
     if (items.length > 0) {
@@ -287,7 +292,7 @@ export function createBillDb(client?: SupabaseClient): BillDb {
         paymentBankCode: roomRow.payment_bank_code,
         paymentAccount: roomRow.payment_account,
         payerMemberId: roomRow.payer_member_id,
-        members: (memberRows ?? []).map(toMemberRecord),
+        members,
         items,
         shares,
       },
@@ -327,6 +332,10 @@ export function createBillDb(client?: SupabaseClient): BillDb {
 
     if (!existing) {
       return { ok: false, reason: "not_found" };
+    }
+
+    if (existing.status !== "closed") {
+      return { ok: false, reason: "internal_error" };
     }
 
     return { ok: true, status: "closed", closedAt: existing.closed_at };

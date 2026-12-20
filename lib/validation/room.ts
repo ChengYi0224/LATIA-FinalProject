@@ -10,6 +10,8 @@ export const ITEM_PRICE_MAX = 100000;
 export const SHARE_WEIGHT_MIN = 0;
 export const SHARE_WEIGHT_MAX = 99;
 export const EXPECTED_TOTAL_MAX = 200;
+export const MAX_BILL_ITEMS = 100;
+export const MAX_ROOM_QUESTIONS = 20;
 export const MIN_SIGNAL_MEMBERS = 3;
 export const MIN_BILL_MEMBERS = 2;
 export const MIN_QUESTION_MEMBERS = 3;
@@ -57,10 +59,12 @@ const serviceFeePctSchema = z
     "serviceFeePct must have at most 2 decimal places",
   );
 
-export const paymentInfoSchema = z.object({
-  bankCode: z.string().regex(BANK_CODE_PATTERN),
-  account: z.string().regex(BANK_ACCOUNT_PATTERN),
-});
+export const paymentInfoSchema = z
+  .object({
+    bankCode: z.string().regex(BANK_CODE_PATTERN),
+    account: z.string().regex(BANK_ACCOUNT_PATTERN),
+  })
+  .strict();
 
 export type PaymentInfo = z.infer<typeof paymentInfoSchema>;
 
@@ -71,6 +75,7 @@ export const roomQuestionInputSchema = z
     requiredVotes: z.number().int().min(1).max(EXPECTED_TOTAL_MAX).optional(),
     thresholdPct: z.number().int().min(1).max(100).optional(),
   })
+  .strict()
   .superRefine((value, ctx) => {
     const hasTemplate =
       typeof value.templateId === "string" && value.templateId.length > 0;
@@ -80,6 +85,14 @@ export const roomQuestionInputSchema = z
       ctx.addIssue({
         code: "custom",
         message: "Question requires either templateId or text",
+        path: ["text"],
+      });
+    }
+
+    if (hasTemplate && hasText) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Specify either templateId or text, not both",
         path: ["text"],
       });
     }
@@ -114,6 +127,7 @@ const billItemInputSchema = z
     splitMode: z.enum(["equal", "ratio"]),
     weights: z.array(z.number().int().min(SHARE_WEIGHT_MIN).max(SHARE_WEIGHT_MAX)),
   })
+  .strict()
   .superRefine((item, ctx) => {
     if (item.splitMode === "equal") {
       const hasInvalidWeight = item.weights.some((w) => w > 1);
@@ -139,7 +153,7 @@ export const createSignalRoomSchema = z
     type: z.literal("signal"),
     name: roomNameSchema,
     expectedTotal: z.number().int().min(MIN_SIGNAL_MEMBERS).max(EXPECTED_TOTAL_MAX),
-    questions: z.array(roomQuestionInputSchema).min(1),
+    questions: z.array(roomQuestionInputSchema).min(1).max(MAX_ROOM_QUESTIONS),
     members: z.undefined().optional(),
     items: z.undefined().optional(),
     payerIndex: z.undefined().optional(),
@@ -172,10 +186,14 @@ export const createBillRoomSchema = z
       .min(MIN_BILL_MEMBERS)
       .max(EXPECTED_TOTAL_MAX),
     payerIndex: z.number().int().min(0),
-    items: z.array(billItemInputSchema),
+    items: z.array(billItemInputSchema).max(MAX_BILL_ITEMS),
     serviceFeePct: serviceFeePctSchema.optional().default(0),
     payment: paymentInfoSchema.nullable().optional().default(null),
-    questions: z.array(roomQuestionInputSchema).optional().default([]),
+    questions: z
+      .array(roomQuestionInputSchema)
+      .max(MAX_ROOM_QUESTIONS)
+      .optional()
+      .default([]),
   })
   .strict()
   .superRefine((room, ctx) => {
@@ -248,8 +266,10 @@ export const createRoomBodySchema = z.discriminatedUnion("type", [
 
 export type CreateRoomBody = z.infer<typeof createRoomBodySchema>;
 
-export const updateMemberPaidBodySchema = z.object({
-  paid: z.boolean(),
-});
+export const updateMemberPaidBodySchema = z
+  .object({
+    paid: z.boolean(),
+  })
+  .strict();
 
 export type UpdateMemberPaidBody = z.infer<typeof updateMemberPaidBodySchema>;

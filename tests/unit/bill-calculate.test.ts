@@ -244,5 +244,42 @@ describe("分帳計算", () => {
         items: [{ id: "bad", price: 100, shares: [{ memberId: "a", weight: 1.5 }] }],
       }),
     ).toThrow(/weight/);
+
+    expect(() =>
+      calculateBill({
+        memberIds: ["a", "b"],
+        payerMemberId: "a",
+        serviceFeePct: 10.125,
+        items: [],
+      }),
+    ).toThrow(/serviceFeePct/);
+
+    expect(() =>
+      calculateBill({
+        memberIds: ["a", "b"],
+        payerMemberId: "a",
+        serviceFeePct: 0,
+        items: [{ id: "huge", price: 1e20, shares: [{ memberId: "a", weight: 1 }] }],
+      }),
+    ).toThrow(/price/);
+  });
+
+  it("極端小額多人分帳時付款人吸收差額後總和仍等於總額", () => {
+    const memberIds = Array.from({ length: 10 }, (_, i) => `m${i}`);
+    const result = calculateBill({
+      memberIds,
+      payerMemberId: "m0",
+      serviceFeePct: 0,
+      items: [
+        {
+          id: "tiny",
+          price: 5,
+          shares: memberIds.map((memberId) => ({ memberId, weight: 1 })),
+        },
+      ],
+    });
+    expect(result.memberTotals.m0).toBe(-4);
+    const sum = Object.values(result.memberTotals).reduce((a, b) => a + b, 0);
+    expect(sum).toBe(5);
   });
 });

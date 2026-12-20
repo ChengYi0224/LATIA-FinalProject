@@ -69,16 +69,20 @@ function roundHalfUp(num: bigint, den: bigint): number {
   return normalizeZero(-Number(((-num) * TWO + den) / (TWO * den)));
 }
 
-/** 計算每個人在每個品項與總帳單（含服務費與付款人差額）的應付整數金額。 */
+/**
+ * 計算每個人在每個品項與總帳單（含服務費與付款人差額）的應付整數金額。
+ * 付款人吸收四捨五入差額，極端小額多人分帳時可能為負數。
+ */
 export function calculateBill(input: CalculateBillInput): BillCalculationResult {
   const { memberIds, payerMemberId, items, serviceFeePct } = input;
 
   if (
     !Number.isFinite(serviceFeePct) ||
     serviceFeePct < 0 ||
-    serviceFeePct > 100
+    serviceFeePct > 100 ||
+    Math.abs(serviceFeePct * 100 - Math.round(serviceFeePct * 100)) >= 1e-9
   ) {
-    throw new Error("serviceFeePct must be between 0 and 100");
+    throw new Error("serviceFeePct must be between 0 and 100 with at most 2 decimals");
   }
 
   const memberSet = new Set<string>();
@@ -94,11 +98,11 @@ export function calculateBill(input: CalculateBillInput): BillCalculationResult 
     memberSubtotals.set(id, { num: ZERO, den: ONE });
   }
 
-  let subtotal = 0;
+  let subtotalBig = ZERO;
   const calculatedItems: BillItemCalculation[] = [];
 
   for (const item of items) {
-    if (!Number.isInteger(item.price) || item.price < 0) {
+    if (!Number.isSafeInteger(item.price) || item.price < 0) {
       throw new Error(`Invalid item price for ${item.id}`);
     }
 
@@ -109,7 +113,7 @@ export function calculateBill(input: CalculateBillInput): BillCalculationResult 
       if (!memberSet.has(share.memberId)) {
         throw new Error(`Unknown memberId in item ${item.id}: ${share.memberId}`);
       }
-      if (!Number.isInteger(share.weight) || share.weight < 0) {
+      if (!Number.isSafeInteger(share.weight) || share.weight < 0) {
         throw new Error(`Invalid share weight in item ${item.id}`);
       }
       if (weightByMember.has(share.memberId)) {
@@ -125,8 +129,8 @@ export function calculateBill(input: CalculateBillInput): BillCalculationResult 
       throw new Error(`Item ${item.id} must have at least one positive share`);
     }
 
-    subtotal += item.price;
     const itemPriceBig = BigInt(item.price);
+    subtotalBig += itemPriceBig;
     const totalWeightBig = BigInt(totalWeight);
     const itemShares: Record<string, number> = {};
 
@@ -154,9 +158,17 @@ export function calculateBill(input: CalculateBillInput): BillCalculationResult 
     });
   }
 
+  const subtotal = Number(subtotalBig);
+  if (!Number.isSafeInteger(subtotal)) {
+    throw new Error("Bill subtotal exceeds safe integer range");
+  }
+
   const feeBps = BigInt(Math.round(serviceFeePct * 100));
   const feeMultiplierNum = FEE_SCALE + feeBps;
-  const total = roundHalfUp(BigInt(subtotal) * feeMultiplierNum, FEE_SCALE);
+  const total = roundHalfUp(subtotalBig * feeMultiplierNum, FEE_SCALE);
+  if (!Number.isSafeInteger(total)) {
+    throw new Error("Bill total exceeds safe integer range");
+  }
   const serviceFee = total - subtotal;
 
   const hasPayerInRoom = payerMemberId !== null && memberSet.has(payerMemberId);

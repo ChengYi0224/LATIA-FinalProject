@@ -150,8 +150,41 @@ describe("分帳資料層", () => {
     expect(fake.selectCalls.some((c) => c.table === "votes")).toBe(false);
   });
 
-  it("沒有品項時不查詢 item_shares", async () => {
+  it("沒有品項時不查詢 item_shares，0 成員視為 not_found 防刪房競態", async () => {
     const fake = createFakeBillClient({
+      select: (table) => {
+        if (table === "rooms") {
+          return {
+            maybeSingle: {
+              data: {
+                service_fee_pct: 0,
+                payment_bank_code: null,
+                payment_account: null,
+                payer_member_id: null,
+              },
+              error: null,
+            },
+          };
+        }
+        if (table === "members") {
+          return {
+            returns: {
+              data: [{ id: MEMBER_ID, room_id: ROOM_ID, name: "小明", paid_at: null }],
+              error: null,
+            },
+          };
+        }
+        return { returns: { data: [], error: null } };
+      },
+    });
+
+    const db = createBillDb(fake.client);
+    const res = await db.getBillByRoom(ROOM_ID);
+
+    expect(res.ok).toBe(true);
+    expect(fake.selectCalls.some((c) => c.table === "item_shares")).toBe(false);
+
+    const raceFake = createFakeBillClient({
       select: (table) => {
         if (table === "rooms") {
           return {
@@ -169,12 +202,10 @@ describe("分帳資料層", () => {
         return { returns: { data: [], error: null } };
       },
     });
-
-    const db = createBillDb(fake.client);
-    const res = await db.getBillByRoom(ROOM_ID);
-
-    expect(res.ok).toBe(true);
-    expect(fake.selectCalls.some((c) => c.table === "item_shares")).toBe(false);
+    expect(await createBillDb(raceFake.client).getBillByRoom(ROOM_ID)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
   });
 
   it("closeRoom 只更新 open 房間，已關閉時等冪回傳既有 closed_at", async () => {

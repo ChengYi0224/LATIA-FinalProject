@@ -212,6 +212,78 @@ begin
   execute 'reset role';
   if v_res ->> 'code' <> 'CRTNNN' then raise exception 'FAIL 13: service_role 建房應該成功'; end if; n := n + 1;
 
+  -- 14 服務費超過範圍或超過兩位小數丟 23514（不是 22003 或靜默進位）
+  v_ok := false;
+  begin
+    perform public.create_room(
+      'CRTPPP', '服務費溢位', 'bill', 2, v_hash,
+      1000, null, null,
+      jsonb_build_array(jsonb_build_object('name', 'A'), jsonb_build_object('name', 'B')),
+      0, '[]'::jsonb, '[]'::jsonb
+    );
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 14: 服務費 1000 應該丟 23514'; end if;
+  v_ok := false;
+  begin
+    perform public.create_room(
+      'CRTQQQ', '服務費三位小數', 'bill', 2, v_hash,
+      10.125, null, null,
+      jsonb_build_array(jsonb_build_object('name', 'A'), jsonb_build_object('name', 'B')),
+      0, '[]'::jsonb, '[]'::jsonb
+    );
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 14: 服務費三位小數應該丟 23514'; end if; n := n + 1;
+
+  -- 15 超大整數價格丟 23514（不是 22003）
+  v_ok := false;
+  begin
+    perform public.create_room(
+      'CRTRRR', '大價格', 'bill', 2, v_hash,
+      0, null, null,
+      jsonb_build_array(jsonb_build_object('name', 'A'), jsonb_build_object('name', 'B')),
+      0,
+      jsonb_build_array(jsonb_build_object('name', '菜', 'price', 3000000000, 'split_mode', 'equal', 'weights', jsonb_build_array(1, 1))),
+      '[]'::jsonb
+    );
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 15: 超大價格應該丟 23514'; end if; n := n + 1;
+
+  -- 16 題目同時帶 template_id 與 text 丟 23514
+  v_ok := false;
+  begin
+    perform public.create_room(
+      'CRTSSS', '題目衝突', 'signal', 5, v_hash,
+      0, null, null, '[]'::jsonb, null, '[]'::jsonb,
+      jsonb_build_array(jsonb_build_object('template_id', v_tpl_active, 'text', '自訂文字'))
+    );
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 16: template_id 與 text 互斥應該丟 23514'; end if; n := n + 1;
+
+  -- 17 題目超過 20 題上限丟 23514
+  v_ok := false;
+  begin
+    perform public.create_room(
+      'CRTTTT', '太多題', 'signal', 5, v_hash,
+      0, null, null, '[]'::jsonb, null, '[]'::jsonb,
+      (select jsonb_agg(jsonb_build_object('text', '題' || g, 'required_votes', 2)) from generate_series(1, 21) as g)
+    );
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 17: 超過 20 題應該丟 23514'; end if; n := n + 1;
+
+  -- 18 品項超過 100 筆上限丟 23514
+  v_ok := false;
+  begin
+    perform public.create_room(
+      'CRTUUU', '太多品項', 'bill', 2, v_hash,
+      0, null, null,
+      jsonb_build_array(jsonb_build_object('name', 'A'), jsonb_build_object('name', 'B')),
+      0,
+      (select jsonb_agg(jsonb_build_object('name', '品' || g, 'price', 10, 'split_mode', 'equal', 'weights', jsonb_build_array(1, 1))) from generate_series(1, 101) as g),
+      '[]'::jsonb
+    );
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 18: 超過 100 筆品項應該丟 23514'; end if; n := n + 1;
+
   raise exception 'PASS: % 項檢查全部通過（資料已還原）', n;
 end;
 $$;

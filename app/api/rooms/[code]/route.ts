@@ -70,6 +70,7 @@ export async function GET(
     try {
       bill = buildPublicBillDto(billRes.bill);
     } catch {
+      console.error("[bill:buildPublicBillDto] unexpected error");
       return jsonResponse({ error: "internal_error" }, 500);
     }
 

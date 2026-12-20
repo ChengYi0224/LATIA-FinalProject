@@ -189,4 +189,29 @@ describe("POST /api/rooms", () => {
       expect(await res.json()).toEqual({ error: "invalid_input" });
     }
   });
+
+  it("2 人分帳無題目成功，有題目回 400", async () => {
+    const okRes = await postCreateRoom(
+      makeRequest({
+        type: "bill",
+        name: "兩人餐",
+        members: [{ name: "A" }, { name: "B" }],
+        payerIndex: 0,
+        items: [{ name: "麵", price: 200, splitMode: "equal", weights: [1, 1] }],
+      }),
+    );
+    expect(okRes.status).toBe(201);
+
+    const badRes = await postCreateRoom(
+      makeRequest({
+        type: "bill",
+        name: "兩人有題",
+        members: [{ name: "A" }, { name: "B" }],
+        payerIndex: 0,
+        items: [],
+        questions: [{ text: "該散了嗎", requiredVotes: 1 }],
+      }),
+    );
+    expect(badRes.status).toBe(400);
+  });
 });
