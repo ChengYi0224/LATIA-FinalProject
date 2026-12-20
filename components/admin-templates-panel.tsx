@@ -77,18 +77,26 @@ function SwitchButton({
       aria-label={label}
       disabled={disabled}
       onClick={onToggle}
-      className={`relative h-[26px] w-[42px] shrink-0 rounded-full transition-colors duration-200 active:scale-[0.95] disabled:opacity-45 ${
-        checked ? "bg-[var(--accent)]" : "bg-[var(--control-hover)]"
+      className={`relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors duration-200 active:scale-[0.95] disabled:opacity-45 ${
+        checked ? "bg-[var(--ok-bg)] ring-1 ring-inset ring-[var(--ok)]/45" : "bg-[var(--control-hover)]"
       }`}
     >
       <span
-        className={`absolute top-[3px] left-[3px] h-[20px] w-[20px] rounded-full bg-[var(--text)] shadow-sm transition-transform duration-200 ease-[var(--ease-spring)] ${
-          checked ? "translate-x-[16px]" : "translate-x-0"
+        className={`absolute top-[3px] left-[3px] h-[16px] w-[16px] rounded-full shadow-sm transition-transform duration-200 ease-[var(--ease-spring)] ${
+          checked
+            ? "translate-x-[16px] bg-[var(--ok)]"
+            : "translate-x-0 bg-[var(--muted)]"
         }`}
       />
     </button>
   );
 }
+
+const LIGHT_ADD_BUTTON_CLASS =
+  "action-link-muted h-8 shrink-0 rounded-[var(--r-sm)] px-2.5 text-[13px] font-medium transition-colors hover:bg-[var(--control)] active:scale-[0.97]";
+
+const HOVER_ACTION_GROUP_CLASS =
+  "opacity-100 transition-opacity duration-150 md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100";
 
 export function AdminTemplatesPanel({
   templates,
@@ -140,6 +148,13 @@ export function AdminTemplatesPanel({
       ? selectedScope
       : GENERIC_SCOPE;
   }, [selectedScope, templates]);
+
+  const activeScopeTitle = useMemo(() => {
+    if (activeScope === GENERIC_SCOPE) {
+      return "通用";
+    }
+    return templates.find((t) => t.id === activeScope)?.text ?? "通用";
+  }, [activeScope, templates]);
 
   const scopedPhrases = useMemo(() => {
     const targetId = activeScope === GENERIC_SCOPE ? null : activeScope;
@@ -386,72 +401,68 @@ export function AdminTemplatesPanel({
     outcome: QuestionOutcome,
     title: string,
     items: AdminPhraseDto[],
-    dotColor: string,
-    orderIndex: number,
   ) => (
-    <div
-      className="stagger-item flex flex-col rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)]/85 p-4"
-      style={{ "--i": orderIndex } as React.CSSProperties}
-    >
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            aria-hidden="true"
-            className="h-2 w-2 shrink-0 rounded-full"
-            style={{ backgroundColor: dotColor }}
-          />
-          <h3 className="truncate text-[15px] font-semibold text-[var(--text)]">
-            {title}
-          </h3>
-          <span className="text-[12px] text-[var(--faint)]">{items.length}</span>
-        </div>
+    <div className="flex min-w-0 flex-col p-4">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="truncate text-[14px] font-medium text-[var(--muted)]">
+          {title}
+        </h3>
         <button
           type="button"
           onClick={() => openCreatePhrase(outcome)}
-          className="btn-base btn-sm shrink-0"
+          className={LIGHT_ADD_BUTTON_CLASS}
         >
           新增
         </button>
       </div>
 
       {items.length === 0 ? (
-        <EmptyState title="沒有台詞" className="py-7" />
+        <EmptyState
+          title="沒有台詞"
+          className="flex-1 border-0 bg-transparent py-10"
+        />
       ) : (
         <ul className="divide-y divide-[var(--line)]">
           {items.map((phrase) => (
             <li
               key={phrase.id}
-              className="flex flex-col gap-2.5 py-3 first:pt-1 last:pb-0"
+              className="group flex flex-col gap-1 py-3 first:pt-1.5 last:pb-1"
             >
               <div className="flex items-start justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => openEditPhrase(phrase)}
                   className={`min-w-0 flex-1 text-left text-[15px] leading-[1.45] wrap-anywhere transition-colors ${
-                    phrase.isActive ? "text-[var(--text)]" : "action-link-faint line-through"
+                    phrase.isActive
+                      ? "text-[var(--text)]"
+                      : "action-link-faint line-through"
                   }`}
                 >
                   {phrase.text}
                 </button>
-                <SwitchButton
-                  checked={phrase.isActive}
-                  label={`${phrase.isActive ? "停用" : "啟用"}台詞 ${phrase.text}`}
-                  disabled={Boolean(busyIds[`phr:${phrase.id}`])}
-                  onToggle={() => void handleTogglePhraseActive(phrase)}
-                />
+                <div className="pt-0.5">
+                  <SwitchButton
+                    checked={phrase.isActive}
+                    label={`${phrase.isActive ? "停用" : "啟用"}台詞 ${phrase.text}`}
+                    disabled={Boolean(busyIds[`phr:${phrase.id}`])}
+                    onToggle={() => void handleTogglePhraseActive(phrase)}
+                  />
+                </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div
+                className={`flex items-center gap-3 ${HOVER_ACTION_GROUP_CLASS}`}
+              >
                 <button
                   type="button"
                   onClick={() => openEditPhrase(phrase)}
-                  className="action-link-muted text-[13px] transition-colors"
+                  className="action-link-muted text-[12px] transition-colors"
                 >
                   編輯
                 </button>
                 <button
                   type="button"
                   onClick={() => setDeletePhraseTarget(phrase)}
-                  className="action-link-bad text-[13px] transition-opacity"
+                  className="action-link-bad text-[12px] transition-opacity"
                 >
                   刪除
                 </button>
@@ -464,62 +475,72 @@ export function AdminTemplatesPanel({
   );
 
   return (
-    <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)] md:items-start">
-      {/* 左欄：題目模板 */}
-      <section
-        className="glow-frame glow-frame--subtle stagger-item rounded-[var(--r-card)] bg-[var(--surface)] p-4"
-        style={{ "--i": 1 } as React.CSSProperties}
-      >
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="flex items-baseline gap-2">
-            <h2 className="text-[17px] font-semibold text-[var(--text)]">
-              題目模板
-            </h2>
-            <span className="text-[12px] text-[var(--faint)]">
-              {templates.length}
-            </span>
-          </div>
+    <div
+      className="glow-frame glow-frame--subtle stagger-item flex flex-1 flex-col overflow-hidden rounded-[var(--r-card)] bg-[var(--surface)] md:grid md:grid-cols-[264px_minmax(0,1fr)] md:divide-x md:divide-[var(--line)]"
+      style={{ "--i": 1 } as React.CSSProperties}
+    >
+      {/* 左欄：題目範圍 */}
+      <section className="flex flex-col border-b border-[var(--line)] md:border-b-0">
+        <div className="flex h-[56px] shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] px-4">
+          <h2 className="text-[16px] font-semibold text-[var(--text)]">
+            題目模板
+          </h2>
           <button
             type="button"
             onClick={openCreateTemplate}
-            className="btn-base btn-primary btn-sm"
+            className={LIGHT_ADD_BUTTON_CLASS}
           >
             新增
           </button>
         </div>
 
-        {templates.length === 0 ? (
-          <EmptyState title="沒有題目模板" className="py-8" />
-        ) : (
-          <ul className="divide-y divide-[var(--line)]">
-            {templates.map((template) => {
-              const isSelected = activeScope === template.id;
-              return (
-                <li
-                  key={template.id}
-                  className={`-mx-2 rounded-[var(--r-control)] px-2 py-3 transition-colors ${
-                    isSelected ? "bg-[var(--accent-soft)]/50" : "hover:bg-[var(--control)]/40"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedScope(template.id)}
-                      className="min-w-0 flex-1 text-left"
+        <ul className="flex flex-col gap-0.5 p-2">
+          <li>
+            <button
+              type="button"
+              aria-current={activeScope === GENERIC_SCOPE ? "true" : undefined}
+              onClick={() => setSelectedScope(GENERIC_SCOPE)}
+              className={`flex w-full items-center rounded-[var(--r-control)] px-3 py-2.5 text-left text-[15px] transition-colors ${
+                activeScope === GENERIC_SCOPE
+                  ? "bg-[var(--control)] font-medium text-[var(--text)]"
+                  : "action-link-muted hover:bg-[var(--control)]/45"
+              }`}
+            >
+              通用
+            </button>
+          </li>
+
+          {templates.map((template) => {
+            const isSelected = activeScope === template.id;
+            return (
+              <li
+                key={template.id}
+                className={`group rounded-[var(--r-control)] px-3 py-2.5 transition-colors ${
+                  isSelected
+                    ? "bg-[var(--control)]"
+                    : "hover:bg-[var(--control)]/45"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <button
+                    type="button"
+                    aria-current={isSelected ? "true" : undefined}
+                    onClick={() => setSelectedScope(template.id)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div
+                      className={`text-[15px] leading-[1.35] wrap-anywhere ${
+                        template.isActive
+                          ? isSelected
+                            ? "font-medium text-[var(--text)]"
+                            : "text-[var(--text)]"
+                          : "text-[var(--faint)]"
+                      }`}
                     >
-                      <div
-                        className={`text-[15px] font-medium leading-[1.35] wrap-anywhere ${
-                          template.isActive ? "text-[var(--text)]" : "text-[var(--faint)]"
-                        }`}
-                      >
-                        {template.text}
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px] text-[var(--muted)]">
-                        <span className="font-mono">{template.key}</span>
-                        <span>門檻 {template.defaultThresholdPct}%</span>
-                        <span>序 {template.sortOrder}</span>
-                      </div>
-                    </button>
+                      {template.text}
+                    </div>
+                  </button>
+                  <div className="pt-0.5">
                     <SwitchButton
                       checked={template.isActive}
                       label={`${template.isActive ? "停用" : "啟用"}模板 ${template.text}`}
@@ -527,103 +548,36 @@ export function AdminTemplatesPanel({
                       onToggle={() => void handleToggleTemplateActive(template)}
                     />
                   </div>
-                  <div className="mt-2 flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => openEditTemplate(template)}
-                      className="action-link-muted text-[13px] transition-colors"
-                    >
-                      編輯
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedScope(template.id)}
-                      className={`text-[13px] transition-colors ${
-                        isSelected
-                          ? "action-link-accent font-medium"
-                          : "action-link-faint"
-                      }`}
-                    >
-                      台詞
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2 text-[12px]">
+                  <span className="text-[var(--faint)]">
+                    門檻 {template.defaultThresholdPct}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openEditTemplate(template)}
+                    className={`action-link-muted transition-colors ${HOVER_ACTION_GROUP_CLASS}`}
+                  >
+                    編輯
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       </section>
 
-      {/* 右欄：台詞管理 */}
-      <section className="flex min-w-0 flex-col gap-4">
-        <div
-          className="stagger-item flex flex-col gap-3"
-          style={{ "--i": 2 } as React.CSSProperties}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[17px] font-semibold text-[var(--text)]">
-              台詞
-            </h2>
-            <span className="text-[12px] text-[var(--faint)]">
-              {scopedPhrases.length} 句
-            </span>
-          </div>
-
-          <div
-            role="tablist"
-            aria-label="台詞範圍"
-            className="flex flex-wrap gap-2"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeScope === GENERIC_SCOPE}
-              onClick={() => setSelectedScope(GENERIC_SCOPE)}
-              className={`rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-all duration-150 active:scale-[0.96] ${
-                activeScope === GENERIC_SCOPE
-                  ? "tab-pill-active"
-                  : "action-link-muted bg-[var(--surface)] hover:bg-[var(--control)]"
-              }`}
-            >
-              通用
-            </button>
-            {templates.map((template) => {
-              const selected = activeScope === template.id;
-              return (
-                <button
-                  key={template.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => setSelectedScope(template.id)}
-                  className={`max-w-full truncate rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-all duration-150 active:scale-[0.96] ${
-                    selected
-                      ? "tab-pill-active"
-                      : "action-link-muted bg-[var(--surface)] hover:bg-[var(--control)]"
-                  }`}
-                >
-                  {template.text}
-                </button>
-              );
-            })}
-          </div>
+      {/* 右欄：目前選取範圍的台詞 */}
+      <section className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-[56px] shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] px-4">
+          <h2 className="truncate text-[16px] font-semibold text-[var(--text)]">
+            {activeScopeTitle}
+          </h2>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {renderPhraseColumn(
-            "passed",
-            "成立",
-            groupedPhrases.passed,
-            "var(--ok)",
-            3,
-          )}
-          {renderPhraseColumn(
-            "failed",
-            "不成立",
-            groupedPhrases.failed,
-            "var(--bad)",
-            4,
-          )}
+        <div className="grid flex-1 grid-cols-1 divide-y divide-[var(--line)] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+          {renderPhraseColumn("passed", "成立", groupedPhrases.passed)}
+          {renderPhraseColumn("failed", "不成立", groupedPhrases.failed)}
         </div>
       </section>
 
