@@ -10,7 +10,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { BackButton } from "@/components/back-button";
+import { BackButton, markInternalNav } from "@/components/back-button";
 import { Banner } from "@/components/banner";
 import {
   createSignalRoom,
@@ -156,6 +156,7 @@ export function NewRoomFlow() {
   ]);
   const [templates, setTemplates] = useState<QuestionTemplateDto[]>([]);
   const [openTemplateQuestionId, setOpenTemplateQuestionId] = useState<string | null>(null);
+  const [openThresholdIds, setOpenThresholdIds] = useState<Record<string, boolean>>({});
   const [fieldErrors, setFieldErrors] = useState<SignalFieldErrors>({
     questions: {},
   });
@@ -237,19 +238,23 @@ export function NewRoomFlow() {
     showToast("尚未開放");
   };
 
+  const clearQuestionError = (id: string) => {
+    setFieldErrors((prev) => {
+      if (!prev.questions[id] && !prev.form) {
+        return prev;
+      }
+      const nextQuestions = { ...prev.questions };
+      delete nextQuestions[id];
+      return { ...prev, form: undefined, questions: nextQuestions };
+    });
+  };
+
   const updateQuestion = (
     id: string,
     updater: (prev: QuestionDraft) => QuestionDraft,
   ) => {
     setQuestions((prev) => prev.map((q) => (q.id === id ? updater(q) : q)));
-    setFieldErrors((prev) => {
-      if (!prev.questions[id]) {
-        return prev;
-      }
-      const nextQuestions = { ...prev.questions };
-      delete nextQuestions[id];
-      return { ...prev, questions: nextQuestions };
-    });
+    clearQuestionError(id);
   };
 
   const addQuestion = () => {
@@ -265,14 +270,15 @@ export function NewRoomFlow() {
       return;
     }
     setQuestions((prev) => prev.filter((q) => q.id !== id));
-    setFieldErrors((prev) => {
-      if (!prev.questions[id]) {
+    setOpenThresholdIds((prev) => {
+      if (!(id in prev)) {
         return prev;
       }
-      const nextQuestions = { ...prev.questions };
-      delete nextQuestions[id];
-      return { ...prev, questions: nextQuestions };
+      const next = { ...prev };
+      delete next[id];
+      return next;
     });
+    clearQuestionError(id);
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -285,6 +291,18 @@ export function NewRoomFlow() {
     if (errors) {
       setFieldErrors(errors);
       setSubmitError(null);
+      const idsWithThresholdError = Object.entries(errors.questions)
+        .filter(([, qErr]) => Boolean(qErr.threshold))
+        .map(([id]) => id);
+      if (idsWithThresholdError.length > 0) {
+        setOpenThresholdIds((prev) => {
+          const next = { ...prev };
+          for (const id of idsWithThresholdError) {
+            next[id] = true;
+          }
+          return next;
+        });
+      }
       return;
     }
 
@@ -309,6 +327,14 @@ export function NewRoomFlow() {
     saveOwnerKey(room.code, ownerKey);
     pushRecentRoom(room.code);
     setCreatedRoom({ code: room.code, name: room.name, ownerKey });
+    setName("");
+    setExpectedTotal(6);
+    nextIdRef.current = 2;
+    setQuestions([createDraftQuestion("q-1")]);
+    setOpenThresholdIds({});
+    setOpenTemplateQuestionId(null);
+    setFieldErrors({ questions: {} });
+    setSubmitError(null);
     showToast("已儲存");
     router.replace(`/new?step=share&code=${encodeURIComponent(room.code)}`, {
       transitionTypes: ["nav-forward"],
@@ -319,7 +345,7 @@ export function NewRoomFlow() {
     return (
       <div className="flex flex-1 flex-col">
         <div className="mb-3 flex items-center">
-          <BackButton href="/" />
+          <BackButton href="/" preferHistoryBack />
         </div>
 
         <div className="flex flex-1 flex-col gap-3.5 pb-4">
@@ -389,7 +415,7 @@ export function NewRoomFlow() {
     return (
       <div className="flex flex-1 flex-col page-enter">
         <div className="mb-3 flex items-center">
-          <BackButton href="/new" />
+          <BackButton href="/new" preferHistoryBack />
         </div>
 
         <h1
@@ -435,6 +461,7 @@ export function NewRoomFlow() {
           <Link
             href={roomPath}
             transitionTypes={["nav-forward"]}
+            onClick={markInternalNav}
             className="btn-base flex-1"
           >
             前往房間
@@ -443,6 +470,7 @@ export function NewRoomFlow() {
             <Link
               href={ownerPath}
               transitionTypes={["nav-forward"]}
+              onClick={markInternalNav}
               className="btn-base btn-primary flex-1"
             >
               房主頁面
@@ -540,6 +568,11 @@ export function NewRoomFlow() {
               </button>
             ) : null}
           </div>
+          {fieldErrors.form ? (
+            <p className="text-[13px] text-[var(--bad)]" role="alert">
+              {fieldErrors.form}
+            </p>
+          ) : null}
 
           <div className="space-y-3">
             {questions.map((question, index) => {
@@ -654,7 +687,13 @@ export function NewRoomFlow() {
                   <Collapsible
                     label="門檻"
                     summary={thresholdSummary}
-                    defaultOpen={Boolean(qError?.threshold)}
+                    open={Boolean(openThresholdIds[question.id])}
+                    onOpenChange={(nextOpen) =>
+                      setOpenThresholdIds((prev) => ({
+                        ...prev,
+                        [question.id]: nextOpen,
+                      }))
+                    }
                     className="mt-2.5 border-t border-[var(--line)] pt-1"
                   >
                     <div className="flex items-center justify-between gap-2 pt-1">

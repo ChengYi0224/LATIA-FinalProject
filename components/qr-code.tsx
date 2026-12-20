@@ -28,7 +28,7 @@ export function QrCode({ value, ariaLabel = "QR code", size = 200 }: QrCodeProps
         height={size}
         viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}
         shapeRendering="crispEdges"
-        className="block h-[200px] w-[200px] max-w-full"
+        className="block h-auto max-w-full"
       >
         <rect width={viewBoxSize} height={viewBoxSize} fill="#f5f5f7" />
         <path d={path} fill="#111113" />

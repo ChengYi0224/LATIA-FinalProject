@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { BackButton } from "@/components/back-button";
@@ -99,9 +99,18 @@ export function ManageScreen({ code }: ManageScreenProps) {
   const isRoomOpen =
     state.kind === "ready" && state.data.room.status === "open";
 
+  useLayoutEffect(() => {
+    return () => {
+      setRevealTarget(null);
+      setCloseModalOpen(false);
+      setActionError(null);
+    };
+  }, []);
+
   useRoomRevealSync({
     code: normalizedCode,
     enabled: Boolean(ownerKey) && validCode && isRoomOpen,
+    connectedPollMs: 5_000,
     onRefresh: loadRoom,
   });
 
@@ -156,7 +165,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
     return (
       <div className="flex flex-1 flex-col">
         <div className="mb-4 flex items-center">
-          <BackButton href="/" />
+          <BackButton href="/" preferHistoryBack />
         </div>
         <div className="skeleton mb-6 h-8 w-44" />
         <div className="skeleton h-28 w-full rounded-[20px]" />
@@ -168,7 +177,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
     return (
       <div className="flex flex-1 flex-col">
         <div className="mb-4 flex items-center">
-          <BackButton href="/" />
+          <BackButton href="/" preferHistoryBack />
         </div>
         <div className="flex flex-1 flex-col justify-center">
           <EmptyState
@@ -188,7 +197,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
     return (
       <div className="flex flex-1 flex-col">
         <div className="mb-4 flex items-center">
-          <BackButton href="/" />
+          <BackButton href="/" preferHistoryBack />
         </div>
         <div className="flex flex-1 flex-col justify-center">
           <EmptyState
@@ -208,7 +217,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
     return (
       <div className="flex flex-1 flex-col">
         <div className="mb-4 flex items-center">
-          <BackButton href="/" />
+          <BackButton href="/" preferHistoryBack />
         </div>
         <div className="flex flex-1 flex-col justify-center gap-4">
           <Banner tone="error">{state.message}</Banner>
@@ -236,7 +245,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
   return (
     <div className="flex flex-1 flex-col page-enter">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <BackButton href="/" />
+        <BackButton href="/" preferHistoryBack />
         <Popover trigger={<MoreIcon />} triggerAriaLabel="更多">
           {(closeMenu) => (
             <div className="divide-y divide-[var(--line)]">
@@ -327,7 +336,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
                       {question.text}
                     </h2>
                     <p className="mt-1.5 text-[14px] text-[var(--muted)]">
-                      已投 {question.turnout}
+                      已投 {question.turnout} 人
                     </p>
                   </div>
 
@@ -384,7 +393,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
 
       <Modal
         open={closeModalOpen}
-        title="關閉房間"
+        title="結束後不能再投票"
         onClose={() => {
           if (!closing) {
             setCloseModalOpen(false);

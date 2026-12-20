@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 interface TooltipProps {
   content: string;
@@ -23,6 +23,12 @@ export function Tooltip({
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const timerRef = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    return () => {
+      setOpen(false);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) {

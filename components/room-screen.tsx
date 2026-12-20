@@ -185,7 +185,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
     return (
       <div className="flex flex-1 flex-col">
         <div className="mb-4 flex items-center">
-          <BackButton href="/" />
+          <BackButton href="/" preferHistoryBack />
         </div>
         <div className="skeleton mb-6 h-8 w-44" />
         <div className="skeleton h-40 w-full rounded-[20px]" />
@@ -197,7 +197,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
     return (
       <div className="flex flex-1 flex-col">
         <div className="mb-4 flex items-center">
-          <BackButton href="/" />
+          <BackButton href="/" preferHistoryBack />
         </div>
         <div className="flex flex-1 flex-col justify-center">
           <EmptyState
@@ -217,7 +217,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
     return (
       <div className="flex flex-1 flex-col">
         <div className="mb-4 flex items-center">
-          <BackButton href="/" />
+          <BackButton href="/" preferHistoryBack />
         </div>
         <div className="flex flex-1 flex-col justify-center gap-4">
           <Banner tone="error">{state.message}</Banner>
@@ -245,7 +245,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
   return (
     <div className="flex flex-1 flex-col page-enter">
       <div className="mb-3 flex items-center justify-between">
-        <BackButton href="/" />
+        <BackButton href="/" preferHistoryBack />
       </div>
 
       <h1

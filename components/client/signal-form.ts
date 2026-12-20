@@ -4,6 +4,7 @@ import type {
 } from "@/components/client/api";
 import {
   EXPECTED_TOTAL_MAX,
+  MAX_ROOM_QUESTIONS,
   MIN_SIGNAL_MEMBERS,
   QUESTION_TEXT_MAX_LENGTH,
   ROOM_NAME_MAX_LENGTH,
@@ -24,6 +25,7 @@ export interface QuestionDraft {
 export interface SignalFieldErrors {
   name?: string;
   expectedTotal?: string;
+  form?: string;
   questions: Record<string, { text?: string; threshold?: string }>;
 }
 
@@ -91,6 +93,12 @@ export function validateSignalDraft(
     errors.expectedTotal = `${MIN_SIGNAL_MEMBERS} 到 ${EXPECTED_TOTAL_MAX} 人`;
   }
 
+  if (questions.length < 1) {
+    errors.form = "至少 1 題";
+  } else if (questions.length > MAX_ROOM_QUESTIONS) {
+    errors.form = `最多 ${MAX_ROOM_QUESTIONS} 題`;
+  }
+
   for (const question of questions) {
     const qErr: { text?: string; threshold?: string } = {};
     if (!question.templateId) {
@@ -126,6 +134,7 @@ export function validateSignalDraft(
   const hasError =
     Boolean(errors.name) ||
     Boolean(errors.expectedTotal) ||
+    Boolean(errors.form) ||
     Object.keys(errors.questions).length > 0;
 
   return hasError ? errors : null;

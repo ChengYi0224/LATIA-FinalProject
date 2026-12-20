@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 interface PopoverProps {
   trigger: ReactNode;
@@ -22,11 +22,21 @@ export function Popover({
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
 
-  const setOpenState = (next: boolean) => {
-    setOpen(next);
-    onOpenChange?.(next);
-  };
+  useLayoutEffect(() => {
+    onOpenChangeRef.current = onOpenChange;
+  }, [onOpenChange]);
+
+  useLayoutEffect(() => {
+    onOpenChangeRef.current?.(open);
+  }, [open]);
+
+  useLayoutEffect(() => {
+    return () => {
+      setOpen(false);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) {
@@ -35,13 +45,11 @@ export function Popover({
     const handleOutside = (event: PointerEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
         setOpen(false);
-        onOpenChange?.(false);
       }
     };
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setOpen(false);
-        onOpenChange?.(false);
       }
     };
     document.addEventListener("pointerdown", handleOutside);
@@ -50,9 +58,9 @@ export function Popover({
       document.removeEventListener("pointerdown", handleOutside);
       document.removeEventListener("keydown", handleEscape);
     };
-  }, [onOpenChange, open]);
+  }, [open]);
 
-  const close = () => setOpenState(false);
+  const close = () => setOpen(false);
 
   return (
     <div ref={wrapRef} className="relative inline-flex shrink-0">
@@ -62,7 +70,7 @@ export function Popover({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-haspopup="menu"
-        onClick={() => setOpenState(!open)}
+        onClick={() => setOpen((prev) => !prev)}
         className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--muted)] transition-all duration-150 hover:bg-[var(--control)] hover:text-[var(--text)] active:scale-95"
       >
         {trigger}

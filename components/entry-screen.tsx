@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { markInternalNav } from "@/components/back-button";
 import { fetchRoom } from "@/components/client/api";
 import {
   clearRecentRooms,
@@ -52,6 +53,10 @@ export function EntryScreen() {
       }
 
       pushRecentRoom(res.data.room.code);
+      setCode("");
+      setFocused(false);
+      setError(null);
+      markInternalNav();
       router.push(`/r/${res.data.room.code}`, {
         transitionTypes: ["nav-forward"],
       });
@@ -89,6 +94,11 @@ export function EntryScreen() {
         <form
           onSubmit={handleSubmit}
           noValidate
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              setFocused(false);
+            }
+          }}
           className="relative w-full stagger-item"
           style={{ ["--i" as string]: 0 }}
         >
@@ -106,9 +116,6 @@ export function EntryScreen() {
               onFocus={() => {
                 setRecentRooms(readRecentRooms());
                 setFocused(true);
-              }}
-              onBlur={() => {
-                window.setTimeout(() => setFocused(false), 140);
               }}
               placeholder="代碼"
               aria-label="房間代碼"
@@ -146,6 +153,8 @@ export function EntryScreen() {
                     type="button"
                     onMouseDown={(event) => {
                       event.preventDefault();
+                    }}
+                    onClick={() => {
                       setCode(item);
                       setFocused(false);
                       void enterRoom(item);
@@ -161,8 +170,8 @@ export function EntryScreen() {
                   type="button"
                   onMouseDown={(event) => {
                     event.preventDefault();
-                    handleClearRecent();
                   }}
+                  onClick={handleClearRecent}
                   className="text-[13px] text-[var(--faint)] transition-colors hover:text-[var(--text)]"
                 >
                   清除
@@ -180,6 +189,7 @@ export function EntryScreen() {
         <Link
           href="/new"
           transitionTypes={["nav-forward"]}
+          onClick={markInternalNav}
           className="inline-flex h-10 items-center px-4 text-[14px] text-[var(--muted)] transition-colors hover:text-[var(--text)]"
         >
           建立房間

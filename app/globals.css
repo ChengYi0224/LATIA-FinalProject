@@ -576,15 +576,6 @@ button {
   }
 }
 
-@keyframes vt-slide-y {
-  from {
-    transform: translateY(10px);
-  }
-  to {
-    transform: translateY(0);
-  }
-}
-
 ::view-transition-old(.nav-forward) {
   --vt-offset: -44px;
   animation:
@@ -611,18 +602,6 @@ button {
   animation:
     var(--duration-enter) ease-out 100ms both vt-fade,
     var(--duration-move) var(--ease-out-expo) both vt-slide;
-}
-
-::view-transition-old(.slide-down) {
-  animation:
-    var(--duration-exit) ease-out both vt-fade reverse,
-    var(--duration-exit) ease-out both vt-slide-y reverse;
-}
-
-::view-transition-new(.slide-up) {
-  animation:
-    var(--duration-enter) ease-in 90ms both vt-fade,
-    var(--duration-move) var(--ease-out-expo) both vt-slide-y;
 }
 
 @media (prefers-reduced-motion: reduce) {

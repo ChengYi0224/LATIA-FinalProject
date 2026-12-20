@@ -66,7 +66,8 @@
 
 | 元件 | 檔案 | 用途 |
 |---|---|---|
-| BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（搭配 `nav-back` 轉場動畫） |
+| QuestionRevealCard | [components/question-reveal-card.tsx](../../components/question-reveal-card.tsx) | 揭曉結果卡片，只顯示成立或不成立與台詞，共用在房間頁與房主頁 |
+| BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（站內導覽優先 `router.back()`，直接開網址則回退並搭配 `nav-back` 轉場動畫） |
 | PageTransition | [components/page-transition.tsx](../../components/page-transition.tsx) | 頁面外框，整合 React `ViewTransition` 與載入進場動畫 |
 | QrCode | [components/qr-code.tsx](../../components/qr-code.tsx) | 依據 [components/client/qr.ts](../../components/client/qr.ts) 繪製可掃描的 SVG QR code |
 | Icons | [components/icons.tsx](../../components/icons.tsx) | 統一線寬的 SVG 圖示集合 |

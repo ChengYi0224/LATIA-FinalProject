@@ -90,4 +90,19 @@ describe("匿名投票建房表單與模板邏輯", () => {
     ]);
     expect(valid).toBeNull();
   });
+
+  it("表單驗證擋下題目數量少於 1 題或超過 20 題", () => {
+    const emptyQuestions = validateSignalDraft("聚餐", 6, []);
+    expect(emptyQuestions?.form).toBe("至少 1 題");
+
+    const tooMany = validateSignalDraft(
+      "聚餐",
+      6,
+      Array.from({ length: 21 }, (_, i) => ({
+        ...createDraftQuestion(`q-${i}`),
+        text: `題目 ${i + 1}`,
+      })),
+    );
+    expect(tooMany?.form).toBe("最多 20 題");
+  });
 });
