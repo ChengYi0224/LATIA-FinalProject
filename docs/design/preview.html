@@ -34,6 +34,8 @@ svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-l
 .stack{display:flex;flex-direction:column;gap:12px}
 
 /* 元件 */
+.back{display:flex;align-items:center;justify-content:center;width:36px;height:36px;margin:-8px 0 8px -8px;color:var(--muted)}
+.back:hover{color:var(--text)}
 .title{font-size:28px;font-weight:700;letter-spacing:-.01em;line-height:1.2;margin-bottom:20px}
 .dots{display:flex;gap:6px;margin-bottom:20px}
 .dots i{width:6px;height:6px;border-radius:50%;background:var(--control)}
@@ -71,7 +73,7 @@ button.row:hover{background:#17171a}
 .tick{color:var(--text);opacity:0}
 .row.on .tick{opacity:1}
 
-.mode{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;background:var(--control);font-size:14px;font-weight:500}
+.mode{display:inline-flex;align-items:center;justify-content:center;width:40px;height:32px;padding:0;border-radius:999px;background:var(--control);font-size:14px;font-weight:500}
 .mode svg{width:14px;height:14px}
 .sub{padding:4px 0 12px 0}
 .sub .row{min-height:44px}
@@ -184,7 +186,7 @@ button.row:hover{background:#17171a}
     </div></div><small>2</small></div>
 
     <div class="fwrap"><div class="phone"><div class="screen">
-      <div class="dots"><i class="on"></i><i></i><i></i><i></i></div>
+      <button class="back" aria-label="上一頁"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><div class="dots"><i class="on"></i><i></i><i></i><i></i></div>
       <div class="title">品項</div>
       <div class="addrow"><input class="input" placeholder="品項"><input class="input" placeholder="價格" inputmode="numeric"><button class="btn" aria-label="新增"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
       <div class="list">
@@ -199,7 +201,7 @@ button.row:hover{background:#17171a}
     </div></div><small>3</small></div>
 
     <div class="fwrap"><div class="phone"><div class="screen">
-      <div class="dots"><i></i><i class="on"></i><i></i><i></i></div>
+      <button class="back" aria-label="上一頁"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><div class="dots"><i></i><i class="on"></i><i></i><i></i></div>
       <div class="title">名單</div>
       <div class="list">
         <div class="row"><span class="n">阿志<span class="me">我</span></span></div>
@@ -212,7 +214,7 @@ button.row:hover{background:#17171a}
     </div></div><small>4</small></div>
 
     <div class="fwrap"><div class="phone"><div class="screen">
-      <div class="dots"><i></i><i></i><i class="on"></i><i></i></div>
+      <button class="back" aria-label="上一頁"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><div class="dots"><i></i><i></i><i class="on"></i><i></i></div>
       <div class="title">分帳</div>
       <div class="list" id="split">
         <div class="item" data-price="280" data-mode="equal">
@@ -229,7 +231,7 @@ button.row:hover{background:#17171a}
     </div></div><small>5</small></div>
 
     <div class="fwrap"><div class="phone"><div class="screen">
-      <div class="dots"><i></i><i></i><i></i><i class="on"></i></div>
+      <button class="back" aria-label="上一頁"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><div class="dots"><i></i><i></i><i></i><i class="on"></i></div>
       <div class="title">額外選項</div>
       <div class="list">
         <div><div class="row"><span>服務費</span><button class="switch" data-sw="f1" aria-label="服務費"></button></div>
@@ -328,7 +330,7 @@ button.row:hover{background:#17171a}
     <div class="cell"><small>按鈕</small><div class="stack"><button class="btn primary">主要</button><button class="btn">次要</button><button class="link" style="text-align:left">文字</button><button class="btn off">停用</button></div></div>
     <div class="cell"><small>輸入框</small><div class="stack"><div><span class="lbl">房間名稱</span><input class="input"></div><div><span class="lbl">預計人數</span><input class="input" style="border-color:var(--accent)" value="6"></div></div></div>
     <div class="cell"><small>List</small><div class="list"><div class="row"><span>阿志<span class="me">我</span></span></div><div class="row"><span>小安</span><button class="x" aria-label="移除"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="row add"><input placeholder="名字"></div></div></div>
-    <div class="cell"><small>切換</small><button class="mode" data-mode><span>平分</span><svg viewBox="0 0 24 24"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg></button></div>
+    <div class="cell"><small>切換</small><button class="mode" data-mode aria-label="切換"></button></div>
     <div class="cell"><small>Stepper</small><div class="step" data-step><button aria-label="減少"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><output>1</output><button aria-label="增加"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div></div>
     <div class="cell"><small>Collapsible</small><div class="list"><div class="row"><span>暗號</span><button class="switch" data-sw="g1" aria-label="暗號"></button></div></div><div class="fold" id="g1"><input class="input" value="該散了嗎"></div></div>
     <div class="cell"><small>Copyable</small><button class="copy" data-copy="K7M2QX"><span>K7M2QX</span><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg></button></div>
@@ -346,6 +348,7 @@ button.row:hover{background:#17171a}
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),1500)};
 const CHK='<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>';
+const EQUAL='<svg viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg>',RATIO='<svg viewBox="0 0 24 24"><path d="M6 20V10M12 20V4M18 20v-6"/></svg>';
 const SWAP='<svg viewBox="0 0 24 24"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>';
 // 入口：點輸入框才出現最近的房間
 const code=$('#code'),rec=$('#recent');
@@ -375,7 +378,7 @@ $$('[data-vote]').forEach(g=>$$('button',g).forEach(b=>b.addEventListener('click
 // 選角色
 $$('[data-pick]').forEach(l=>$$('.row',l).forEach(b=>b.addEventListener('click',()=>{$$('.row',l).forEach(x=>x.classList.remove('sel'));b.classList.add('sel')})));
 // 單獨的切換按鈕與 Stepper（元件區）
-$$('[data-mode]').forEach(b=>b.addEventListener('click',()=>{const s=$('span',b);s.textContent=s.textContent==='平分'?'按比例':'平分'}));
+$('[data-mode]').forEach(b=>{b.innerHTML=EQUAL;b.addEventListener('click',()=>{b.innerHTML=b.innerHTML===EQUAL?RATIO:EQUAL})});
 $$('[data-step]').forEach(s=>{const [m,p]=$$('button',s),o=$('output',s);m.onclick=()=>o.textContent=Math.max(0,+o.textContent-1);p.onclick=()=>o.textContent=Math.min(99,+o.textContent+1)});
 // 分帳：點品項展開，一個按鈕在平分與按比例之間切換
 const people=['阿志','小安','小華'];
@@ -386,7 +389,7 @@ $$('.item').forEach(it=>{
   const draw=()=>{
     const ratio=it.dataset.mode==='ratio',a=calc();
     if(ratio&&it.dataset.init!=='r'){it.dataset.init='r'}
-    box.innerHTML='<div class="head"><button class="mode" type="button"><span>'+(ratio?'按比例':'平分')+'</span>'+SWAP+'</button></div>'+
+    box.innerHTML='<div class="head"><button class="mode" type="button" aria-label="'+(ratio?'按比例':'平分')+'">'+(ratio?RATIO:EQUAL)+'</button></div>'+
       people.map((n,i)=>'<div class="row"><span class="n">'+n+'</span><span style="display:flex;align-items:center;gap:12px"><span class="amt">'+a[i]+'</span>'+
       (ratio?'<span class="step" data-i="'+i+'"><button type="button" data-d="-1" aria-label="減少"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><output>'+st.w[i]+'</output><button type="button" data-d="1" aria-label="增加"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></span>'
         :'<button type="button" class="chk'+(st.w[i]>0?' on':'')+'" data-i="'+i+'" aria-label="'+n+'">'+CHK+'</button>')+'</span></div>').join('');
