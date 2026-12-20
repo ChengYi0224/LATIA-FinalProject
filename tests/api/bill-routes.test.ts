@@ -164,13 +164,14 @@ beforeEach(() => {
     closedAt: null,
   });
 
-  const mA: MemberRecord = { id: M_A, roomId: BILL_ROOM_ID, name: "A", paidAt: null };
-  const mB: MemberRecord = { id: M_B, roomId: BILL_ROOM_ID, name: "B", paidAt: null };
-  const mC: MemberRecord = { id: M_C, roomId: BILL_ROOM_ID, name: "C", paidAt: null };
+  const mA: MemberRecord = { id: M_A, roomId: BILL_ROOM_ID, name: "A", roundUp: false, paidAt: null };
+  const mB: MemberRecord = { id: M_B, roomId: BILL_ROOM_ID, name: "B", roundUp: false, paidAt: null };
+  const mC: MemberRecord = { id: M_C, roomId: BILL_ROOM_ID, name: "C", roundUp: false, paidAt: null };
   const mOther: MemberRecord = {
     id: M_OTHER,
     roomId: OTHER_ROOM_ID,
     name: "路人",
+    roundUp: false,
     paidAt: null,
   };
 
@@ -231,9 +232,9 @@ describe("GET /api/rooms/[code] 分帳擴充", () => {
     expect(json.bill.payerMemberId).toBe(M_A);
     expect(json.bill.payment).toEqual({ bankCode: "812", account: "1234567890" });
     expect(json.bill.members).toEqual([
-      { id: M_A, name: "A", isPayer: true, paidAt: null, amount: 132 },
-      { id: M_B, name: "B", isPayer: false, paidAt: null, amount: 33 },
-      { id: M_C, name: "C", isPayer: false, paidAt: null, amount: 33 },
+      { id: M_A, name: "A", isPayer: true, roundUp: false, canRoundUp: false, paidAt: null, amount: 132 },
+      { id: M_B, name: "B", isPayer: false, roundUp: false, canRoundUp: false, paidAt: null, amount: 33 },
+      { id: M_C, name: "C", isPayer: false, roundUp: false, canRoundUp: false, paidAt: null, amount: 33 },
     ]);
     expect(json.bill.items).toEqual([
       {

@@ -6,6 +6,8 @@ export interface PublicBillMemberDto {
   id: string;
   name: string;
   isPayer: boolean;
+  roundUp: boolean;
+  canRoundUp: boolean;
   paidAt: string | null;
   amount: number;
 }
@@ -45,10 +47,14 @@ export function buildPublicBillDto(bill: BillDataRecord): PublicBillDto {
   }
 
   const memberIds = bill.members.map((member) => member.id);
+  const roundUpMemberIds = bill.members
+    .filter((member) => member.roundUp)
+    .map((member) => member.id);
   const calc = calculateBill({
     memberIds,
     payerMemberId: bill.payerMemberId,
     serviceFeePct: bill.serviceFeePct,
+    roundUpMemberIds,
     items: bill.items.map((item) => ({
       id: item.id,
       price: item.price,
@@ -57,11 +63,14 @@ export function buildPublicBillDto(bill: BillDataRecord): PublicBillDto {
   });
 
   const calcByItem = new Map(calc.items.map((item) => [item.itemId, item]));
+  const roundUpEligibleSet = new Set(calc.roundUpEligibleMemberIds);
 
   const members: PublicBillMemberDto[] = bill.members.map((member) => ({
     id: member.id,
     name: member.name,
     isPayer: bill.payerMemberId !== null && member.id === bill.payerMemberId,
+    roundUp: member.roundUp,
+    canRoundUp: roundUpEligibleSet.has(member.id),
     paidAt: member.paidAt,
     amount: calc.memberTotals[member.id] ?? 0,
   }));

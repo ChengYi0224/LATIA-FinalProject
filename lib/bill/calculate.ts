@@ -9,6 +9,7 @@ export interface CalculateBillInput {
   payerMemberId: string | null;
   items: ReadonlyArray<BillItemInput>;
   serviceFeePct: number;
+  roundUpMemberIds?: ReadonlyArray<string>;
 }
 
 export interface BillItemCalculation {
@@ -23,6 +24,10 @@ export interface BillCalculationResult {
   serviceFee: number;
   total: number;
   memberTotals: Record<string, number>;
+  /** 每個成員加完服務費、尚未進位到整數前的實際金額（到小數點後兩位）。 */
+  memberRawTotals: Record<string, number>;
+  /** 非付款人且被捨去（可切換無條件進位）的成員 ID。 */
+  roundUpEligibleMemberIds: string[];
   items: BillItemCalculation[];
 }
 
@@ -34,6 +39,8 @@ interface Fraction {
 const ZERO = BigInt(0);
 const ONE = BigInt(1);
 const TWO = BigInt(2);
+const HUNDRED = BigInt(100);
+const TWO_HUNDRED = BigInt(200);
 const FEE_SCALE = BigInt(10000);
 
 function normalizeZero(value: number): number {
@@ -69,12 +76,34 @@ function roundHalfUp(num: bigint, den: bigint): number {
   return normalizeZero(-Number(((-num) * TWO + den) / (TWO * den)));
 }
 
+/** 以 BigInt 精確執行無條件進位到整數元。 */
+function ceilDiv(num: bigint, den: bigint): number {
+  if (den <= ZERO) {
+    throw new Error("Denominator must be positive");
+  }
+  if (num >= ZERO) {
+    return normalizeZero(Number((num + den - ONE) / den));
+  }
+  return normalizeZero(-Number((-num) / den));
+}
+
+/** 以 BigInt 精確執行四捨五入到小數點後兩位。 */
+function roundToTwoDecimals(num: bigint, den: bigint): number {
+  if (den <= ZERO) {
+    throw new Error("Denominator must be positive");
+  }
+  if (num >= ZERO) {
+    return normalizeZero(Number((num * TWO_HUNDRED + den) / (TWO * den)) / Number(HUNDRED));
+  }
+  return normalizeZero(-Number(((-num) * TWO_HUNDRED + den) / (TWO * den)) / Number(HUNDRED));
+}
+
 /**
- * 計算每個人在每個品項與總帳單（含服務費與付款人差額）的應付整數金額。
- * 付款人吸收四捨五入差額，極端小額多人分帳時可能為負數。
+ * 計算每個品項的實際份額（小數兩位）與總帳單（含服務費、無條件進位與付款人差額）的應付整數金額。
+ * 付款人吸收差額，極端小額多人分帳時可能為負數。
  */
 export function calculateBill(input: CalculateBillInput): BillCalculationResult {
-  const { memberIds, payerMemberId, items, serviceFeePct } = input;
+  const { memberIds, payerMemberId, items, serviceFeePct, roundUpMemberIds } = input;
 
   if (
     !Number.isFinite(serviceFeePct) ||
@@ -141,7 +170,7 @@ export function calculateBill(input: CalculateBillInput): BillCalculationResult 
         continue;
       }
       const shareNum = itemPriceBig * BigInt(weight);
-      itemShares[memberId] = roundHalfUp(shareNum, totalWeightBig);
+      itemShares[memberId] = roundToTwoDecimals(shareNum, totalWeightBig);
 
       const prev = memberSubtotals.get(memberId)!;
       memberSubtotals.set(
@@ -172,17 +201,33 @@ export function calculateBill(input: CalculateBillInput): BillCalculationResult 
   const serviceFee = total - subtotal;
 
   const hasPayerInRoom = payerMemberId !== null && memberSet.has(payerMemberId);
+  const roundUpSet = new Set(roundUpMemberIds ?? []);
   const memberTotals: Record<string, number> = {};
+  const memberRawTotals: Record<string, number> = {};
+  const roundUpEligibleMemberIds: string[] = [];
   let nonPayerSum = 0;
 
   for (const memberId of memberIds) {
+    const raw = memberSubtotals.get(memberId)!;
+    const finalNum = raw.num * feeMultiplierNum;
+    const finalDen = raw.den * FEE_SCALE;
+    memberRawTotals[memberId] = roundToTwoDecimals(finalNum, finalDen);
+
     if (hasPayerInRoom && memberId === payerMemberId) {
       continue;
     }
-    const raw = memberSubtotals.get(memberId)!;
-    const rounded = roundHalfUp(raw.num * feeMultiplierNum, raw.den * FEE_SCALE);
-    memberTotals[memberId] = rounded;
-    nonPayerSum += rounded;
+
+    const rounded = roundHalfUp(finalNum, finalDen);
+    const wasRoundedDown = finalNum > BigInt(rounded) * finalDen;
+    if (wasRoundedDown) {
+      roundUpEligibleMemberIds.push(memberId);
+    }
+    const finalAmount =
+      wasRoundedDown && roundUpSet.has(memberId)
+        ? ceilDiv(finalNum, finalDen)
+        : rounded;
+    memberTotals[memberId] = finalAmount;
+    nonPayerSum += finalAmount;
   }
 
   if (hasPayerInRoom && payerMemberId !== null) {
@@ -194,6 +239,8 @@ export function calculateBill(input: CalculateBillInput): BillCalculationResult 
     serviceFee,
     total,
     memberTotals,
+    memberRawTotals,
+    roundUpEligibleMemberIds,
     items: calculatedItems,
   };
 }
