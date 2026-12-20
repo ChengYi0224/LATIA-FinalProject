@@ -14,6 +14,12 @@ import { BackButton, markInternalNav } from "@/components/back-button";
 import { Banner } from "@/components/banner";
 import { BillRoomFlow, type BillStep } from "@/components/bill-room-flow";
 import {
+  isBillStep,
+  resolveBillNavigation,
+  syncBillStepStackOnPopState,
+  type BillNavStep,
+} from "@/components/client/bill-form";
+import {
   createSignalRoom,
   fetchRoom,
   fetchTemplates,
@@ -58,15 +64,6 @@ function displayShortUrl(url: string): string {
   return url.replace(/^https?:\/\//, "");
 }
 
-function isBillStep(value: string | null): value is BillStep {
-  return (
-    value === "bill-items" ||
-    value === "bill-members" ||
-    value === "bill-split" ||
-    value === "bill-options"
-  );
-}
-
 export function NewRoomFlow() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -83,7 +80,7 @@ export function NewRoomFlow() {
 
   const nextIdRef = useRef(2);
   const pushedInternalStepRef = useRef(false);
-  const billHistoryDepthRef = useRef(0);
+  const billStepStackRef = useRef<BillNavStep[]>([]);
 
   const [name, setName] = useState("");
   const [expectedTotal, setExpectedTotal] = useState(6);
@@ -169,27 +166,56 @@ export function NewRoomFlow() {
     router.replace("/new", { transitionTypes: ["nav-back"] });
   }, [router]);
 
+  useEffect(() => {
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const poppedRaw = params.get("step");
+      const poppedStep: BillNavStep | null = isBillStep(poppedRaw)
+        ? poppedRaw
+        : poppedRaw === null
+          ? "type"
+          : null;
+      billStepStackRef.current = syncBillStepStackOnPopState(
+        billStepStackRef.current,
+        poppedStep,
+      );
+      if (poppedStep === "type") {
+        pushedInternalStepRef.current = false;
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, []);
+
   const handleBillClick = () => {
-    billHistoryDepthRef.current = 1;
+    billStepStackRef.current = ["type", "bill-items"];
     router.push("/new?step=bill-items", { transitionTypes: ["nav-forward"] });
   };
 
   const handleBillNavigate = useCallback(
     (next: BillStep | "type", mode: "forward" | "back") => {
       const targetUrl = next === "type" ? "/new" : `/new?step=${next}`;
-      if (mode === "forward") {
-        billHistoryDepthRef.current += 1;
+      const currentStep: BillNavStep = isBillStep(step) ? step : "type";
+      const nav = resolveBillNavigation(
+        billStepStackRef.current,
+        currentStep,
+        next,
+        mode,
+      );
+      billStepStackRef.current = nav.nextStack;
+      if (nav.method === "push") {
         router.push(targetUrl, { transitionTypes: ["nav-forward"] });
         return;
       }
-      if (billHistoryDepthRef.current > 0) {
-        billHistoryDepthRef.current = Math.max(0, billHistoryDepthRef.current - 1);
+      if (nav.method === "back") {
         router.back();
         return;
       }
       router.replace(targetUrl, { transitionTypes: ["nav-back"] });
     },
-    [router],
+    [router, step],
   );
 
   const handleRoomCreated = useCallback(
@@ -197,13 +223,13 @@ export function NewRoomFlow() {
       saveOwnerKey(room.code, ownerKey);
       pushRecentRoom(room.code);
       setCreatedRoom({ code: room.code, name: room.name, ownerKey });
-      billHistoryDepthRef.current = 0;
+      billStepStackRef.current = [];
       showToast("已儲存");
       router.replace(`/new?step=share&code=${encodeURIComponent(room.code)}`, {
         transitionTypes: ["nav-forward"],
       });
     },
-    [router, showToast],
+    [router, setCreatedRoom, showToast],
   );
 
   const clearQuestionError = (id: string) => {

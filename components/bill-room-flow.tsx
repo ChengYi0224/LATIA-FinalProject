@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ChangeEvent,
   type FormEvent,
 } from "react";
@@ -23,6 +24,7 @@ import {
   calculateBillDraftItemShares,
   createBillItemDraft,
   createDefaultBillDraft,
+  getNextDraftSeq,
   RECEIPT_PROMPT,
   removeBillMemberDraft,
   setBillItemRatioWeight,
@@ -36,6 +38,11 @@ import {
   type BillFieldErrors,
 } from "@/components/client/bill-form";
 import { createDraftQuestion, type SignalFieldErrors } from "@/components/client/signal-form";
+import {
+  clearBillDraft,
+  readBillDraft,
+  saveBillDraft,
+} from "@/components/client/storage";
 import { Collapsible } from "@/components/collapsible";
 import { Copyable } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
@@ -71,12 +78,69 @@ interface BillRoomFlowProps {
   onCreated: (room: PublicRoomDto, ownerKey: string) => void;
 }
 
+const SERVER_BILL_DRAFT: BillDraft = createDefaultBillDraft();
+let billDraftLoaded = false;
+let billDraftCache: BillDraft = SERVER_BILL_DRAFT;
+const billDraftListeners = new Set<() => void>();
+
+function ensureBillDraftLoaded(): BillDraft {
+  if (!billDraftLoaded) {
+    billDraftLoaded = true;
+    billDraftCache = readBillDraft() ?? createDefaultBillDraft();
+  }
+  return billDraftCache;
+}
+
+function subscribeBillDraft(listener: () => void): () => void {
+  billDraftListeners.add(listener);
+  return () => {
+    billDraftListeners.delete(listener);
+  };
+}
+
+function getBillDraftSnapshot(): BillDraft {
+  return ensureBillDraftLoaded();
+}
+
+function getServerBillDraftSnapshot(): BillDraft {
+  return SERVER_BILL_DRAFT;
+}
+
+function setDraft(
+  nextOrUpdater: BillDraft | ((prev: BillDraft) => BillDraft),
+): void {
+  const prev = ensureBillDraftLoaded();
+  const next =
+    typeof nextOrUpdater === "function" ? nextOrUpdater(prev) : nextOrUpdater;
+  if (next === prev) {
+    return;
+  }
+  billDraftCache = next;
+  saveBillDraft(next);
+  for (const listener of billDraftListeners) {
+    listener();
+  }
+}
+
+function resetBillDraftStore(): void {
+  billDraftLoaded = true;
+  billDraftCache = createDefaultBillDraft();
+  clearBillDraft();
+  for (const listener of billDraftListeners) {
+    listener();
+  }
+}
+
 export function BillRoomFlow({
   step,
   onNavigateStep,
   onCreated,
 }: BillRoomFlowProps) {
-  const [draft, setDraft] = useState<BillDraft>(() => createDefaultBillDraft());
+  const draft = useSyncExternalStore(
+    subscribeBillDraft,
+    getBillDraftSnapshot,
+    getServerBillDraftSnapshot,
+  );
   const [fieldErrors, setFieldErrors] = useState<BillFieldErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -111,10 +175,6 @@ export function BillRoomFlow({
   const [templatesLoaded, setTemplatesLoaded] = useState(false);
   const [openThresholdIds, setOpenThresholdIds] = useState<Record<string, boolean>>({});
 
-  const nextItemIdRef = useRef(1);
-  const nextMemberIdRef = useRef(1);
-  const nextQuestionIdRef = useRef(2);
-
   useEffect(() => {
     if (step !== "bill-options" || !draft.signalEnabled || templatesLoaded) {
       return;
@@ -142,7 +202,7 @@ export function BillRoomFlow({
     itemsTotal !== draft.receiptTotal;
 
   const resetAllDraft = () => {
-    setDraft(createDefaultBillDraft());
+    resetBillDraftStore();
     setFieldErrors({});
     setSubmitError(null);
     setItemNameInput("");
@@ -156,9 +216,6 @@ export function BillRoomFlow({
     setMemberInputError(null);
     setOpenItemIds({});
     setOpenThresholdIds({});
-    nextItemIdRef.current = 1;
-    nextMemberIdRef.current = 1;
-    nextQuestionIdRef.current = 2;
   };
 
   const handleBack = () => {
@@ -180,12 +237,13 @@ export function BillRoomFlow({
       return;
     }
 
-    const id = `bi-${nextItemIdRef.current++}`;
+    const currentDraft = ensureBillDraftLoaded();
+    const id = `bi-${getNextDraftSeq(currentDraft.items, "bi-", 1)}`;
     const created = createBillItemDraft(
       id,
       check.name,
       check.price,
-      draft.members,
+      currentDraft.members,
     );
     setDraft((prev) => ({ ...prev, items: [...prev.items, created] }));
     setItemNameInput("");
@@ -255,12 +313,14 @@ export function BillRoomFlow({
     if (!receiptPreview) {
       return;
     }
+    const currentDraft = ensureBillDraftLoaded();
+    let nextSeq = getNextDraftSeq(currentDraft.items, "bi-", 1);
     const res = applyReceiptItemsToDraft(
-      draft,
+      currentDraft,
       receiptPreview.items,
       receiptPreview.receiptTotal,
       mode,
-      () => `bi-${nextItemIdRef.current++}`,
+      () => `bi-${nextSeq++}`,
     );
     if (!res.ok) {
       setReceiptError(res.message);
@@ -280,7 +340,8 @@ export function BillRoomFlow({
       setMemberInputError(check.message);
       return;
     }
-    const id = `bm-${nextMemberIdRef.current++}`;
+    const currentDraft = ensureBillDraftLoaded();
+    const id = `bm-${getNextDraftSeq(currentDraft.members, "bm-", 1)}`;
     setDraft((prev) => addBillMemberDraft(prev, id, check.name));
     setMemberInput("");
     setMemberInputError(null);
@@ -1167,10 +1228,11 @@ export function BillRoomFlow({
                   questionErrors={signalErrors?.questions ?? {}}
                   formError={signalErrors?.form}
                   onAddQuestion={() => {
-                    if (draft.questions.length >= MAX_ROOM_QUESTIONS) {
+                    const currentDraft = ensureBillDraftLoaded();
+                    if (currentDraft.questions.length >= MAX_ROOM_QUESTIONS) {
                       return;
                     }
-                    const id = `bq-${nextQuestionIdRef.current++}`;
+                    const id = `bq-${getNextDraftSeq(currentDraft.questions, "bq-", 2)}`;
                     setDraft((prev) => ({
                       ...prev,
                       questions: [...prev.questions, createDraftQuestion(id)],

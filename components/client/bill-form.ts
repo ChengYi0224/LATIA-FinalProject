@@ -76,6 +76,216 @@ const INTEGER_PATTERN = /^[0-9]+$/;
 const BANK_CODE_PATTERN = /^[0-9]{3}$/;
 const BANK_ACCOUNT_PATTERN = /^[0-9]{4,20}$/;
 
+export type BillNavStep =
+  | "type"
+  | "bill-items"
+  | "bill-members"
+  | "bill-split"
+  | "bill-options";
+
+export function isBillStep(value: string | null): value is Exclude<BillNavStep, "type"> {
+  return (
+    value === "bill-items" ||
+    value === "bill-members" ||
+    value === "bill-split" ||
+    value === "bill-options"
+  );
+}
+
+/** 依既有 ID 清單推導下一個數字序號，避免從暫存還原後產生重複 ID。 */
+export function getNextDraftSeq(
+  entries: ReadonlyArray<{ id: string }>,
+  prefix: string,
+  minSeq = 1,
+): number {
+  let maxSeq = minSeq - 1;
+  for (const entry of entries) {
+    if (!entry.id.startsWith(prefix)) {
+      continue;
+    }
+    const suffix = entry.id.slice(prefix.length);
+    if (!INTEGER_PATTERN.test(suffix)) {
+      continue;
+    }
+    const num = Number(suffix);
+    if (Number.isSafeInteger(num) && num > maxSeq) {
+      maxSeq = num;
+    }
+  }
+  return maxSeq + 1;
+}
+
+/**
+ * 決定分帳步驟切換方式與新的步驟紀錄堆疊。
+ * 只有上一筆歷史紀錄確定是目標步驟時才用 back()，其餘跳轉改用 replace() 避免退錯頁。
+ */
+export function resolveBillNavigation(
+  stack: ReadonlyArray<BillNavStep>,
+  currentStep: BillNavStep,
+  nextStep: BillNavStep,
+  mode: "forward" | "back",
+): { method: "push" | "back" | "replace"; nextStack: BillNavStep[] } {
+  if (mode === "forward") {
+    const base = stack.length > 0 ? [...stack] : [currentStep];
+    base.push(nextStep);
+    return { method: "push", nextStack: base };
+  }
+  if (stack.length >= 2 && stack[stack.length - 2] === nextStep) {
+    return { method: "back", nextStack: stack.slice(0, -1) };
+  }
+  return {
+    method: "replace",
+    nextStack: nextStep === "type" ? [] : [nextStep],
+  };
+}
+
+/** 在瀏覽器 popstate 後同步分帳步驟紀錄堆疊。 */
+export function syncBillStepStackOnPopState(
+  stack: ReadonlyArray<BillNavStep>,
+  poppedStep: BillNavStep | null,
+): BillNavStep[] {
+  if (!poppedStep || poppedStep === "type") {
+    return [];
+  }
+  if (stack.length > 0 && stack[stack.length - 1] === poppedStep) {
+    return [...stack];
+  }
+  for (let idx = stack.length - 2; idx >= 0; idx -= 1) {
+    if (stack[idx] === poppedStep) {
+      return stack.slice(0, idx + 1);
+    }
+  }
+  return [poppedStep];
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** 驗證並還原暫存的分帳草稿；格式不符時回傳 null。 */
+export function parseBillDraft(raw: unknown): BillDraft | null {
+  if (!isPlainRecord(raw)) {
+    return null;
+  }
+  if (
+    typeof raw.name !== "string" ||
+    !Array.isArray(raw.items) ||
+    !Array.isArray(raw.members) ||
+    typeof raw.serviceFeeEnabled !== "boolean" ||
+    typeof raw.serviceFeeText !== "string" ||
+    typeof raw.signalEnabled !== "boolean" ||
+    !Array.isArray(raw.questions) ||
+    typeof raw.paymentEnabled !== "boolean" ||
+    typeof raw.bankCode !== "string" ||
+    typeof raw.account !== "string"
+  ) {
+    return null;
+  }
+
+  const members: BillMemberDraft[] = [];
+  const memberIds = new Set<string>();
+  for (const entry of raw.members) {
+    if (!isPlainRecord(entry) || typeof entry.id !== "string" || typeof entry.name !== "string") {
+      return null;
+    }
+    if (!entry.id || memberIds.has(entry.id)) {
+      return null;
+    }
+    memberIds.add(entry.id);
+    members.push({ id: entry.id, name: entry.name });
+  }
+
+  const items: BillItemDraft[] = [];
+  const itemIds = new Set<string>();
+  for (const entry of raw.items) {
+    if (
+      !isPlainRecord(entry) ||
+      typeof entry.id !== "string" ||
+      typeof entry.name !== "string" ||
+      typeof entry.price !== "number" ||
+      !Number.isSafeInteger(entry.price) ||
+      entry.price < 0 ||
+      (entry.splitMode !== "equal" && entry.splitMode !== "ratio") ||
+      !isPlainRecord(entry.weights)
+    ) {
+      return null;
+    }
+    if (!entry.id || itemIds.has(entry.id)) {
+      return null;
+    }
+    itemIds.add(entry.id);
+    const weights: Record<string, number> = {};
+    for (const [memberId, weight] of Object.entries(entry.weights)) {
+      if (typeof weight === "number" && Number.isFinite(weight) && weight >= 0) {
+        weights[memberId] = Math.round(weight);
+      }
+    }
+    items.push({
+      id: entry.id,
+      name: entry.name,
+      price: entry.price,
+      splitMode: entry.splitMode,
+      weights,
+    });
+  }
+
+  const questions: QuestionDraft[] = [];
+  for (const entry of raw.questions) {
+    if (
+      !isPlainRecord(entry) ||
+      typeof entry.id !== "string" ||
+      !(entry.templateId === null || typeof entry.templateId === "string") ||
+      !(entry.templateDefaultPct === null || typeof entry.templateDefaultPct === "number") ||
+      typeof entry.text !== "string" ||
+      (entry.thresholdMode !== "pct" && entry.thresholdMode !== "votes") ||
+      typeof entry.thresholdPct !== "number" ||
+      !Number.isFinite(entry.thresholdPct) ||
+      typeof entry.requiredVotes !== "number" ||
+      !Number.isFinite(entry.requiredVotes)
+    ) {
+      return null;
+    }
+    questions.push({
+      id: entry.id,
+      templateId: entry.templateId,
+      templateDefaultPct: entry.templateDefaultPct,
+      text: entry.text,
+      thresholdMode: entry.thresholdMode,
+      thresholdPct: entry.thresholdPct,
+      requiredVotes: entry.requiredVotes,
+    });
+  }
+
+  const payerId =
+    raw.payerId === null
+      ? null
+      : typeof raw.payerId === "string" && memberIds.has(raw.payerId)
+        ? raw.payerId
+        : (members[0]?.id ?? null);
+
+  const receiptTotal =
+    raw.receiptTotal === null || raw.receiptTotal === undefined
+      ? null
+      : typeof raw.receiptTotal === "number" && Number.isFinite(raw.receiptTotal)
+        ? raw.receiptTotal
+        : null;
+
+  return {
+    name: raw.name,
+    items,
+    members,
+    payerId,
+    serviceFeeEnabled: raw.serviceFeeEnabled,
+    serviceFeeText: raw.serviceFeeText,
+    signalEnabled: raw.signalEnabled,
+    questions: questions.length > 0 ? questions : [createDraftQuestion("bq-1")],
+    paymentEnabled: raw.paymentEnabled,
+    bankCode: raw.bankCode,
+    account: raw.account,
+    receiptTotal,
+  };
+}
+
 export function createDefaultBillDraft(): BillDraft {
   return {
     name: "",

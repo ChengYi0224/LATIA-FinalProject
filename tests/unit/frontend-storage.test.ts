@@ -1,14 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
+  addBillMemberDraft,
+  createBillItemDraft,
+  createDefaultBillDraft,
+} from "@/components/client/bill-form";
+import {
+  clearBillDraft,
   clearRecentRooms,
   clearSelectedMember,
   generateVoteToken,
   getOrCreateVoteToken,
   pushRecentRoom,
+  readBillDraft,
   readOwnerKey,
   readRecentRooms,
   readSelectedMember,
   readVoteToken,
+  saveBillDraft,
   saveOwnerKey,
   saveSelectedMember,
   type StorageLike,
@@ -126,5 +134,38 @@ describe("前端 localStorage 工具", () => {
     expect(() => saveOwnerKey("K7M2QX", "secret", throwing)).not.toThrow();
     expect(() => clearRecentRooms(throwing)).not.toThrow();
     expect(isValidVoteToken(getOrCreateVoteToken("K7M2QX", throwing))).toBe(true);
+  });
+
+  it("分帳建房草稿可暫存、還原、清除，資料損毀或被阻擋時不拋出例外", () => {
+    const storage = createMemoryStorage();
+    let draft = createDefaultBillDraft();
+    draft.name = "週五聚餐";
+    draft = addBillMemberDraft(draft, "bm-1", "小明");
+    draft = addBillMemberDraft(draft, "bm-2", "小華");
+    draft = {
+      ...draft,
+      items: [createBillItemDraft("bi-1", "拉麵", 250, draft.members)],
+      serviceFeeEnabled: true,
+      serviceFeeText: "10",
+      signalEnabled: true,
+      paymentEnabled: true,
+      bankCode: "822",
+      account: "0123456789",
+      receiptTotal: 250,
+    };
+
+    saveBillDraft(draft, storage);
+    expect(readBillDraft(storage)).toEqual(draft);
+
+    clearBillDraft(storage);
+    expect(readBillDraft(storage)).toBeNull();
+
+    storage.setItem("signal:bill-draft", "{broken");
+    expect(readBillDraft(storage)).toBeNull();
+
+    const throwing = createThrowingStorage();
+    expect(() => saveBillDraft(draft, throwing)).not.toThrow();
+    expect(readBillDraft(throwing)).toBeNull();
+    expect(() => clearBillDraft(throwing)).not.toThrow();
   });
 });
