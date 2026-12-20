@@ -114,7 +114,11 @@ begin
   perform public.cast_vote(v_q_edge, t2, 'yes');
   perform public.cast_vote(v_q_edge, t3, 'no');
   v_res := public.reveal_question(v_q_edge);
-  if v_res ->> 'outcome' <> 'failed' then raise exception 'FAIL 10: 2 個要、門檻 3 應該不成立'; end if; n := n + 1;
+  if v_res ->> 'outcome' <> 'failed' then raise exception 'FAIL 10: 2 個要、門檻 3 應該不成立'; end if;
+  -- 自訂題目沒有專屬台詞，要抽到預設的通用台詞
+  if v_res ->> 'closing_text' is distinct from '手機算好了：不成立' then
+    raise exception 'FAIL 10: 自訂題目應該抽到通用台詞，實際 %', v_res;
+  end if; n := n + 1;
 
   -- 11 揭曉的回傳只有結果和台詞，沒有人數
   if (select string_agg(k, ',' order by k) from jsonb_object_keys(v_res) as k) is distinct from 'closing_text,outcome,result' then
@@ -136,6 +140,7 @@ begin
   if v_cnt <> 1 then raise exception 'FAIL 14: 題目應該存了結果'; end if; n := n + 1;
 
   -- 15 只抽啟用中的台詞，先抽題目專屬的
+  update public.closing_phrases set is_active = false where template_id is null;
   insert into public.closing_phrases (template_id, outcome, text, is_active) values
     (v_tpl, 'passed', '專屬啟用', true),
     (v_tpl, 'passed', '專屬停用', false),
