@@ -138,10 +138,165 @@
 - 雙盲約束：不包含票數、總人數或揭曉時間。
 - 常見錯誤：`403`、`404`、`409`（`not_enough`、`room_closed`）
 
+## 後台端點（`/api/admin/*`）
+
+後台端點皆透過 `@supabase/ssr` 讀取登入 cookie，以管理員自己的登入狀態呼叫資料庫。未登入回 `401`（`unauthorized`），已登入但非管理員回 `403`（`forbidden`）。若 session token 於請求中刷新，回應會附帶更新後的 `Set-Cookie` 與防快取標頭。
+
+- 額外錯誤碼：`401 unauthorized`（未登入）、`409 conflict`（資料庫唯一鍵衝突，例如題目模板 `key` 重複）
+
+### `GET /api/admin/templates`
+
+列出全部題目模板（包含停用中），依 `sortOrder`、`key` 遞增排序。
+
+- 成功回應（`200`）：
+
+```json
+{
+  "templates": [
+    {
+      "id": "10000000-0000-0000-0000-000000000001",
+      "key": "end",
+      "text": "該散了嗎",
+      "defaultThresholdPct": 50,
+      "isActive": true,
+      "sortOrder": 1
+    }
+  ]
+}
+```
+
+### `POST /api/admin/templates`
+
+新增題目模板。
+
+- Body：`{ "key": "a-z0-9_ (1-30)", "text": "1-40 字", "defaultThresholdPct": 50, "isActive": true, "sortOrder": 0 }`（`defaultThresholdPct` 為 `1-100` 整數；後三欄選填，不接受未知欄位）
+- 成功回應（`201`）：`{ "template": { ... } }`
+- 常見錯誤：`400`、`401`、`403`、`409`（`conflict`，`key` 重複）
+
+### `PATCH /api/admin/templates/[id]`
+
+編輯題目模板、設預設門檻或啟用／停用。至少需帶入一個欄位。
+
+- Body：`key`、`text`、`defaultThresholdPct`、`isActive`、`sortOrder`（皆選填，不接受未知欄位）
+- 成功回應（`200`）：`{ "template": { ... } }`
+- 常見錯誤：`400`、`401`、`403`、`404`、`409`（`conflict`，`key` 重複）
+
+### `GET /api/admin/phrases`
+
+列出全部台詞（包含停用中）。
+
+- 選填 Query：`templateId`（UUID 或 `"null"` 代表通用台詞）、`outcome`（`"passed" | "failed"`）
+- 成功回應（`200`）：
+
+```json
+{
+  "phrases": [
+    {
+      "id": "20000000-0000-0000-0000-000000000001",
+      "templateId": "10000000-0000-0000-0000-000000000001",
+      "outcome": "passed",
+      "text": "可以散了",
+      "isActive": true
+    }
+  ]
+}
+```
+
+- 常見錯誤：`400`（篩選參數格式錯誤）、`401`、`403`
+
+### `POST /api/admin/phrases`
+
+新增成立或不成立的台詞。
+
+- Body：`{ "templateId": "UUID | null", "outcome": "passed" | "failed", "text": "1-60 字", "isActive": true }`（`templateId` 預設 `null`，`isActive` 預設 `true`，不接受未知欄位）
+- 成功回應（`201`）：`{ "phrase": { ... } }`
+- 常見錯誤：`400`（含不存在的 `templateId`）、`401`、`403`
+
+### `PATCH /api/admin/phrases/[id]`
+
+編輯台詞或啟用／停用。至少需帶入一個欄位。
+
+- Body：`templateId`（可為 `null` 代表通用台詞）、`outcome`、`text`、`isActive`（皆選填，不接受未知欄位）
+- 成功回應（`200`）：`{ "phrase": { ... } }`
+- 常見錯誤：`400`（含不存在的 `templateId`）、`401`、`403`、`404`
+
+### `DELETE /api/admin/phrases/[id]`
+
+刪除台詞。
+
+- 成功回應（`200`）：`{ "status": "ok", "id": "..." }`
+- 常見錯誤：`401`、`403`、`404`
+
+### `GET /api/admin/rooms`
+
+列出全部房間與狀態，不含票數與房主金鑰雜湊。
+
+- 成功回應（`200`）：
+
+```json
+{
+  "rooms": [
+    {
+      "id": "30000000-0000-0000-0000-000000000001",
+      "code": "K7M2QX",
+      "name": "聚餐分帳",
+      "type": "bill",
+      "status": "open",
+      "expectedTotal": 5,
+      "memberCount": 5,
+      "questionCount": 2,
+      "revealedCount": 1,
+      "createdAt": "2026-12-20T10:00:00Z",
+      "closedAt": null
+    }
+  ]
+}
+```
+
+- 常見錯誤：`401`、`403`
+
+### `POST /api/admin/rooms/[id]/close`
+
+手動關閉房間。重複關閉會保持原本的關閉時間並回 `200`。
+
+- 成功回應（`200`）：`{ "status": "ok", "id": "...", "roomStatus": "closed" }`
+- 常見錯誤：`401`、`403`、`404`
+
+### `DELETE /api/admin/rooms/[id]`
+
+刪除房間（連同成員、品項、題目與投票一併刪除）。
+
+- 成功回應（`200`）：`{ "status": "ok", "id": "..." }`
+- 常見錯誤：`401`、`403`、`404`
+
+### `GET /api/admin/stats`
+
+讀取後台數據摘要，不含票數。`passRate` 與 `avgSecondsToReveal` 僅統計已揭曉題目，無已揭曉題目時為 `null`。
+
+- 成功回應（`200`）：
+
+```json
+{
+  "billRooms": 3,
+  "signalRooms": 2,
+  "questions": [
+    {
+      "templateId": "10000000-0000-0000-0000-000000000001",
+      "text": "該散了嗎",
+      "uses": 5,
+      "revealed": 4,
+      "passRate": 0.75,
+      "avgSecondsToReveal": 180
+    }
+  ]
+}
+```
+
+- 常見錯誤：`401`、`403`
+
 ## 尚未實作的端點
 
 - `POST /api/rooms`（建房）
 - `GET /api/rooms/[code]` 與 `GET /api/rooms/[code]/manage` 的分帳欄位
 - `POST /api/rooms/[code]/manage/close`（關閉房間）
 - `PATCH /api/rooms/[code]/manage/members/[id]`（勾選已收到）
-- `/api/admin/*`（後台）
