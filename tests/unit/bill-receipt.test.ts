@@ -172,4 +172,31 @@ describe("收據匯入解析與驗證", () => {
       totalMismatch: false,
     });
   });
+
+  describe("彎引號", () => {
+    it("整段用彎引號的 JSON 換成直引號後解析", () => {
+      const res = parseReceiptInput('{”items“:[{”name“:”白蝦“,”price“:599},{”name“:”奶茶“,”price“:155}],”total“:754}');
+      expect(res).toEqual({
+        ok: true,
+        format: "json",
+        items: [
+          { name: "白蝦", price: 599 },
+          { name: "奶茶", price: 155 },
+        ],
+        itemsTotal: 754,
+        receiptTotal: 754,
+        totalMismatch: false,
+      });
+    });
+
+    it("品名裡的彎引號在直引號 JSON 中保留原樣", () => {
+      const res = parseReceiptInput('{"items":[{"name":"“特級”醬油","price":120}]}');
+      expect(res.ok && res.items[0].name).toBe("“特級”醬油");
+    });
+
+    it("換了直引號還是錯，回報原本的錯誤", () => {
+      const res = parseReceiptInput('{”items“:[{”name“:”白蝦“,”price“:-1}]}');
+      expect(res.ok).toBe(false);
+    });
+  });
 });
