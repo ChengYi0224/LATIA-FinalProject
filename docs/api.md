@@ -26,6 +26,31 @@
 
 ## 端點
 
+### `POST /api/rooms`
+
+建立分帳房間（`bill`）或匿名投票房間（`signal`）。寫入多張表透過資料庫函式 `public.create_room` 在單一交易內完成。
+
+- 回傳房主金鑰 `ownerKey`，**只在建房當下回傳一次**；資料庫僅存 SHA-256 雜湊。
+- 分帳房 `expectedTotal` 省略時預設等於 `members.length`；有填時必須相等。
+- 題目支援啟用中的 `templateId` 或自訂 `text`（1 到 40 字）；門檻支援 `requiredVotes` 或 `thresholdPct`（1 到 100，無條件進位）二選一。有題目的房間至少需要 3 人。
+- 匿名投票房不能帶 `members`、`items`、`payerIndex`、`serviceFeePct`、`payment`。
+- 付款資訊 `payment` 須同時包含 3 碼 `bankCode` 與 4 到 20 碼數字 `account`，或省略／傳 `null`。
+- 成功回應（`201`）：
+
+```json
+{
+  "room": {
+    "code": "K7M2QX",
+    "name": "週五聚餐",
+    "type": "bill",
+    "status": "open"
+  },
+  "ownerKey": "<僅此一次回傳的房主金鑰>"
+}
+```
+
+- 常見錯誤：`400`（`invalid_input`，含停用或不存在的題目模板、欄位違規）、`500`（`internal_error`，含代碼重試用盡）
+
 ### `GET /api/rooms/[code]`
 
 讀取房間狀態、題目清單與自己的答案。房間類型為 `bill` 時會額外回傳 `bill` 帳單欄位（`signal` 房間不含 `bill`）。
@@ -357,7 +382,3 @@
 ```
 
 - 常見錯誤：`401`、`403`
-
-## 尚未實作的端點
-
-- `POST /api/rooms`（建房）

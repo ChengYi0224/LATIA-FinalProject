@@ -1,7 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mapPgErrorCode } from "@/lib/db/errors";
 import { getServiceRoleClient } from "@/lib/db/supabase";
-import type { DbErrorResult, DbMutationFailure, RoomStatus, SplitMode } from "@/lib/db/types";
+import type {
+  DbErrorResult,
+  DbMutationFailure,
+  RoomStatus,
+  RoomType,
+  SplitMode,
+} from "@/lib/db/types";
+import type { Sha256Hex } from "@/lib/vote/crypto";
 
 export interface MemberRecord {
   id: string;
@@ -47,7 +54,39 @@ export type UpdateMemberPaidResult =
   | { ok: true; member: MemberRecord }
   | { ok: false; reason: DbMutationFailure };
 
+export interface CreateRoomQuestionInput {
+  templateId?: string | null;
+  text?: string;
+  requiredVotes?: number;
+  thresholdPct?: number;
+}
+
+export interface CreateRoomInput {
+  code: string;
+  name: string;
+  type: RoomType;
+  expectedTotal: number;
+  ownerKeyHash: Sha256Hex;
+  serviceFeePct: number;
+  paymentBankCode: string | null;
+  paymentAccount: string | null;
+  members: Array<{ name: string }>;
+  payerIndex: number | null;
+  items: Array<{
+    name: string;
+    price: number;
+    splitMode: SplitMode;
+    weights: number[];
+  }>;
+  questions: CreateRoomQuestionInput[];
+}
+
+export type CreateRoomResult =
+  | { ok: true; id: string; code: string }
+  | { ok: false; reason: DbMutationFailure | "code_conflict" };
+
 export interface BillDb {
+  createRoom(input: CreateRoomInput): Promise<CreateRoomResult>;
   getBillByRoom(roomId: string): Promise<BillQueryResult>;
   closeRoom(roomId: string): Promise<CloseRoomResult>;
   setMemberPaid(
@@ -115,9 +154,60 @@ function toItemRecord(row: ItemRow): ItemRecord {
   };
 }
 
+interface CreateRoomRpcPayload {
+  id?: unknown;
+  code?: unknown;
+}
+
 /** 建立分帳資料層實例。未傳入 client 時使用伺服器 service role 連線。 */
 export function createBillDb(client?: SupabaseClient): BillDb {
   const resolveClient = () => client ?? getServiceRoleClient();
+
+  async function createRoom(input: CreateRoomInput): Promise<CreateRoomResult> {
+    const { data, error } = await resolveClient().rpc("create_room", {
+      p_code: input.code,
+      p_name: input.name,
+      p_type: input.type,
+      p_expected_total: input.expectedTotal,
+      p_owner_key_hash: input.ownerKeyHash,
+      p_service_fee_pct: input.serviceFeePct,
+      p_payment_bank_code: input.paymentBankCode,
+      p_payment_account: input.paymentAccount,
+      p_members: input.members,
+      p_payer_index: input.payerIndex,
+      p_items: input.items.map((item) => ({
+        name: item.name,
+        price: item.price,
+        split_mode: item.splitMode,
+        weights: item.weights,
+      })),
+      p_questions: input.questions.map((question) => ({
+        template_id: question.templateId ?? null,
+        text: question.text ?? null,
+        required_votes: question.requiredVotes ?? null,
+        threshold_pct: question.thresholdPct ?? null,
+      })),
+    });
+
+    if (error) {
+      if (error.code === "23505") {
+        return { ok: false, reason: "code_conflict" };
+      }
+      logDbError("createRoom", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+
+    if (!data || typeof data !== "object") {
+      return { ok: false, reason: "internal_error" };
+    }
+
+    const payload = data as CreateRoomRpcPayload;
+    if (typeof payload.id !== "string" || typeof payload.code !== "string") {
+      return { ok: false, reason: "internal_error" };
+    }
+
+    return { ok: true, id: payload.id, code: payload.code };
+  }
 
   async function getBillByRoom(roomId: string): Promise<BillQueryResult> {
     const supabase = resolveClient();
@@ -268,6 +358,7 @@ export function createBillDb(client?: SupabaseClient): BillDb {
   }
 
   return {
+    createRoom,
     getBillByRoom,
     closeRoom,
     setMemberPaid,
@@ -276,6 +367,7 @@ export function createBillDb(client?: SupabaseClient): BillDb {
 
 const defaultBillDb = createBillDb();
 
+export const createRoom = defaultBillDb.createRoom;
 export const getBillByRoom = defaultBillDb.getBillByRoom;
 export const closeRoom = defaultBillDb.closeRoom;
 export const setMemberPaid = defaultBillDb.setMemberPaid;

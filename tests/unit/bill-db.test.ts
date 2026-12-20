@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { createBillDb } from "@/lib/db/bill";
+import type { Sha256Hex } from "@/lib/vote/crypto";
 
 interface QueryOutcome {
   data: unknown;
@@ -18,12 +19,18 @@ function createFakeBillClient(handlers: {
   ) => {
     maybeSingle?: QueryOutcome;
   };
+  rpc?: (fn: string, params: Record<string, unknown>) => QueryOutcome;
 }) {
   const selectCalls: Array<{ table: string; cols: string }> = [];
   const updateCalls: Array<{ table: string; values: Record<string, unknown> }> = [];
   const eqCalls: Array<{ table: string; op: "select" | "update"; col: string; val: unknown }> = [];
+  const rpcCalls: Array<{ fn: string; params: Record<string, unknown> }> = [];
 
   const client = {
+    rpc: vi.fn(async (fn: string, params: Record<string, unknown> = {}) => {
+      rpcCalls.push({ fn, params });
+      return handlers.rpc?.(fn, params) ?? { data: null, error: null };
+    }),
     from: vi.fn((table: string) => ({
       select: vi.fn((cols: string) => {
         selectCalls.push({ table, cols });
@@ -65,6 +72,7 @@ function createFakeBillClient(handlers: {
     selectCalls,
     updateCalls,
     eqCalls,
+    rpcCalls,
   };
 }
 
@@ -267,6 +275,71 @@ describe("分帳資料層", () => {
     expect(await createBillDb(errFake.client).setMemberPaid(ROOM_ID, MEMBER_ID, true)).toEqual({
       ok: false,
       reason: "invalid_input",
+    });
+  });
+
+  it("createRoom 呼叫 RPC 並正確映射 23505 與 23514 錯誤", async () => {
+    const hash = "a".repeat(64) as Sha256Hex;
+    const baseInput = {
+      code: "K7M2QX",
+      name: "聚餐",
+      type: "bill" as const,
+      expectedTotal: 2,
+      ownerKeyHash: hash,
+      serviceFeePct: 10,
+      paymentBankCode: "812",
+      paymentAccount: "1234567890",
+      members: [{ name: "A" }, { name: "B" }],
+      payerIndex: 0,
+      items: [{ name: "火鍋", price: 600, splitMode: "equal" as const, weights: [1, 1] }],
+      questions: [],
+    };
+
+    const okFake = createFakeBillClient({
+      rpc: () => ({ data: { id: ROOM_ID, code: "K7M2QX" }, error: null }),
+    });
+    const okRes = await createBillDb(okFake.client).createRoom(baseInput);
+    expect(okRes).toEqual({ ok: true, id: ROOM_ID, code: "K7M2QX" });
+    expect(okFake.rpcCalls[0]).toEqual({
+      fn: "create_room",
+      params: {
+        p_code: "K7M2QX",
+        p_name: "聚餐",
+        p_type: "bill",
+        p_expected_total: 2,
+        p_owner_key_hash: hash,
+        p_service_fee_pct: 10,
+        p_payment_bank_code: "812",
+        p_payment_account: "1234567890",
+        p_members: [{ name: "A" }, { name: "B" }],
+        p_payer_index: 0,
+        p_items: [{ name: "火鍋", price: 600, split_mode: "equal", weights: [1, 1] }],
+        p_questions: [],
+      },
+    });
+
+    const conflictFake = createFakeBillClient({
+      rpc: () => ({ data: null, error: { code: "23505", message: "duplicate key" } }),
+    });
+    expect(await createBillDb(conflictFake.client).createRoom(baseInput)).toEqual({
+      ok: false,
+      reason: "code_conflict",
+    });
+
+    const invalidFake = createFakeBillClient({
+      rpc: () => ({ data: null, error: { code: "23514", message: "inactive template" } }),
+    });
+    expect(await createBillDb(invalidFake.client).createRoom(baseInput)).toEqual({
+      ok: false,
+      reason: "invalid_input",
+    });
+
+    const serverErrFake = createFakeBillClient({
+      rpc: () => ({ data: null, error: { code: "08006", message: "connection" } }),
+    });
+    expect(await createBillDb(serverErrFake.client).createRoom(baseInput)).toEqual({
+      ok: false,
+      reason: "internal_error",
     });
   });
 });
