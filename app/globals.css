@@ -1,26 +1,643 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #111113;
+  --surface: #1c1c1f;
+  --surface-raised: #212125;
+  --control: #26262a;
+  --control-hover: #303036;
+  --line: #2a2a2e;
+  --line-bright: rgba(255, 255, 255, 0.14);
+  --text: #f5f5f7;
+  --muted: #9a9aa1;
+  --faint: #68686f;
+  --accent: #4c8dff;
+  --accent-soft: rgba(76, 141, 255, 0.16);
+  --ok: #9dbba6;
+  --ok-glow: rgba(157, 187, 166, 0.24);
+  --ok-bg: rgba(157, 187, 166, 0.08);
+  --bad: #c9a29d;
+  --bad-glow: rgba(201, 162, 157, 0.24);
+  --bad-bg: rgba(201, 162, 157, 0.08);
+  --warn-bg: #2a2113;
+  --warn-border: rgba(240, 198, 116, 0.25);
+  --warn-text: #f0c674;
+
+  --r-sm: 10px;
+  --r-control: 12px;
+  --r-card: 20px;
+  --r-modal: 26px;
+  --r-pill: 999px;
+
+  --duration-exit: 150ms;
+  --duration-enter: 240ms;
+  --duration-move: 380ms;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-control: var(--control);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-ok: var(--ok);
+  --color-bad: var(--bad);
+  --font-sans: var(--font-inter), var(--font-noto-sans-tc), -apple-system,
+    "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@property --glow-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Subtle dark atmospheric sheen so the viewport feels crafted, never flat */
+.ambient-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(65% 42% at 50% -6%, rgba(76, 141, 255, 0.085), transparent 68%),
+    radial-gradient(50% 40% at 88% 102%, rgba(157, 187, 166, 0.04), transparent 72%),
+    radial-gradient(46% 36% at 8% 90%, rgba(201, 162, 157, 0.035), transparent 72%);
+}
+
+.app-shell {
+  position: relative;
+  z-index: 1;
+  min-height: 100dvh;
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding-inline: 20px;
+  padding-top: max(18px, env(safe-area-inset-top));
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+}
+
+/* Keyframes: page load, staggered reveal, subtle edge shimmer, reveal stage */
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@keyframes stagger-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes edge-spin {
+  to {
+    --glow-angle: 360deg;
+  }
+}
+
+@keyframes edge-breathe {
+  0%,
+  100% {
+    opacity: 0.48;
+  }
+  50% {
+    opacity: 0.92;
+  }
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  18% {
+    transform: translateX(-8px);
+  }
+  38% {
+    transform: translateX(7px);
+  }
+  58% {
+    transform: translateX(-5px);
+  }
+  78% {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes num-pop {
+  0% {
+    transform: scale(0.84);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes reveal-stage {
+  0% {
+    opacity: 0;
+    transform: scale(0.94) translateY(10px);
+    filter: blur(10px);
+  }
+  65% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes reveal-pulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  38% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.16);
+  }
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Loading & entrance utility classes */
+.page-enter {
+  animation: page-enter 440ms var(--ease-out-expo) both;
+}
+
+.stagger-item {
+  animation: stagger-in 480ms var(--ease-out-expo) both;
+  animation-delay: calc(var(--i, 0) * 55ms);
+}
+
+.is-shaking {
+  animation: shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.check-draw {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  animation: check-draw 260ms var(--ease-out-expo) both;
+}
+
+.num-pop {
+  display: inline-block;
+  animation: num-pop 180ms var(--ease-spring) both;
+}
+
+/* Specular animated edge glow (Apple TV-inspired restrained rim light) */
+.glow-frame {
+  position: relative;
+  border-radius: var(--r-card);
+  isolation: isolate;
+}
+
+.glow-frame::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--glow-angle),
+    rgba(255, 255, 255, 0.04) 0deg,
+    rgba(255, 255, 255, 0.06) 110deg,
+    rgba(130, 178, 255, 0.42) 165deg,
+    rgba(255, 255, 255, 0.28) 185deg,
+    rgba(255, 255, 255, 0.05) 220deg,
+    rgba(255, 255, 255, 0.04) 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+  animation:
+    edge-spin 9s linear infinite,
+    edge-breathe 5.5s ease-in-out infinite;
+  opacity: 0.72;
+  transition: opacity 260ms ease;
+}
+
+.glow-frame:focus-within::before,
+.glow-frame:hover::before {
+  opacity: 1;
+}
+
+.glow-frame--subtle::before {
+  opacity: 0.42;
+  animation-duration: 12s, 7s;
+}
+
+.glow-frame--ok::before {
+  background: conic-gradient(
+    from var(--glow-angle),
+    rgba(157, 187, 166, 0.08) 0deg,
+    rgba(157, 187, 166, 0.45) 130deg,
+    rgba(245, 245, 247, 0.28) 170deg,
+    rgba(157, 187, 166, 0.08) 230deg,
+    rgba(157, 187, 166, 0.08) 360deg
+  );
+  opacity: 0.9;
+}
+
+.glow-frame--bad::before {
+  background: conic-gradient(
+    from var(--glow-angle),
+    rgba(201, 162, 157, 0.08) 0deg,
+    rgba(201, 162, 157, 0.45) 130deg,
+    rgba(245, 245, 247, 0.25) 170deg,
+    rgba(201, 162, 157, 0.08) 230deg,
+    rgba(201, 162, 157, 0.08) 360deg
+  );
+  opacity: 0.9;
+}
+
+.glow-frame--code {
+  border-radius: 18px;
+}
+
+/* Interactive controls */
+.btn-base {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: var(--r-control);
+  font-size: 15px;
+  font-weight: 600;
+  border: 0;
+  background: var(--control);
+  color: var(--text);
+  transition:
+    background-color 160ms ease,
+    transform 140ms var(--ease-spring),
+    opacity 160ms ease,
+    box-shadow 180ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-base:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+
+.btn-base:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn-base:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.btn-base:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--text);
+  color: #111113;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #ffffff;
+  box-shadow: 0 6px 24px rgba(245, 245, 247, 0.14);
+}
+
+.btn-sm {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
+  border-radius: var(--r-sm);
+}
+
+.input-field {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  outline: 0;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.input-field::placeholder {
+  color: var(--faint);
+}
+
+.input-field:focus {
+  border-color: var(--accent);
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 3px rgba(76, 141, 255, 0.14);
+}
+
+/* Neutral identical styling for both vote choices when picked */
+.vote-choice {
+  flex: 1;
+  height: 44px;
+  border-radius: var(--r-control);
+  border: 1px solid transparent;
+  background: var(--control);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition:
+    background-color 160ms ease,
+    border-color 180ms ease,
+    transform 140ms var(--ease-spring),
+    opacity 160ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vote-choice:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+
+.vote-choice:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.vote-choice:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.vote-choice--picked {
+  border-color: var(--muted);
+}
+
+/* Skeleton shimmer */
+.skeleton {
+  border-radius: var(--r-sm);
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0.04) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+/* Collapsible animated height via grid-template-rows */
+.collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition:
+    grid-template-rows 280ms var(--ease-out-expo),
+    opacity 220ms ease;
+  opacity: 0;
+}
+
+.collapse-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Reveal presentation */
+.reveal-card {
+  position: relative;
+  overflow: hidden;
+  animation: reveal-stage 620ms var(--ease-out-expo) both;
+}
+
+.reveal-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: reveal-pulse 900ms var(--ease-out-expo) both;
+}
+
+.reveal-phrase {
+  animation: stagger-in 520ms var(--ease-out-expo) 180ms both;
+}
+
+/* Popover / Modal animations */
+.popover-panel {
+  transform-origin: top right;
+  animation: pop-in 180ms var(--ease-out-expo) both;
+}
+
+.modal-scrim {
+  animation: scrim-in 180ms ease both;
+}
+
+.modal-sheet {
+  animation: sheet-up 280ms var(--ease-out-expo) both;
+}
+
+/* React View Transitions (Next.js 16 + React 19.3) */
+::view-transition {
+  pointer-events: none;
+}
+
+@keyframes vt-fade {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+@keyframes vt-slide {
+  from {
+    translate: var(--vt-offset, 0px);
+  }
+  to {
+    translate: 0;
+  }
+}
+
+@keyframes vt-slide-y {
+  from {
+    transform: translateY(10px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+::view-transition-old(.nav-forward) {
+  --vt-offset: -44px;
+  animation:
+    var(--duration-exit) ease-in both vt-fade reverse,
+    var(--duration-move) var(--ease-out-expo) both vt-slide reverse;
+}
+
+::view-transition-new(.nav-forward) {
+  --vt-offset: 44px;
+  animation:
+    var(--duration-enter) ease-out 100ms both vt-fade,
+    var(--duration-move) var(--ease-out-expo) both vt-slide;
+}
+
+::view-transition-old(.nav-back) {
+  --vt-offset: 44px;
+  animation:
+    var(--duration-exit) ease-in both vt-fade reverse,
+    var(--duration-move) var(--ease-out-expo) both vt-slide reverse;
+}
+
+::view-transition-new(.nav-back) {
+  --vt-offset: -44px;
+  animation:
+    var(--duration-enter) ease-out 100ms both vt-fade,
+    var(--duration-move) var(--ease-out-expo) both vt-slide;
+}
+
+::view-transition-old(.slide-down) {
+  animation:
+    var(--duration-exit) ease-out both vt-fade reverse,
+    var(--duration-exit) ease-out both vt-slide-y reverse;
+}
+
+::view-transition-new(.slide-up) {
+  animation:
+    var(--duration-enter) ease-in 90ms both vt-fade,
+    var(--duration-move) var(--ease-out-expo) both vt-slide-y;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
 }

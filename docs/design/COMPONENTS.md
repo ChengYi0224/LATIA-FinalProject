@@ -1,0 +1,72 @@
+# 共用元件清單
+
+新增或調整共用元件時，請同步更新這份文件。使用前先檢查是否已有對應元件，不重複實作。
+
+## Tooltip
+
+- 檔案：[components/tooltip.tsx](../../components/tooltip.tsx)
+- 用途：滑鼠移入、鍵盤聚焦或手機輕點時顯示一句以內的短說明，包住停用按鈕時仍可觸發。
+- 取代：瀏覽器內建 `title` 提示、寫在畫面上的常駐說明小字。
+- 目前使用：房主頁停用的「揭曉」按鈕。
+
+## Popover
+
+- 檔案：[components/popover.tsx](../../components/popover.tsx)
+- 用途：點一下展開、點外部或按 Escape 收起的小型操作選單。
+- 取代：把不常用的按鈕整排攤開。
+- 目前使用：房主頁右上角「⋯」選單（複製連結、關閉房間）、建房頁題目模板篩選選單。
+
+## Modal
+
+- 檔案：[components/modal.tsx](../../components/modal.tsx)
+- 用途：底部滑出的確認視窗（支援 Escape 與點遮罩關閉）。
+- 取代：瀏覽器內建 `alert`、`confirm`。
+- 目前使用：房主頁揭曉確認、關閉房間確認。
+
+## Collapsible
+
+- 檔案：[components/collapsible.tsx](../../components/collapsible.tsx)
+- 用途：可收合區塊，支援箭頭展開（`chevron`）與開關展開（`switch`），預設收起。
+- 取代：把低頻設定直接攤開在畫面上。
+- 目前使用：建房頁每題的「門檻」設定。
+
+## Stepper
+
+- 檔案：[components/stepper.tsx](../../components/stepper.tsx)
+- 用途：「− 數字 ＋」微調元件，支援上下限、動畫與可選的直接輸入模式。
+- 目前使用：建房頁的預計人數與成立門檻。
+
+## Copyable
+
+- 檔案：[components/copyable.tsx](../../components/copyable.tsx)
+- 用途：點擊複製到剪貼簿，支援遮蔽顯示文字（例如房主連結）與置中代碼條樣式（`variant="code"`），完成後顯示勾選動畫與 Toast。
+- 目前使用：建房分享頁的房間代碼、房間連結、房主連結。
+
+## Toast
+
+- 檔案：[components/toast.tsx](../../components/toast.tsx)
+- 用途：透過 `ToastProvider` 與 `useToast()` 顯示短暫的操作結果提示，1.8 秒後自動消失。
+- 取代：改按鈕文字表示完成、把結果文字長期留在畫面上。
+- 目前使用：複製成功、儲存成功、分帳尚未開放、操作失敗提示。
+
+## Banner
+
+- 檔案：[components/banner.tsx](../../components/banner.tsx)
+- 用途：需要使用者留意或處理才會消失的提示條（`warning`、`neutral`、`error`）。
+- 取代：用 Toast 閃一下就消失的重要狀態。
+- 目前使用：房間已關閉狀態、表單與請求錯誤提示。
+
+## EmptyState
+
+- 檔案：[components/empty-state.tsx](../../components/empty-state.tsx)
+- 用途：沒有資料或尚未開放時的空狀態區塊，避免整塊空白。
+- 目前使用：找不到房間、沒有權限、尚未開放的分帳房間預留畫面、題目清單為空。
+
+## 導覽與視覺輔助元件
+
+| 元件 | 檔案 | 用途 |
+|---|---|---|
+| BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（搭配 `nav-back` 轉場動畫） |
+| PageTransition | [components/page-transition.tsx](../../components/page-transition.tsx) | 頁面外框，整合 React `ViewTransition` 與載入進場動畫 |
+| QrCode | [components/qr-code.tsx](../../components/qr-code.tsx) | 依據 [components/client/qr.ts](../../components/client/qr.ts) 繪製可掃描的 SVG QR code |
+| Icons | [components/icons.tsx](../../components/icons.tsx) | 統一線寬的 SVG 圖示集合 |
