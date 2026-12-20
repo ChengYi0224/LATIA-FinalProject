@@ -1,0 +1,195 @@
+import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
+import { isValidVoteToken } from "@/lib/validation/vote";
+
+const VOTE_TOKEN_PREFIX = "signal:vote-token:";
+const OWNER_KEY_PREFIX = "signal:owner-key:";
+const RECENT_ROOMS_KEY = "signal:recent-rooms";
+const MAX_RECENT_ROOMS = 5;
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+function resolveStorage(custom?: StorageLike): StorageLike | null {
+  if (custom) {
+    return custom;
+  }
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+/** 產生 32 碼 base64url 隨機投票代號，符合後端格式要求。 */
+export function generateVoteToken(): string {
+  const bytes = new Uint8Array(24);
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    globalThis.crypto.getRandomValues(bytes);
+    return toBase64Url(bytes);
+  }
+  throw new Error("Secure random generator is unavailable");
+}
+
+/** 讀取指定房間既有的投票代號；不存在或格式不符時回傳 null。 */
+export function readVoteToken(
+  rawCode: string,
+  customStorage?: StorageLike,
+): string | null {
+  const storage = resolveStorage(customStorage);
+  const code = normalizeRoomCode(rawCode);
+  if (!storage || !isValidRoomCode(code)) {
+    return null;
+  }
+  try {
+    const value = storage.getItem(`${VOTE_TOKEN_PREFIX}${code}`);
+    return value && isValidVoteToken(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 取得指定房間的投票代號；若尚未建立則產生並寫入 localStorage。 */
+export function getOrCreateVoteToken(
+  rawCode: string,
+  customStorage?: StorageLike,
+): string {
+  const existing = readVoteToken(rawCode, customStorage);
+  if (existing) {
+    return existing;
+  }
+
+  const token = generateVoteToken();
+  const storage = resolveStorage(customStorage);
+  const code = normalizeRoomCode(rawCode);
+  if (storage && isValidRoomCode(code)) {
+    try {
+      storage.setItem(`${VOTE_TOKEN_PREFIX}${code}`, token);
+    } catch {
+      // localStorage 無法寫入時仍回傳當次記憶體中的代號
+    }
+  }
+  return token;
+}
+
+/** 儲存房主金鑰供分享頁重新載入時顯示連結。 */
+export function saveOwnerKey(
+  rawCode: string,
+  ownerKey: string,
+  customStorage?: StorageLike,
+): void {
+  const storage = resolveStorage(customStorage);
+  const code = normalizeRoomCode(rawCode);
+  const trimmed = ownerKey.trim();
+  if (!storage || !isValidRoomCode(code) || !trimmed) {
+    return;
+  }
+  try {
+    storage.setItem(`${OWNER_KEY_PREFIX}${code}`, trimmed);
+  } catch {
+    // 忽略寫入失敗
+  }
+}
+
+/** 讀取指定房間已儲存的房主金鑰。 */
+export function readOwnerKey(
+  rawCode: string,
+  customStorage?: StorageLike,
+): string | null {
+  const storage = resolveStorage(customStorage);
+  const code = normalizeRoomCode(rawCode);
+  if (!storage || !isValidRoomCode(code)) {
+    return null;
+  }
+  try {
+    const value = storage.getItem(`${OWNER_KEY_PREFIX}${code}`);
+    return value && value.trim().length > 0 ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 讀取最近造訪過的房間代碼（最新在前，最多 5 筆）。 */
+export function readRecentRooms(customStorage?: StorageLike): string[] {
+  const storage = resolveStorage(customStorage);
+  if (!storage) {
+    return [];
+  }
+  try {
+    const raw = storage.getItem(RECENT_ROOMS_KEY);
+    if (!raw) {
+      return [];
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const item of parsed) {
+      if (typeof item !== "string") {
+        continue;
+      }
+      const code = normalizeRoomCode(item);
+      if (!isValidRoomCode(code) || seen.has(code)) {
+        continue;
+      }
+      seen.add(code);
+      result.push(code);
+      if (result.length >= MAX_RECENT_ROOMS) {
+        break;
+      }
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+/** 將房間代碼記錄到最近造訪清單最前面。 */
+export function pushRecentRoom(
+  rawCode: string,
+  customStorage?: StorageLike,
+): string[] {
+  const storage = resolveStorage(customStorage);
+  const code = normalizeRoomCode(rawCode);
+  if (!isValidRoomCode(code)) {
+    return readRecentRooms(customStorage);
+  }
+  const current = readRecentRooms(customStorage).filter((item) => item !== code);
+  const next = [code, ...current].slice(0, MAX_RECENT_ROOMS);
+  if (storage) {
+    try {
+      storage.setItem(RECENT_ROOMS_KEY, JSON.stringify(next));
+    } catch {
+      // 忽略寫入失敗
+    }
+  }
+  return next;
+}
+
+/** 清除全部最近造訪的房間紀錄。 */
+export function clearRecentRooms(customStorage?: StorageLike): void {
+  const storage = resolveStorage(customStorage);
+  if (!storage) {
+    return;
+  }
+  try {
+    storage.removeItem(RECENT_ROOMS_KEY);
+  } catch {
+    // 忽略清除失敗
+  }
+}

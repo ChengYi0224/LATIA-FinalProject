@@ -1,0 +1,290 @@
+import type { VoteAnswer } from "@/lib/validation/vote";
+import { normalizeRoomCode } from "@/lib/rooms/code";
+
+export type RoomType = "bill" | "signal";
+export type RoomStatus = "open" | "closed";
+export type QuestionOutcome = "passed" | "failed";
+
+export interface PublicRoomDto {
+  code: string;
+  name: string;
+  type: RoomType;
+  status: RoomStatus;
+}
+
+export interface VotingQuestionDto {
+  id: string;
+  text: string;
+  status: "voting";
+  myAnswer: VoteAnswer | null;
+}
+
+export interface RevealedQuestionDto {
+  id: string;
+  text: string;
+  status: "revealed";
+  outcome: QuestionOutcome;
+  closingText: string | null;
+  myAnswer: VoteAnswer | null;
+}
+
+export type PublicQuestionDto = VotingQuestionDto | RevealedQuestionDto;
+
+export interface ManageVotingQuestionDto extends VotingQuestionDto {
+  turnout: number;
+}
+
+export type ManageQuestionDto = ManageVotingQuestionDto | RevealedQuestionDto;
+
+export interface RoomResponseDto {
+  room: PublicRoomDto;
+  questions: PublicQuestionDto[];
+}
+
+export interface ManageResponseDto {
+  room: PublicRoomDto;
+  questions: ManageQuestionDto[];
+}
+
+export interface CreateRoomResponseDto {
+  room: PublicRoomDto;
+  ownerKey: string;
+}
+
+export interface VoteMutationResponseDto {
+  status: "ok";
+  myAnswer: VoteAnswer | null;
+}
+
+export interface RevealResponseDto {
+  outcome: QuestionOutcome;
+  closingText: string | null;
+}
+
+export interface CloseRoomResponseDto {
+  status: "closed";
+  closedAt: string;
+}
+
+export interface QuestionTemplateDto {
+  id: string;
+  text: string;
+  defaultThresholdPct: number;
+}
+
+export interface TemplatesResponseDto {
+  templates: QuestionTemplateDto[];
+}
+
+export type CreateSignalRoomQuestionPayload =
+  | {
+      templateId: string;
+      requiredVotes?: number;
+      thresholdPct?: number;
+    }
+  | {
+      text: string;
+      requiredVotes?: number;
+      thresholdPct?: number;
+    };
+
+export interface CreateSignalRoomPayload {
+  type: "signal";
+  name: string;
+  expectedTotal: number;
+  questions: CreateSignalRoomQuestionPayload[];
+}
+
+export type ApiResult<T> =
+  | { ok: true; status: number; data: T }
+  | { ok: false; status: number; error: string; message: string };
+
+const ERROR_MESSAGES: Record<string, string> = {
+  invalid_vote_token: "請重新整理",
+  invalid_input: "內容有誤",
+  forbidden: "沒有權限",
+  not_found: "找不到這個房間",
+  revealed: "這題已揭曉",
+  room_closed: "房間已關閉",
+  full: "投票人數已滿",
+  not_enough: "至少 3 人投票才能揭曉",
+  internal_error: "暫時連不上，晚點再試",
+  network_error: "連不上網路",
+};
+
+/** 將 API 錯誤代碼轉為使用者看得懂的中文訊息。 */
+export function getApiErrorMessage(code?: string): string {
+  if (!code) {
+    return ERROR_MESSAGES.internal_error;
+  }
+  return ERROR_MESSAGES[code] ?? ERROR_MESSAGES.internal_error;
+}
+
+async function apiFetch<T>(
+  url: string,
+  init?: RequestInit,
+): Promise<ApiResult<T>> {
+  try {
+    const response = await fetch(url, {
+      ...init,
+      cache: "no-store",
+    });
+
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok) {
+      const errorCode =
+        payload &&
+        typeof payload === "object" &&
+        "error" in payload &&
+        typeof payload.error === "string"
+          ? payload.error
+          : response.status === 404
+            ? "not_found"
+            : response.status === 403
+              ? "forbidden"
+              : "internal_error";
+
+      return {
+        ok: false,
+        status: response.status,
+        error: errorCode,
+        message: getApiErrorMessage(errorCode),
+      };
+    }
+
+    return {
+      ok: true,
+      status: response.status,
+      data: payload as T,
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      error: "network_error",
+      message: getApiErrorMessage("network_error"),
+    };
+  }
+}
+
+export function fetchTemplates(): Promise<ApiResult<TemplatesResponseDto>> {
+  return apiFetch<TemplatesResponseDto>("/api/templates");
+}
+
+export function createSignalRoom(
+  body: CreateSignalRoomPayload,
+): Promise<ApiResult<CreateRoomResponseDto>> {
+  return apiFetch<CreateRoomResponseDto>("/api/rooms", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function fetchRoom(
+  rawCode: string,
+  voteToken?: string | null,
+): Promise<ApiResult<RoomResponseDto>> {
+  const code = normalizeRoomCode(rawCode);
+  const headers: Record<string, string> = {};
+  if (voteToken) {
+    headers["x-vote-token"] = voteToken;
+  }
+  return apiFetch<RoomResponseDto>(`/api/rooms/${encodeURIComponent(code)}`, {
+    headers,
+  });
+}
+
+export function castVote(
+  rawCode: string,
+  questionId: string,
+  voteToken: string,
+  answer: VoteAnswer,
+): Promise<ApiResult<VoteMutationResponseDto>> {
+  const code = normalizeRoomCode(rawCode);
+  return apiFetch<VoteMutationResponseDto>(
+    `/api/rooms/${encodeURIComponent(code)}/questions/${encodeURIComponent(questionId)}/vote`,
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "x-vote-token": voteToken,
+      },
+      body: JSON.stringify({ answer }),
+    },
+  );
+}
+
+export function withdrawVote(
+  rawCode: string,
+  questionId: string,
+  voteToken: string,
+): Promise<ApiResult<VoteMutationResponseDto>> {
+  const code = normalizeRoomCode(rawCode);
+  return apiFetch<VoteMutationResponseDto>(
+    `/api/rooms/${encodeURIComponent(code)}/questions/${encodeURIComponent(questionId)}/vote`,
+    {
+      method: "DELETE",
+      headers: {
+        "x-vote-token": voteToken,
+      },
+    },
+  );
+}
+
+export function fetchManageRoom(
+  rawCode: string,
+  ownerKey: string,
+  voteToken?: string | null,
+): Promise<ApiResult<ManageResponseDto>> {
+  const code = normalizeRoomCode(rawCode);
+  const headers: Record<string, string> = {
+    "x-owner-key": ownerKey,
+  };
+  if (voteToken) {
+    headers["x-vote-token"] = voteToken;
+  }
+  return apiFetch<ManageResponseDto>(
+    `/api/rooms/${encodeURIComponent(code)}/manage`,
+    { headers },
+  );
+}
+
+export function revealQuestion(
+  rawCode: string,
+  questionId: string,
+  ownerKey: string,
+): Promise<ApiResult<RevealResponseDto>> {
+  const code = normalizeRoomCode(rawCode);
+  return apiFetch<RevealResponseDto>(
+    `/api/rooms/${encodeURIComponent(code)}/manage/questions/${encodeURIComponent(questionId)}/reveal`,
+    {
+      method: "POST",
+      headers: {
+        "x-owner-key": ownerKey,
+      },
+    },
+  );
+}
+
+export function closeRoom(
+  rawCode: string,
+  ownerKey: string,
+): Promise<ApiResult<CloseRoomResponseDto>> {
+  const code = normalizeRoomCode(rawCode);
+  return apiFetch<CloseRoomResponseDto>(
+    `/api/rooms/${encodeURIComponent(code)}/manage/close`,
+    {
+      method: "POST",
+      headers: {
+        "x-owner-key": ownerKey,
+      },
+    },
+  );
+}
