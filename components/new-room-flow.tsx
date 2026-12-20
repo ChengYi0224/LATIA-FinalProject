@@ -12,17 +12,17 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BackButton, markInternalNav } from "@/components/back-button";
 import { Banner } from "@/components/banner";
+import { BillRoomFlow, type BillStep } from "@/components/bill-room-flow";
 import {
   createSignalRoom,
   fetchRoom,
   fetchTemplates,
+  type PublicRoomDto,
   type QuestionTemplateDto,
 } from "@/components/client/api";
 import {
-  applyTemplateToDraft,
   buildSignalQuestionPayload,
   createDraftQuestion,
-  filterTemplates,
   validateSignalDraft,
   type QuestionDraft,
   type SignalFieldErrors,
@@ -32,21 +32,17 @@ import {
   readOwnerKey,
   saveOwnerKey,
 } from "@/components/client/storage";
-import { Collapsible } from "@/components/collapsible";
 import { Copyable } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
-import { ChevronDownIcon, CloseIcon } from "@/components/icons";
-import { Popover } from "@/components/popover";
 import { QrCode } from "@/components/qr-code";
+import { QuestionDraftList } from "@/components/question-draft-list";
 import { Stepper } from "@/components/stepper";
 import { useToast } from "@/components/toast";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
 import {
-  calculateRequiredVotes,
   EXPECTED_TOTAL_MAX,
   MAX_ROOM_QUESTIONS,
   MIN_SIGNAL_MEMBERS,
-  QUESTION_TEXT_MAX_LENGTH,
   ROOM_NAME_MAX_LENGTH,
 } from "@/lib/validation/room";
 
@@ -62,77 +58,12 @@ function displayShortUrl(url: string): string {
   return url.replace(/^https?:\/\//, "");
 }
 
-function TemplatePickerMenu({
-  templates,
-  selectedId,
-  onSelectTemplate,
-  onSelectCustom,
-}: {
-  templates: QuestionTemplateDto[];
-  selectedId: string | null;
-  onSelectTemplate: (template: QuestionTemplateDto) => void;
-  onSelectCustom: () => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [isComposing, setIsComposing] = useState(false);
-  const filtered = filterTemplates(templates, query);
-
+function isBillStep(value: string | null): value is BillStep {
   return (
-    <div className="p-1">
-      <input
-        type="text"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        onCompositionStart={() => setIsComposing(true)}
-        onCompositionEnd={() => setIsComposing(false)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            if (!isComposing && filtered.length > 0) {
-              onSelectTemplate(filtered[0]);
-            }
-          }
-        }}
-        placeholder="篩選"
-        aria-label="篩選模板"
-        className="mb-1 h-9 w-full rounded-[8px] border border-[var(--line)] bg-[var(--bg)] px-2.5 text-[14px] text-[var(--text)] outline-none placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
-      />
-      <div className="max-h-[200px] overflow-y-auto divide-y divide-[var(--line)]">
-        {filtered.map((template) => (
-          <button
-            key={template.id}
-            type="button"
-            role="menuitem"
-            onClick={() => onSelectTemplate(template)}
-            className={`flex min-h-[38px] w-full items-center justify-between gap-2 rounded-[6px] px-2.5 py-1.5 text-left text-[14px] transition-colors hover:bg-[var(--surface-raised)] ${
-              selectedId === template.id
-                ? "font-semibold text-[var(--text)]"
-                : "text-[var(--muted)]"
-            }`}
-          >
-            <span className="min-w-0 flex-1 wrap-anywhere">{template.text}</span>
-            <span className="shrink-0 text-[12px] text-[var(--faint)]">
-              {template.defaultThresholdPct}%
-            </span>
-          </button>
-        ))}
-        {filtered.length === 0 ? (
-          <p className="px-2.5 py-3 text-center text-[13px] text-[var(--faint)]">
-            找不到
-          </p>
-        ) : null}
-        <button
-          type="button"
-          role="menuitem"
-          onClick={onSelectCustom}
-          className={`flex min-h-[38px] w-full items-center rounded-[6px] px-2.5 py-1.5 text-left text-[14px] transition-colors hover:bg-[var(--surface-raised)] ${
-            selectedId === null ? "text-[var(--text)]" : "text-[var(--muted)]"
-          }`}
-        >
-          自訂
-        </button>
-      </div>
-    </div>
+    value === "bill-items" ||
+    value === "bill-members" ||
+    value === "bill-split" ||
+    value === "bill-options"
   );
 }
 
@@ -142,12 +73,17 @@ export function NewRoomFlow() {
   const { showToast } = useToast();
 
   const rawStep = searchParams.get("step");
-  const step: "type" | "signal" | "share" =
-    rawStep === "signal" || rawStep === "share" ? rawStep : "type";
+  const step: "type" | "signal" | "share" | BillStep =
+    rawStep === "signal" || rawStep === "share"
+      ? rawStep
+      : isBillStep(rawStep)
+        ? rawStep
+        : "type";
   const shareCodeParam = normalizeRoomCode(searchParams.get("code") ?? "");
 
   const nextIdRef = useRef(2);
   const pushedInternalStepRef = useRef(false);
+  const billHistoryDepthRef = useRef(0);
 
   const [name, setName] = useState("");
   const [expectedTotal, setExpectedTotal] = useState(6);
@@ -155,7 +91,6 @@ export function NewRoomFlow() {
     createDraftQuestion("q-1"),
   ]);
   const [templates, setTemplates] = useState<QuestionTemplateDto[]>([]);
-  const [openTemplateQuestionId, setOpenTemplateQuestionId] = useState<string | null>(null);
   const [openThresholdIds, setOpenThresholdIds] = useState<Record<string, boolean>>({});
   const [fieldErrors, setFieldErrors] = useState<SignalFieldErrors>({
     questions: {},
@@ -235,8 +170,41 @@ export function NewRoomFlow() {
   }, [router]);
 
   const handleBillClick = () => {
-    showToast("尚未開放");
+    billHistoryDepthRef.current = 1;
+    router.push("/new?step=bill-items", { transitionTypes: ["nav-forward"] });
   };
+
+  const handleBillNavigate = useCallback(
+    (next: BillStep | "type", mode: "forward" | "back") => {
+      const targetUrl = next === "type" ? "/new" : `/new?step=${next}`;
+      if (mode === "forward") {
+        billHistoryDepthRef.current += 1;
+        router.push(targetUrl, { transitionTypes: ["nav-forward"] });
+        return;
+      }
+      if (billHistoryDepthRef.current > 0) {
+        billHistoryDepthRef.current = Math.max(0, billHistoryDepthRef.current - 1);
+        router.back();
+        return;
+      }
+      router.replace(targetUrl, { transitionTypes: ["nav-back"] });
+    },
+    [router],
+  );
+
+  const handleRoomCreated = useCallback(
+    (room: PublicRoomDto, ownerKey: string) => {
+      saveOwnerKey(room.code, ownerKey);
+      pushRecentRoom(room.code);
+      setCreatedRoom({ code: room.code, name: room.name, ownerKey });
+      billHistoryDepthRef.current = 0;
+      showToast("已儲存");
+      router.replace(`/new?step=share&code=${encodeURIComponent(room.code)}`, {
+        transitionTypes: ["nav-forward"],
+      });
+    },
+    [router, showToast],
+  );
 
   const clearQuestionError = (id: string) => {
     setFieldErrors((prev) => {
@@ -324,21 +292,14 @@ export function NewRoomFlow() {
     }
 
     const { room, ownerKey } = res.data;
-    saveOwnerKey(room.code, ownerKey);
-    pushRecentRoom(room.code);
-    setCreatedRoom({ code: room.code, name: room.name, ownerKey });
     setName("");
     setExpectedTotal(6);
     nextIdRef.current = 2;
     setQuestions([createDraftQuestion("q-1")]);
     setOpenThresholdIds({});
-    setOpenTemplateQuestionId(null);
     setFieldErrors({ questions: {} });
     setSubmitError(null);
-    showToast("已儲存");
-    router.replace(`/new?step=share&code=${encodeURIComponent(room.code)}`, {
-      transitionTypes: ["nav-forward"],
-    });
+    handleRoomCreated(room, ownerKey);
   };
 
   if (step === "type") {
@@ -352,10 +313,10 @@ export function NewRoomFlow() {
           <button
             type="button"
             onClick={handleBillClick}
-            className="glow-frame glow-frame--subtle stagger-item flex flex-1 flex-col justify-end rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-6 text-left transition-all duration-200 hover:bg-[var(--surface-raised)] active:scale-[0.985]"
+            className="glow-frame stagger-item flex flex-1 flex-col justify-end rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-6 text-left transition-all duration-200 hover:bg-[var(--surface-raised)] active:scale-[0.985]"
             style={{ ["--i" as string]: 0 }}
           >
-            <span className="text-[28px] font-bold tracking-[-0.01em] text-[var(--muted)]">
+            <span className="text-[28px] font-bold tracking-[-0.01em] text-[var(--text)]">
               分帳
             </span>
           </button>
@@ -372,6 +333,16 @@ export function NewRoomFlow() {
           </button>
         </div>
       </div>
+    );
+  }
+
+  if (isBillStep(step)) {
+    return (
+      <BillRoomFlow
+        step={step}
+        onNavigateStep={handleBillNavigate}
+        onCreated={handleRoomCreated}
+      />
     );
   }
 
@@ -555,233 +526,23 @@ export function NewRoomFlow() {
           ) : null}
         </div>
 
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] text-[var(--faint)]">題目</span>
-            {questions.length < MAX_ROOM_QUESTIONS ? (
-              <button
-                type="button"
-                onClick={addQuestion}
-                className="text-[14px] font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)]"
-              >
-                加一題
-              </button>
-            ) : null}
-          </div>
-          {fieldErrors.form ? (
-            <p className="text-[13px] text-[var(--bad)]" role="alert">
-              {fieldErrors.form}
-            </p>
-          ) : null}
-
-          <div className="space-y-3">
-            {questions.map((question, index) => {
-              const qError = fieldErrors.questions[question.id];
-              const safeExpected =
-                expectedTotal >= MIN_SIGNAL_MEMBERS
-                  ? expectedTotal
-                  : MIN_SIGNAL_MEMBERS;
-              const computedVotes =
-                question.thresholdMode === "pct"
-                  ? calculateRequiredVotes(
-                      safeExpected,
-                      Math.max(1, Math.min(100, question.thresholdPct || 1)),
-                    )
-                  : question.requiredVotes;
-              const thresholdSummary =
-                question.thresholdMode === "pct"
-                  ? `${question.thresholdPct}%  ${computedVotes} 人`
-                  : `${question.requiredVotes} 人`;
-
-              return (
-                <div
-                  key={question.id}
-                  className={`glow-frame glow-frame--subtle rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-4 ${
-                    openTemplateQuestionId === question.id ? "z-30" : "z-0"
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="w-4 shrink-0 text-[13px] font-medium text-[var(--faint)]">
-                      {index + 1}
-                    </span>
-                    <div className="relative flex min-w-0 flex-1 items-center">
-                      <input
-                        type="text"
-                        value={question.text}
-                        maxLength={QUESTION_TEXT_MAX_LENGTH}
-                        onChange={(event) =>
-                          updateQuestion(question.id, (prev) => ({
-                            ...prev,
-                            templateId: null,
-                            templateDefaultPct: null,
-                            text: event.target.value,
-                          }))
-                        }
-                        placeholder="問題"
-                        aria-label={`題目 ${index + 1}`}
-                        aria-invalid={qError?.text ? true : undefined}
-                        className={`input-field h-11 w-full bg-[var(--bg)]/60 ${
-                          templates.length > 0 ? "pr-10" : ""
-                        }`}
-                      />
-                      {templates.length > 0 ? (
-                        <div className="absolute right-1 flex items-center">
-                          <Popover
-                            trigger={<ChevronDownIcon className="h-4 w-4" />}
-                            triggerAriaLabel={`選擇題目 ${index + 1} 模板`}
-                            widthClassName="w-[220px]"
-                            onOpenChange={(nextOpen) => {
-                              setOpenTemplateQuestionId((prev) =>
-                                nextOpen
-                                  ? question.id
-                                  : prev === question.id
-                                    ? null
-                                    : prev,
-                              );
-                            }}
-                          >
-                            {(close) => (
-                              <TemplatePickerMenu
-                                templates={templates}
-                                selectedId={question.templateId}
-                                onSelectTemplate={(template) => {
-                                  updateQuestion(question.id, (prev) =>
-                                    applyTemplateToDraft(prev, template),
-                                  );
-                                  close();
-                                }}
-                                onSelectCustom={() => {
-                                  updateQuestion(question.id, (prev) => ({
-                                    ...prev,
-                                    templateId: null,
-                                    templateDefaultPct: null,
-                                  }));
-                                  close();
-                                }}
-                              />
-                            )}
-                          </Popover>
-                        </div>
-                      ) : null}
-                    </div>
-                    {questions.length > 1 ? (
-                      <button
-                        type="button"
-                        onClick={() => removeQuestion(question.id)}
-                        aria-label={`移除題目 ${index + 1}`}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--faint)] transition-colors hover:bg-[var(--control)] hover:text-[var(--text)]"
-                      >
-                        <CloseIcon className="h-4 w-4" />
-                      </button>
-                    ) : null}
-                  </div>
-                  {qError?.text ? (
-                    <p
-                      className="mt-1.5 pl-6 text-[13px] text-[var(--bad)]"
-                      role="alert"
-                    >
-                      {qError.text}
-                    </p>
-                  ) : null}
-
-                  <Collapsible
-                    label="門檻"
-                    summary={thresholdSummary}
-                    open={Boolean(openThresholdIds[question.id])}
-                    onOpenChange={(nextOpen) =>
-                      setOpenThresholdIds((prev) => ({
-                        ...prev,
-                        [question.id]: nextOpen,
-                      }))
-                    }
-                    className="mt-2.5 border-t border-[var(--line)] pt-1"
-                  >
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <div className="inline-flex shrink-0 rounded-[var(--r-sm)] bg-[var(--bg)] p-0.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateQuestion(question.id, (prev) => ({
-                              ...prev,
-                              thresholdMode: "pct",
-                            }))
-                          }
-                          className={`rounded-[8px] px-2.5 py-1 text-[13px] font-medium transition-colors ${
-                            question.thresholdMode === "pct"
-                              ? "bg-[var(--control)] text-[var(--text)]"
-                              : "text-[var(--faint)] hover:text-[var(--muted)]"
-                          }`}
-                        >
-                          百分比
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateQuestion(question.id, (prev) => ({
-                              ...prev,
-                              thresholdMode: "votes",
-                              requiredVotes: Math.max(
-                                1,
-                                Math.min(safeExpected, computedVotes),
-                              ),
-                            }))
-                          }
-                          className={`rounded-[8px] px-2.5 py-1 text-[13px] font-medium transition-colors ${
-                            question.thresholdMode === "votes"
-                              ? "bg-[var(--control)] text-[var(--text)]"
-                              : "text-[var(--faint)] hover:text-[var(--muted)]"
-                          }`}
-                        >
-                          人數
-                        </button>
-                      </div>
-
-                      {question.thresholdMode === "pct" ? (
-                        <Stepper
-                          value={question.thresholdPct}
-                          min={1}
-                          max={100}
-                          editable
-                          suffix="%"
-                          ariaLabel={`題目 ${index + 1} 門檻百分比`}
-                          onChange={(next) =>
-                            updateQuestion(question.id, (prev) => ({
-                              ...prev,
-                              thresholdPct: next,
-                            }))
-                          }
-                        />
-                      ) : (
-                        <Stepper
-                          value={question.requiredVotes}
-                          min={1}
-                          max={safeExpected}
-                          editable
-                          suffix="人"
-                          ariaLabel={`題目 ${index + 1} 門檻人數`}
-                          onChange={(next) =>
-                            updateQuestion(question.id, (prev) => ({
-                              ...prev,
-                              requiredVotes: next,
-                            }))
-                          }
-                        />
-                      )}
-                    </div>
-                    {qError?.threshold ? (
-                      <p
-                        className="mt-1.5 text-[13px] text-[var(--bad)]"
-                        role="alert"
-                      >
-                        {qError.threshold}
-                      </p>
-                    ) : null}
-                  </Collapsible>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+        <QuestionDraftList
+          questions={questions}
+          expectedTotal={expectedTotal}
+          templates={templates}
+          openThresholdIds={openThresholdIds}
+          onToggleThreshold={(id, nextOpen) =>
+            setOpenThresholdIds((prev) => ({
+              ...prev,
+              [id]: nextOpen,
+            }))
+          }
+          questionErrors={fieldErrors.questions}
+          formError={fieldErrors.form}
+          onAddQuestion={addQuestion}
+          onRemoveQuestion={removeQuestion}
+          onUpdateQuestion={updateQuestion}
+        />
       </div>
 
       <div className="flex-1" />

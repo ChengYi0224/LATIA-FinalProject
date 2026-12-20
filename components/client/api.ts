@@ -36,14 +36,50 @@ export interface ManageVotingQuestionDto extends VotingQuestionDto {
 
 export type ManageQuestionDto = ManageVotingQuestionDto | RevealedQuestionDto;
 
+export interface PublicBillMemberDto {
+  id: string;
+  name: string;
+  isPayer: boolean;
+  paidAt: string | null;
+  amount: number;
+}
+
+export interface PublicBillItemDto {
+  id: string;
+  name: string;
+  price: number;
+  splitMode: "equal" | "ratio";
+  shares: Record<string, number>;
+  weights: Record<string, number>;
+}
+
+export interface PublicBillDto {
+  members: PublicBillMemberDto[];
+  items: PublicBillItemDto[];
+  payerMemberId: string | null;
+  serviceFeePct: number;
+  payment: { bankCode: string; account: string } | null;
+  subtotal: number;
+  serviceFee: number;
+  total: number;
+}
+
 export interface RoomResponseDto {
   room: PublicRoomDto;
   questions: PublicQuestionDto[];
+  bill?: PublicBillDto;
 }
 
 export interface ManageResponseDto {
   room: PublicRoomDto;
   questions: ManageQuestionDto[];
+  bill?: PublicBillDto;
+}
+
+export interface UpdateMemberPaidResponseDto {
+  id: string;
+  name: string;
+  paidAt: string | null;
 }
 
 export interface CreateRoomResponseDto {
@@ -93,6 +129,24 @@ export interface CreateSignalRoomPayload {
   name: string;
   expectedTotal: number;
   questions: CreateSignalRoomQuestionPayload[];
+}
+
+export interface CreateBillRoomItemPayload {
+  name: string;
+  price: number;
+  splitMode: "equal" | "ratio";
+  weights: number[];
+}
+
+export interface CreateBillRoomPayload {
+  type: "bill";
+  name: string;
+  members: Array<{ name: string }>;
+  payerIndex: number;
+  items: CreateBillRoomItemPayload[];
+  serviceFeePct?: number;
+  payment?: { bankCode: string; account: string } | null;
+  questions?: CreateSignalRoomQuestionPayload[];
 }
 
 export type ApiResult<T> =
@@ -179,6 +233,16 @@ export function fetchTemplates(): Promise<ApiResult<TemplatesResponseDto>> {
 
 export function createSignalRoom(
   body: CreateSignalRoomPayload,
+): Promise<ApiResult<CreateRoomResponseDto>> {
+  return apiFetch<CreateRoomResponseDto>("/api/rooms", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function createBillRoom(
+  body: CreateBillRoomPayload,
 ): Promise<ApiResult<CreateRoomResponseDto>> {
   return apiFetch<CreateRoomResponseDto>("/api/rooms", {
     method: "POST",
@@ -285,6 +349,26 @@ export function closeRoom(
       headers: {
         "x-owner-key": ownerKey,
       },
+    },
+  );
+}
+
+export function updateMemberPaid(
+  rawCode: string,
+  memberId: string,
+  ownerKey: string,
+  paid: boolean,
+): Promise<ApiResult<UpdateMemberPaidResponseDto>> {
+  const code = normalizeRoomCode(rawCode);
+  return apiFetch<UpdateMemberPaidResponseDto>(
+    `/api/rooms/${encodeURIComponent(code)}/manage/members/${encodeURIComponent(memberId)}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "x-owner-key": ownerKey,
+      },
+      body: JSON.stringify({ paid }),
     },
   );
 }

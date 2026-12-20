@@ -92,3 +92,19 @@ export function AlertIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function EqualIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props)}>
+      <path d="M5 9h14M5 15h14" />
+    </svg>
+  );
+}
+
+export function RatioIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props)}>
+      <path d="M6 20V10M12 20V4M18 20v-6" />
+    </svg>
+  );
+}
