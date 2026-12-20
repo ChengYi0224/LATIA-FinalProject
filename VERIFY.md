@@ -5,13 +5,12 @@
 - 每次合併 PR 前，跑完「合併前」和該 PR 動到的那幾節。
 - 12/23 跑完整份，12/24 上台前再跑「現場前」。
 - 做完打勾，寫下日期和是誰做的。做不到的不要打勾，寫原因。
-- 通過的項目，同步把 `features.json` 對應那筆的 `passes` 改成 `true`。
+- `features.json` 等功能都做完，12/23 一起測。用 haiku 或 helium-low 的子代理開真的瀏覽器、接真的資料庫，照每筆的 steps 點過，通過才把 `passes` 改成 `true`。
 
 ## 合併前
 
 - [ ] `npm test` 全部通過
 - [ ] `npm run lint` 和 `npm run typecheck` 沒有錯誤
-- [ ] `features.json` 這個 PR 動到的功能，已更新 `passes`
 - [ ] `git grep` 找不到金鑰：`service_role`、`sk_`、`eyJ`
 - [ ] PR 描述寫了「怎麼使用」和動到哪些頁面
 
