@@ -6,8 +6,12 @@ import {
   calculateBillDraftItemShares,
   createBillItemDraft,
   createDefaultBillDraft,
+  getNextDraftSeq,
+  parseBillDraft,
   removeBillMemberDraft,
+  resolveBillNavigation,
   setBillItemRatioWeight,
+  syncBillStepStackOnPopState,
   toggleBillItemEqualMember,
   toggleBillItemMode,
   validateBillDraft,
@@ -169,5 +173,74 @@ describe("分帳建房表單邏輯", () => {
     expect(payload.payerIndex).toBe(1);
     const checked = createBillRoomSchema.safeParse(payload);
     expect(checked.success).toBe(true);
+  });
+
+  it("步驟前進與返回維持堆疊一致，跨步驟跳回使用 replace 避免退錯頁", () => {
+    const stack = resolveBillNavigation(["type", "bill-items"], "bill-items", "bill-members", "forward");
+    expect(stack).toEqual({
+      method: "push",
+      nextStack: ["type", "bill-items", "bill-members"],
+    });
+
+    const backToItems = resolveBillNavigation(stack.nextStack, "bill-members", "bill-items", "back");
+    expect(backToItems).toEqual({
+      method: "back",
+      nextStack: ["type", "bill-items"],
+    });
+
+    const toMembers = resolveBillNavigation(backToItems.nextStack, "bill-items", "bill-members", "forward");
+    const toSplit = resolveBillNavigation(toMembers.nextStack, "bill-members", "bill-split", "forward");
+    expect(resolveBillNavigation(toSplit.nextStack, "bill-split", "bill-members", "back")).toEqual({
+      method: "back",
+      nextStack: ["type", "bill-items", "bill-members"],
+    });
+
+    const toOptions = resolveBillNavigation(toSplit.nextStack, "bill-split", "bill-options", "forward");
+    expect(resolveBillNavigation(toOptions.nextStack, "bill-options", "bill-split", "back")).toEqual({
+      method: "back",
+      nextStack: ["type", "bill-items", "bill-members", "bill-split"],
+    });
+
+    // 從分帳或額外選項直接跳回品項，不可只退一格
+    expect(resolveBillNavigation(toSplit.nextStack, "bill-split", "bill-items", "back")).toEqual({
+      method: "replace",
+      nextStack: ["bill-items"],
+    });
+    expect(resolveBillNavigation(toOptions.nextStack, "bill-options", "bill-members", "back")).toEqual({
+      method: "replace",
+      nextStack: ["bill-members"],
+    });
+
+    // popstate 同步：停在同一頁不重複 pop，退到更前面會裁切堆疊，退回 type 清空
+    expect(syncBillStepStackOnPopState(toSplit.nextStack, "bill-split")).toEqual(toSplit.nextStack);
+    expect(syncBillStepStackOnPopState(toSplit.nextStack, "bill-items")).toEqual(["type", "bill-items"]);
+    expect(syncBillStepStackOnPopState(toSplit.nextStack, "type")).toEqual([]);
+    expect(syncBillStepStackOnPopState([], "bill-members")).toEqual(["bill-members"]);
+  });
+
+  it("還原草稿後可推導不重複的下一個 ID 序號並保留所有欄位", () => {
+    expect(getNextDraftSeq([{ id: "bi-1" }, { id: "bi-4" }], "bi-", 1)).toBe(5);
+    expect(getNextDraftSeq([], "bm-", 1)).toBe(1);
+    expect(getNextDraftSeq([{ id: "bq-1" }], "bq-", 2)).toBe(2);
+
+    let draft = createDefaultBillDraft();
+    draft.name = "聚餐";
+    draft = addBillMemberDraft(draft, "bm-1", "阿志");
+    draft = addBillMemberDraft(draft, "bm-2", "小安");
+    draft = {
+      ...draft,
+      items: [createBillItemDraft("bi-1", "拉麵", 250, draft.members)],
+      serviceFeeEnabled: true,
+      serviceFeeText: "10",
+      paymentEnabled: true,
+      bankCode: "822",
+      account: "0123456789",
+      receiptTotal: 250,
+    };
+
+    expect(parseBillDraft(draft)).toEqual(draft);
+    expect(parseBillDraft({ ...draft, payerId: "missing" })?.payerId).toBe("bm-1");
+    expect(parseBillDraft({ name: 123 })).toBeNull();
+    expect(parseBillDraft(null)).toBeNull();
   });
 });

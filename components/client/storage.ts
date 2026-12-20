@@ -1,3 +1,4 @@
+import { parseBillDraft, type BillDraft } from "@/components/client/bill-form";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
 import { isValidVoteToken } from "@/lib/validation/vote";
 
@@ -5,6 +6,7 @@ const VOTE_TOKEN_PREFIX = "signal:vote-token:";
 const OWNER_KEY_PREFIX = "signal:owner-key:";
 const SELECTED_MEMBER_PREFIX = "signal:member:";
 const RECENT_ROOMS_KEY = "signal:recent-rooms";
+const BILL_DRAFT_KEY = "signal:bill-draft";
 const MAX_RECENT_ROOMS = 5;
 
 export interface StorageLike {
@@ -22,6 +24,20 @@ function resolveStorage(custom?: StorageLike): StorageLike | null {
   }
   try {
     return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function resolveSessionStorage(custom?: StorageLike): StorageLike | null {
+  if (custom) {
+    return custom;
+  }
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    return window.sessionStorage;
   } catch {
     return null;
   }
@@ -244,6 +260,53 @@ export function clearRecentRooms(customStorage?: StorageLike): void {
   }
   try {
     storage.removeItem(RECENT_ROOMS_KEY);
+  } catch {
+    // 忽略清除失敗
+  }
+}
+
+/** 將分帳建房草稿寫入 sessionStorage，避免步驟返回、切換或重新整理後遺失。 */
+export function saveBillDraft(
+  draft: BillDraft,
+  customStorage?: StorageLike,
+): void {
+  const storage = resolveSessionStorage(customStorage);
+  if (!storage) {
+    return;
+  }
+  try {
+    storage.setItem(BILL_DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // 忽略寫入失敗
+  }
+}
+
+/** 讀取暫存的分帳建房草稿；不存在或格式不符時回傳 null。 */
+export function readBillDraft(customStorage?: StorageLike): BillDraft | null {
+  const storage = resolveSessionStorage(customStorage);
+  if (!storage) {
+    return null;
+  }
+  try {
+    const raw = storage.getItem(BILL_DRAFT_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    return parseBillDraft(parsed);
+  } catch {
+    return null;
+  }
+}
+
+/** 清除暫存的分帳建房草稿。 */
+export function clearBillDraft(customStorage?: StorageLike): void {
+  const storage = resolveSessionStorage(customStorage);
+  if (!storage) {
+    return;
+  }
+  try {
+    storage.removeItem(BILL_DRAFT_KEY);
   } catch {
     // 忽略清除失敗
   }
