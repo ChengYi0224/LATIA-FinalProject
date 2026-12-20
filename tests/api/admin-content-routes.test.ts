@@ -177,30 +177,49 @@ function jsonReq(url: string, method: string, body?: unknown) {
 }
 
 describe("後台題目模板 API", () => {
-  it("未登入回 401，非管理員回 403，且套用 cookie", async () => {
+  it("所有題目模板端點未登入回 401，非管理員回 403，且套用 cookie", async () => {
     state.authMode = "anon";
-    const r1 = await getTemplates(new Request("http://localhost/api/admin/templates"));
-    expect(r1.status).toBe(401);
-    expect((await r1.json()).error).toBe("unauthorized");
+    const anonResponses = await Promise.all([
+      getTemplates(new Request("http://localhost/api/admin/templates")),
+      postTemplate(
+        jsonReq("http://localhost/api/admin/templates", "POST", {
+          key: "new_q",
+          text: "新題目",
+        }),
+      ),
+      patchTemplate(
+        jsonReq(`http://localhost/api/admin/templates/${TEMPLATE_1_ID}`, "PATCH", {
+          isActive: false,
+        }),
+        { params: Promise.resolve({ id: TEMPLATE_1_ID }) },
+      ),
+    ]);
+    for (const res of anonResponses) {
+      expect(res.status).toBe(401);
+      expect((await res.json()).error).toBe("unauthorized");
+    }
 
     state.authMode = "user";
-    const r2 = await postTemplate(
-      jsonReq("http://localhost/api/admin/templates", "POST", {
-        key: "new_q",
-        text: "新題目",
-      }),
-    );
-    expect(r2.status).toBe(403);
-    expect((await r2.json()).error).toBe("forbidden");
-
-    const r3 = await patchTemplate(
-      jsonReq(`http://localhost/api/admin/templates/${TEMPLATE_1_ID}`, "PATCH", {
-        isActive: false,
-      }),
-      { params: Promise.resolve({ id: TEMPLATE_1_ID }) },
-    );
-    expect(r3.status).toBe(403);
-    expect(state.appliedCookieCount).toBe(3);
+    const userResponses = await Promise.all([
+      getTemplates(new Request("http://localhost/api/admin/templates")),
+      postTemplate(
+        jsonReq("http://localhost/api/admin/templates", "POST", {
+          key: "new_q",
+          text: "新題目",
+        }),
+      ),
+      patchTemplate(
+        jsonReq(`http://localhost/api/admin/templates/${TEMPLATE_1_ID}`, "PATCH", {
+          isActive: false,
+        }),
+        { params: Promise.resolve({ id: TEMPLATE_1_ID }) },
+      ),
+    ]);
+    for (const res of userResponses) {
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe("forbidden");
+    }
+    expect(state.appliedCookieCount).toBe(6);
   });
 
   it("清單、新增、編輯（含停用與設預設門檻）成功，標頭含 no-store", async () => {
@@ -247,6 +266,20 @@ describe("後台題目模板 API", () => {
     );
     expect(dupRes.status).toBe(409);
 
+    await postTemplate(
+      jsonReq("http://localhost/api/admin/templates", "POST", {
+        key: "other",
+        text: "另一題",
+      }),
+    );
+    const dupPatchRes = await patchTemplate(
+      jsonReq(`http://localhost/api/admin/templates/${TEMPLATE_1_ID}`, "PATCH", {
+        key: "other",
+      }),
+      { params: Promise.resolve({ id: TEMPLATE_1_ID }) },
+    );
+    expect(dupPatchRes.status).toBe(409);
+
     const badJson = await postTemplate(
       new Request("http://localhost/api/admin/templates", {
         method: "POST",
@@ -289,19 +322,61 @@ describe("後台題目模板 API", () => {
 });
 
 describe("後台台詞 API", () => {
-  it("未登入回 401，非管理員回 403", async () => {
+  it("所有台詞端點未登入回 401，非管理員回 403，且套用 cookie", async () => {
     state.authMode = "anon";
-    const r1 = await getPhrases(new Request("http://localhost/api/admin/phrases"));
-    expect(r1.status).toBe(401);
+    const anonResponses = await Promise.all([
+      getPhrases(new Request("http://localhost/api/admin/phrases")),
+      postPhrase(
+        jsonReq("http://localhost/api/admin/phrases", "POST", {
+          outcome: "passed",
+          text: "測試",
+        }),
+      ),
+      patchPhrase(
+        jsonReq(`http://localhost/api/admin/phrases/${PHRASE_1_ID}`, "PATCH", {
+          isActive: false,
+        }),
+        { params: Promise.resolve({ id: PHRASE_1_ID }) },
+      ),
+      deletePhrase(
+        new Request(`http://localhost/api/admin/phrases/${PHRASE_1_ID}`, {
+          method: "DELETE",
+        }),
+        { params: Promise.resolve({ id: PHRASE_1_ID }) },
+      ),
+    ]);
+    for (const res of anonResponses) {
+      expect(res.status).toBe(401);
+      expect((await res.json()).error).toBe("unauthorized");
+    }
 
     state.authMode = "user";
-    const r2 = await deletePhrase(
-      new Request(`http://localhost/api/admin/phrases/${PHRASE_1_ID}`, {
-        method: "DELETE",
-      }),
-      { params: Promise.resolve({ id: PHRASE_1_ID }) },
-    );
-    expect(r2.status).toBe(403);
+    const userResponses = await Promise.all([
+      getPhrases(new Request("http://localhost/api/admin/phrases")),
+      postPhrase(
+        jsonReq("http://localhost/api/admin/phrases", "POST", {
+          outcome: "passed",
+          text: "測試",
+        }),
+      ),
+      patchPhrase(
+        jsonReq(`http://localhost/api/admin/phrases/${PHRASE_1_ID}`, "PATCH", {
+          isActive: false,
+        }),
+        { params: Promise.resolve({ id: PHRASE_1_ID }) },
+      ),
+      deletePhrase(
+        new Request(`http://localhost/api/admin/phrases/${PHRASE_1_ID}`, {
+          method: "DELETE",
+        }),
+        { params: Promise.resolve({ id: PHRASE_1_ID }) },
+      ),
+    ]);
+    for (const res of userResponses) {
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe("forbidden");
+    }
+    expect(state.appliedCookieCount).toBe(8);
   });
 
   it("清單篩選、新增（含通用台詞）、編輯停用、刪除成功", async () => {
@@ -374,6 +449,22 @@ describe("後台台詞 API", () => {
       { params: Promise.resolve({ id: PHRASE_1_ID }) },
     );
     expect(badPatch.status).toBe(400);
+
+    const missingTemplatePatch = await patchPhrase(
+      jsonReq(`http://localhost/api/admin/phrases/${PHRASE_1_ID}`, "PATCH", {
+        templateId: MISSING_ID,
+      }),
+      { params: Promise.resolve({ id: PHRASE_1_ID }) },
+    );
+    expect(missingTemplatePatch.status).toBe(400);
+
+    const badUuidPatch = await patchPhrase(
+      jsonReq("http://localhost/api/admin/phrases/bad-id", "PATCH", {
+        isActive: false,
+      }),
+      { params: Promise.resolve({ id: "bad-id" }) },
+    );
+    expect(badUuidPatch.status).toBe(404);
 
     const missingPhrase = await patchPhrase(
       jsonReq(`http://localhost/api/admin/phrases/${MISSING_ID}`, "PATCH", {

@@ -150,37 +150,49 @@ beforeEach(() => {
 });
 
 describe("後台房間管理 API", () => {
-  it("未登入回 401，非管理員回 403，且套用 cookie", async () => {
+  it("所有房間管理端點未登入回 401，非管理員回 403，且套用 cookie", async () => {
     state.authMode = "anon";
-    expect(
-      (await getRooms(new Request("http://localhost/api/admin/rooms"))).status,
-    ).toBe(401);
-    expect(
-      (
-        await postCloseRoom(
-          new Request(`http://localhost/api/admin/rooms/${ROOM_OPEN_ID}/close`, {
-            method: "POST",
-          }),
-          { params: Promise.resolve({ id: ROOM_OPEN_ID }) },
-        )
-      ).status,
-    ).toBe(401);
-    expect(
-      (
-        await deleteRoom(
-          new Request(`http://localhost/api/admin/rooms/${ROOM_OPEN_ID}`, {
-            method: "DELETE",
-          }),
-          { params: Promise.resolve({ id: ROOM_OPEN_ID }) },
-        )
-      ).status,
-    ).toBe(401);
+    const anonResponses = await Promise.all([
+      getRooms(new Request("http://localhost/api/admin/rooms")),
+      postCloseRoom(
+        new Request(`http://localhost/api/admin/rooms/${ROOM_OPEN_ID}/close`, {
+          method: "POST",
+        }),
+        { params: Promise.resolve({ id: ROOM_OPEN_ID }) },
+      ),
+      deleteRoom(
+        new Request(`http://localhost/api/admin/rooms/${ROOM_OPEN_ID}`, {
+          method: "DELETE",
+        }),
+        { params: Promise.resolve({ id: ROOM_OPEN_ID }) },
+      ),
+    ]);
+    for (const res of anonResponses) {
+      expect(res.status).toBe(401);
+      expect((await res.json()).error).toBe("unauthorized");
+    }
 
     state.authMode = "user";
-    expect(
-      (await getRooms(new Request("http://localhost/api/admin/rooms"))).status,
-    ).toBe(403);
-    expect(state.appliedCookieCount).toBe(4);
+    const userResponses = await Promise.all([
+      getRooms(new Request("http://localhost/api/admin/rooms")),
+      postCloseRoom(
+        new Request(`http://localhost/api/admin/rooms/${ROOM_OPEN_ID}/close`, {
+          method: "POST",
+        }),
+        { params: Promise.resolve({ id: ROOM_OPEN_ID }) },
+      ),
+      deleteRoom(
+        new Request(`http://localhost/api/admin/rooms/${ROOM_OPEN_ID}`, {
+          method: "DELETE",
+        }),
+        { params: Promise.resolve({ id: ROOM_OPEN_ID }) },
+      ),
+    ]);
+    for (const res of userResponses) {
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe("forbidden");
+    }
+    expect(state.appliedCookieCount).toBe(6);
   });
 
   it("房間清單符合雙盲白名單，不含任何票數或房主金鑰雜湊", async () => {

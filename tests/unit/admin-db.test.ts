@@ -1,3 +1,4 @@
+import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import type { CookieMethodsServer } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
@@ -18,21 +19,36 @@ interface QueryOutcome {
 
 function createFakeAdminClient(handlers: {
   user?: { id: string } | null;
-  authError?: { status?: number; message?: string } | null;
+  authError?: { status?: number; name?: string; message?: string } | null;
   from?: (
     table: string,
     op: "select" | "insert" | "update" | "delete",
     payload?: unknown,
   ) => QueryOutcome;
-  rpc?: (fn: string, params: Record<string, unknown>) => QueryOutcome;
+  rpc?: (
+    fn: string,
+    params: Record<string, unknown>,
+    chainInfo: {
+      selectCols?: string;
+      filters: Array<{ method: string; args: unknown[] }>;
+      terminal: "await" | "maybeSingle";
+    },
+  ) => QueryOutcome;
 }) {
   const fromCalls: Array<{
     table: string;
     op: "select" | "insert" | "update" | "delete";
+    selectCols?: string;
     payload?: unknown;
     filters: Array<{ method: string; args: unknown[] }>;
   }> = [];
-  const rpcCalls: Array<{ fn: string; params: Record<string, unknown> }> = [];
+  const rpcCalls: Array<{
+    fn: string;
+    params: Record<string, unknown>;
+    selectCols?: string;
+    filters: Array<{ method: string; args: unknown[] }>;
+    terminal?: "await" | "maybeSingle";
+  }> = [];
 
   const client = {
     auth: {
@@ -57,7 +73,10 @@ function createFakeAdminClient(handlers: {
           handlers.from?.(table, op, payload) ?? { data: null, error: null };
 
         const chain = {
-          select: vi.fn(() => chain),
+          select: vi.fn((cols?: string) => {
+            record.selectCols = cols;
+            return chain;
+          }),
           eq: vi.fn((...args: unknown[]) => {
             record.filters.push({ method: "eq", args });
             return chain;
@@ -74,29 +93,53 @@ function createFakeAdminClient(handlers: {
           maybeSingle: vi.fn(execute),
           returns: vi.fn(async () => {
             const res = await execute();
-            return { data: res.data ?? [], error: res.error };
+            return res.error
+              ? { data: null, error: res.error }
+              : { data: res.data ?? [], error: null };
           }),
         };
         return chain;
       };
 
       return {
-        select: vi.fn(() => makeChain("select")),
+        select: vi.fn((cols?: string) => {
+          const chain = makeChain("select");
+          return chain.select(cols);
+        }),
         insert: vi.fn((payload: unknown) => makeChain("insert", payload)),
         update: vi.fn((payload: unknown) => makeChain("update", payload)),
         delete: vi.fn(() => makeChain("delete")),
       };
     }),
     rpc: vi.fn((fn: string, params: Record<string, unknown> = {}) => {
-      rpcCalls.push({ fn, params });
-      const result = handlers.rpc?.(fn, params) ?? { data: null, error: null };
-      return {
-        returns: vi.fn(async () => result),
+      const record: (typeof rpcCalls)[number] = { fn, params, filters: [] };
+      rpcCalls.push(record);
+      const execute = (terminal: "await" | "maybeSingle") => {
+        record.terminal = terminal;
+        return (
+          handlers.rpc?.(fn, params, {
+            selectCols: record.selectCols,
+            filters: record.filters,
+            terminal,
+          }) ?? { data: null, error: null }
+        );
+      };
+      const chain = {
+        select: vi.fn((cols?: string) => {
+          record.selectCols = cols;
+          return chain;
+        }),
+        eq: vi.fn((...args: unknown[]) => {
+          record.filters.push({ method: "eq", args });
+          return chain;
+        }),
+        maybeSingle: vi.fn(async () => execute("maybeSingle")),
         then: (
           resolve: (value: QueryOutcome) => unknown,
           reject?: (reason: unknown) => unknown,
-        ) => Promise.resolve(result).then(resolve, reject),
+        ) => Promise.resolve(execute("await")).then(resolve, reject),
       };
+      return chain;
     }),
   };
 
@@ -109,7 +152,8 @@ function createFakeAdminClient(handlers: {
 
 const TEMPLATE_ID = "10000000-0000-0000-0000-000000000001";
 const PHRASE_ID = "20000000-0000-0000-0000-000000000001";
-const ROOM_ID = "30000000-0000-0000-0000-000000000001";
+const ROOM_ID = "30000000-0000-0000-0000-00000000000a";
+const ROOM_ID_UPPER = "30000000-0000-0000-0000-00000000000A";
 const MISSING_ID = "99999999-9999-9999-9999-999999999999";
 
 describe("後台錯誤對照", () => {
@@ -139,7 +183,10 @@ describe("後台 cookie session 驗證", () => {
     const factory = (cookies: CookieMethodsServer) => {
       seenCookies = cookies.getAll() as Array<{ name: string; value: string }>;
       cookies.setAll?.(
-        [{ name: "sb-access-token", value: "refreshed-token", options: { path: "/", httpOnly: true } }],
+        [
+          { name: "sb-access-token.0", value: "chunk-0", options: { path: "/", httpOnly: true } },
+          { name: "sb-access-token.1", value: "chunk-1", options: { path: "/", httpOnly: true } },
+        ],
         {
           "Cache-Control": "private, no-cache, no-store, must-revalidate, max-age=0",
           Expires: "0",
@@ -161,8 +208,11 @@ describe("後台 cookie session 驗證", () => {
     ]);
 
     const res = session.applyCookies(Response.json({ ok: true }));
-    expect(res.headers.get("Set-Cookie")).toContain("sb-access-token=refreshed-token");
-    expect(res.headers.get("Set-Cookie")).toContain("HttpOnly");
+    const setCookies = res.headers.getSetCookie();
+    expect(setCookies).toHaveLength(2);
+    expect(setCookies[0]).toContain("sb-access-token.0=chunk-0");
+    expect(setCookies[0]).toContain("HttpOnly");
+    expect(setCookies[1]).toContain("sb-access-token.1=chunk-1");
     expect(res.headers.get("Cache-Control")).toContain("no-store");
     expect(res.headers.get("Pragma")).toBe("no-cache");
     expect(res.headers.get("Expires")).toBe("0");
@@ -203,28 +253,33 @@ describe("後台 cookie session 驗證", () => {
     }
   });
 
-  it("Auth 服務回 5xx 時回 internal_error", async () => {
-    const fake = createFakeAdminClient({
-      user: null,
-      authError: { status: 503, message: "service unavailable" },
-    });
+  it("Auth 服務回 5xx、網路錯誤（status 0）或未知錯誤（status undefined）時回 internal_error", async () => {
+    for (const authError of [
+      { status: 503, name: "AuthApiError", message: "service unavailable" },
+      new AuthRetryableFetchError("fetch failed", 0),
+      { status: undefined, name: "AuthUnknownError", message: "invalid json" },
+    ]) {
+      const fake = createFakeAdminClient({ user: null, authError });
+      const session = await openAdminSession(
+        new Request("http://localhost/api/admin/rooms"),
+        () => fake.client,
+      );
 
-    const session = await openAdminSession(
-      new Request("http://localhost/api/admin/rooms"),
-      () => fake.client,
-    );
-
-    expect(session.ok).toBe(false);
-    if (!session.ok) {
-      expect(session.reason).toBe("internal_error");
+      expect(session.ok).toBe(false);
+      if (!session.ok) {
+        expect(session.reason).toBe("internal_error");
+      }
+      expect(fake.rpcCalls).toHaveLength(0);
     }
   });
 });
 
 describe("後台資料層 CRUD 與 RPC", () => {
-  it("題目模板支援清單、新增、編輯，並轉譯重複 key 與不存在", async () => {
+  it("題目模板支援清單、新增、編輯（含欄位映射），並轉譯重複 key 與不存在", async () => {
+    let insertShouldConflict = false;
+    let updateShouldMiss = false;
     const fake = createFakeAdminClient({
-      from: (table, op) => {
+      from: (table, op, payload) => {
         expect(table).toBe("question_templates");
         if (op === "select") {
           return {
@@ -242,9 +297,31 @@ describe("後台資料層 CRUD 與 RPC", () => {
           };
         }
         if (op === "insert") {
-          return { data: null, error: { code: "23505" } };
+          if (insertShouldConflict) {
+            return { data: null, error: { code: "23505" } };
+          }
+          const p = payload as Record<string, unknown>;
+          return {
+            data: { id: TEMPLATE_ID, ...p },
+            error: null,
+          };
         }
-        return { data: null, error: null };
+        if (updateShouldMiss) {
+          return { data: null, error: null };
+        }
+        const p = payload as Record<string, unknown>;
+        return {
+          data: {
+            id: TEMPLATE_ID,
+            key: "end",
+            text: "該散了嗎",
+            default_threshold_pct: 50,
+            is_active: true,
+            sort_order: 1,
+            ...p,
+          },
+          error: null,
+        };
       },
     });
 
@@ -263,7 +340,63 @@ describe("後台資料層 CRUD 與 RPC", () => {
         },
       ],
     });
+    expect(fake.fromCalls[0].selectCols).toBe(
+      "id, key, text, default_threshold_pct, is_active, sort_order",
+    );
+    expect(fake.fromCalls[0].filters).toEqual([
+      { method: "order", args: ["sort_order", { ascending: true }] },
+      { method: "order", args: ["key", { ascending: true }] },
+    ]);
 
+    const createRes = await db.createTemplate({
+      key: "after",
+      text: "要續攤嗎",
+      defaultThresholdPct: 60,
+      isActive: true,
+      sortOrder: 2,
+    });
+    expect(fake.fromCalls[1].payload).toEqual({
+      key: "after",
+      text: "要續攤嗎",
+      default_threshold_pct: 60,
+      is_active: true,
+      sort_order: 2,
+    });
+    expect(createRes).toEqual({
+      ok: true,
+      data: {
+        id: TEMPLATE_ID,
+        key: "after",
+        text: "要續攤嗎",
+        defaultThresholdPct: 60,
+        isActive: true,
+        sortOrder: 2,
+      },
+    });
+
+    const updateRes = await db.updateTemplate(TEMPLATE_ID, {
+      defaultThresholdPct: 75,
+      isActive: false,
+      sortOrder: 3,
+    });
+    expect(fake.fromCalls[2].payload).toEqual({
+      default_threshold_pct: 75,
+      is_active: false,
+      sort_order: 3,
+    });
+    expect(updateRes).toEqual({
+      ok: true,
+      data: {
+        id: TEMPLATE_ID,
+        key: "end",
+        text: "該散了嗎",
+        defaultThresholdPct: 75,
+        isActive: false,
+        sortOrder: 3,
+      },
+    });
+
+    insertShouldConflict = true;
     const dupRes = await db.createTemplate({
       key: "end",
       text: "重複",
@@ -273,13 +406,16 @@ describe("後台資料層 CRUD 與 RPC", () => {
     });
     expect(dupRes).toEqual({ ok: false, reason: "conflict" });
 
+    updateShouldMiss = true;
     const missingRes = await db.updateTemplate(MISSING_ID, { isActive: false });
     expect(missingRes).toEqual({ ok: false, reason: "not_found" });
   });
 
-  it("台詞支援 templateId=null 與 outcome 篩選，新增遇不存在模板轉為 invalid_input", async () => {
+  it("台詞支援篩選排序與新增、編輯、刪除成功路徑，不存在模板轉 invalid_input", async () => {
+    let insertShouldFailFk = false;
+    let deleteShouldMiss = false;
     const fake = createFakeAdminClient({
-      from: (table, op) => {
+      from: (table, op, payload) => {
         expect(table).toBe("closing_phrases");
         if (op === "select") {
           return {
@@ -296,10 +432,16 @@ describe("後台資料層 CRUD 與 RPC", () => {
           };
         }
         if (op === "insert") {
-          return { data: null, error: { code: "23503" } };
+          if (insertShouldFailFk) {
+            return { data: null, error: { code: "23503" } };
+          }
+          const p = payload as Record<string, unknown>;
+          return { data: { id: PHRASE_ID, ...p }, error: null };
         }
         if (op === "delete") {
-          return { data: null, error: null };
+          return deleteShouldMiss
+            ? { data: null, error: null }
+            : { data: { id: PHRASE_ID }, error: null };
         }
         return {
           data: {
@@ -317,13 +459,44 @@ describe("後台資料層 CRUD 與 RPC", () => {
     const db = createAdminDb(fake.client);
     const listRes = await db.listPhrases({ templateId: null, outcome: "passed" });
     expect(listRes.ok).toBe(true);
-    expect(fake.fromCalls[0].filters).toEqual(
-      expect.arrayContaining([
-        { method: "is", args: ["template_id", null] },
-        { method: "eq", args: ["outcome", "passed"] },
-      ]),
+    expect(fake.fromCalls[0].selectCols).toBe(
+      "id, template_id, outcome, text, is_active",
     );
+    expect(fake.fromCalls[0].filters).toEqual([
+      { method: "is", args: ["template_id", null] },
+      { method: "eq", args: ["outcome", "passed"] },
+      {
+        method: "order",
+        args: ["template_id", { ascending: true, nullsFirst: true }],
+      },
+      { method: "order", args: ["outcome", { ascending: true }] },
+      { method: "order", args: ["text", { ascending: true }] },
+    ]);
 
+    const createRes = await db.createPhrase({
+      templateId: TEMPLATE_ID,
+      outcome: "passed",
+      text: "可以散了",
+      isActive: true,
+    });
+    expect(fake.fromCalls[1].payload).toEqual({
+      template_id: TEMPLATE_ID,
+      outcome: "passed",
+      text: "可以散了",
+      is_active: true,
+    });
+    expect(createRes).toEqual({
+      ok: true,
+      data: {
+        id: PHRASE_ID,
+        templateId: TEMPLATE_ID,
+        outcome: "passed",
+        text: "可以散了",
+        isActive: true,
+      },
+    });
+
+    insertShouldFailFk = true;
     const fkRes = await db.createPhrase({
       templateId: MISSING_ID,
       outcome: "passed",
@@ -348,14 +521,33 @@ describe("後台資料層 CRUD 與 RPC", () => {
       },
     });
 
+    expect(await db.deletePhrase(PHRASE_ID)).toEqual({
+      ok: true,
+      data: { id: PHRASE_ID },
+    });
+
+    deleteShouldMiss = true;
     const deleteMissing = await db.deletePhrase(MISSING_ID);
     expect(deleteMissing).toEqual({ ok: false, reason: "not_found" });
   });
 
-  it("關閉或刪除房間前檢查存在，找不到時回 not_found 且不呼叫寫入函式", async () => {
+  it("關閉或刪除房間由資料庫端過濾存在性，支援大寫 UUID 並回傳小寫 id", async () => {
     const fake = createFakeAdminClient({
-      rpc: (fn) => {
+      rpc: (fn, _params, chainInfo) => {
         if (fn === "admin_list_rooms") {
+          if (chainInfo.terminal === "maybeSingle") {
+            const idFilter = chainInfo.filters.find(
+              (f) => f.method === "eq" && f.args[0] === "id",
+            );
+            const target =
+              typeof idFilter?.args[1] === "string"
+                ? idFilter.args[1].toLowerCase()
+                : null;
+            return {
+              data: target === ROOM_ID ? { id: ROOM_ID } : null,
+              error: null,
+            };
+          }
           return {
             data: [
               {
@@ -409,17 +601,32 @@ describe("後台資料層 CRUD 與 RPC", () => {
     expect(missingDelete).toEqual({ ok: false, reason: "not_found" });
     expect(fake.rpcCalls.some((c) => c.fn === "admin_delete_room")).toBe(false);
 
-    expect(await db.closeRoom(ROOM_ID)).toEqual({
+    expect(await db.closeRoom(ROOM_ID_UPPER)).toEqual({
       ok: true,
       data: { id: ROOM_ID, roomStatus: "closed" },
     });
-    expect(await db.deleteRoom(ROOM_ID)).toEqual({
+    expect(await db.deleteRoom(ROOM_ID_UPPER)).toEqual({
       ok: true,
       data: { id: ROOM_ID },
     });
+
+    const lookupCalls = fake.rpcCalls.filter(
+      (c) => c.fn === "admin_list_rooms" && c.terminal === "maybeSingle",
+    );
+    expect(lookupCalls).toHaveLength(4);
+    expect(lookupCalls[2].selectCols).toBe("id");
+    expect(lookupCalls[2].filters).toEqual([
+      { method: "eq", args: ["id", ROOM_ID_UPPER] },
+    ]);
+    expect(
+      fake.rpcCalls.find((c) => c.fn === "admin_close_room")?.params,
+    ).toEqual({ p_room_id: ROOM_ID });
+    expect(
+      fake.rpcCalls.find((c) => c.fn === "admin_delete_room")?.params,
+    ).toEqual({ p_room_id: ROOM_ID });
   });
 
-  it("數據摘要正確轉換 camelCase 與數值欄位，不含票數", async () => {
+  it("數據摘要正確轉換 camelCase 與數值欄位，異常回傳格式回 internal_error", async () => {
     const fake = createFakeAdminClient({
       rpc: () => ({
         data: {
@@ -439,7 +646,7 @@ describe("後台資料層 CRUD 與 RPC", () => {
               text: "自訂題目",
               uses: 1,
               revealed: 0,
-              pass_rate: null,
+              pass_rate: "",
               avg_seconds_to_reveal: null,
             },
           ],
@@ -475,6 +682,22 @@ describe("後台資料層 CRUD 與 RPC", () => {
         ],
       },
     });
+
+    for (const badData of [
+      [],
+      { bill_rooms: "bad", signal_rooms: 0, questions: [] },
+      { bill_rooms: 1, signal_rooms: 1, questions: "not-array" },
+      { bill_rooms: 1, signal_rooms: 1, questions: [{ uses: "x" }] },
+    ]) {
+      const badFake = createFakeAdminClient({
+        rpc: () => ({ data: badData, error: null }),
+      });
+      const badDb = createAdminDb(badFake.client);
+      expect(await badDb.getStats()).toEqual({
+        ok: false,
+        reason: "internal_error",
+      });
+    }
   });
 });
 
@@ -522,6 +745,12 @@ describe("後台輸入驗證", () => {
         key: "bad_pct",
         text: "題目",
         defaultThresholdPct: 101,
+      }).success,
+    ).toBe(false);
+    expect(
+      createQuestionTemplateBodySchema.safeParse({
+        key: "nul_char",
+        text: "題目\u0000",
       }).success,
     ).toBe(false);
     expect(updateQuestionTemplateBodySchema.safeParse({}).success).toBe(false);
@@ -580,6 +809,16 @@ describe("後台輸入驗證", () => {
     expect(
       parsePhrasesFilter(
         new URL("http://localhost/api/admin/phrases?outcome=maybe"),
+      ),
+    ).toEqual({ ok: false });
+    expect(
+      parsePhrasesFilter(
+        new URL("http://localhost/api/admin/phrases?outcome=passed&outcome=invalid"),
+      ),
+    ).toEqual({ ok: false });
+    expect(
+      parsePhrasesFilter(
+        new URL(`http://localhost/api/admin/phrases?templateId=null&templateId=${TEMPLATE_ID}`),
       ),
     ).toEqual({ ok: false });
   });

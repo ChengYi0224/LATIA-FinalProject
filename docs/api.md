@@ -169,7 +169,7 @@
 
 新增題目模板。
 
-- Body：`{ "key": "a-z0-9_ (1-30)", "text": "1-40 字", "defaultThresholdPct": 50, "isActive": true, "sortOrder": 0 }`（後三欄選填）
+- Body：`{ "key": "a-z0-9_ (1-30)", "text": "1-40 字", "defaultThresholdPct": 50, "isActive": true, "sortOrder": 0 }`（`defaultThresholdPct` 為 `1-100` 整數；後三欄選填，不接受未知欄位）
 - 成功回應（`201`）：`{ "template": { ... } }`
 - 常見錯誤：`400`、`401`、`403`、`409`（`conflict`，`key` 重複）
 
@@ -208,7 +208,7 @@
 
 新增成立或不成立的台詞。
 
-- Body：`{ "templateId": "UUID | null", "outcome": "passed" | "failed", "text": "1-60 字", "isActive": true }`（`templateId` 預設 `null`，`isActive` 預設 `true`）
+- Body：`{ "templateId": "UUID | null", "outcome": "passed" | "failed", "text": "1-60 字", "isActive": true }`（`templateId` 預設 `null`，`isActive` 預設 `true`，不接受未知欄位）
 - 成功回應（`201`）：`{ "phrase": { ... } }`
 - 常見錯誤：`400`（含不存在的 `templateId`）、`401`、`403`
 
@@ -216,9 +216,9 @@
 
 編輯台詞或啟用／停用。至少需帶入一個欄位。
 
-- Body：`templateId`、`outcome`、`text`、`isActive`（皆選填，不接受未知欄位）
+- Body：`templateId`（可為 `null` 代表通用台詞）、`outcome`、`text`、`isActive`（皆選填，不接受未知欄位）
 - 成功回應（`200`）：`{ "phrase": { ... } }`
-- 常見錯誤：`400`、`401`、`403`、`404`
+- 常見錯誤：`400`（含不存在的 `templateId`）、`401`、`403`、`404`
 
 ### `DELETE /api/admin/phrases/[id]`
 

@@ -16,6 +16,9 @@ function trimmedTextSchema(maxLength: number) {
     .transform((value) => value.trim())
     .refine(
       (value) => {
+        if (value.includes("\u0000")) {
+          return false;
+        }
         const len = codePointLength(value);
         return len >= 1 && len <= maxLength;
       },
@@ -83,8 +86,12 @@ export function parsePhrasesFilter(url: URL):
   const filter: { templateId?: string | null; outcome?: "passed" | "failed" } =
     {};
 
-  const rawTemplateId = url.searchParams.get("templateId");
-  if (rawTemplateId !== null) {
+  const rawTemplateIds = url.searchParams.getAll("templateId");
+  if (rawTemplateIds.length > 1) {
+    return { ok: false };
+  }
+  if (rawTemplateIds.length === 1) {
+    const rawTemplateId = rawTemplateIds[0];
     if (rawTemplateId === "null") {
       filter.templateId = null;
     } else if (uuidSchema.safeParse(rawTemplateId).success) {
@@ -94,9 +101,12 @@ export function parsePhrasesFilter(url: URL):
     }
   }
 
-  const rawOutcome = url.searchParams.get("outcome");
-  if (rawOutcome !== null) {
-    const parsedOutcome = questionOutcomeSchema.safeParse(rawOutcome);
+  const rawOutcomes = url.searchParams.getAll("outcome");
+  if (rawOutcomes.length > 1) {
+    return { ok: false };
+  }
+  if (rawOutcomes.length === 1) {
+    const parsedOutcome = questionOutcomeSchema.safeParse(rawOutcomes[0]);
     if (!parsedOutcome.success) {
       return { ok: false };
     }

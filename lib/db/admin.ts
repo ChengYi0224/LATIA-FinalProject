@@ -5,7 +5,10 @@ import {
   type CookieMethodsServer,
   type CookieOptions,
 } from "@supabase/ssr";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  isAuthRetryableFetchError,
+  type SupabaseClient,
+} from "@supabase/supabase-js";
 import { mapPgErrorCode } from "@/lib/db/errors";
 import type {
   AdminDb,
@@ -55,21 +58,6 @@ interface AdminRoomRow {
   revealed_count: number | string;
   created_at: string;
   closed_at: string | null;
-}
-
-interface AdminQuestionStatRow {
-  template_id: string | null;
-  text: string;
-  uses: number | string;
-  revealed: number | string;
-  pass_rate: number | string | null;
-  avg_seconds_to_reveal: number | string | null;
-}
-
-interface AdminStatsRow {
-  bill_rooms: number | string;
-  signal_rooms: number | string;
-  questions: AdminQuestionStatRow[];
 }
 
 interface PendingCookie {
@@ -123,33 +111,78 @@ function toAdminRoomRecord(row: AdminRoomRow): AdminRoomRecord {
   };
 }
 
-function toNullableNumber(value: number | string | null): number | null {
+function toNullableNumber(value: unknown): number | null {
   if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === "string" && value.trim() === "") {
     return null;
   }
   const num = Number(value);
   return Number.isFinite(num) ? num : null;
 }
 
-function toAdminQuestionStatRecord(
-  row: AdminQuestionStatRow,
-): AdminQuestionStatRecord {
+function toNonNegativeInteger(value: unknown): number | null {
+  if (typeof value === "string" && value.trim() === "") {
+    return null;
+  }
+  if (typeof value !== "number" && typeof value !== "string") {
+    return null;
+  }
+  const num = Number(value);
+  return Number.isInteger(num) && num >= 0 ? num : null;
+}
+
+function parseAdminQuestionStatRow(
+  raw: unknown,
+): AdminQuestionStatRecord | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const row = raw as Record<string, unknown>;
+  const uses = toNonNegativeInteger(row.uses);
+  const revealed = toNonNegativeInteger(row.revealed);
+  if (
+    (row.template_id !== null && typeof row.template_id !== "string") ||
+    typeof row.text !== "string" ||
+    uses === null ||
+    revealed === null
+  ) {
+    return null;
+  }
   return {
     templateId: row.template_id,
     text: row.text,
-    uses: Number(row.uses),
-    revealed: Number(row.revealed),
+    uses,
+    revealed,
     passRate: toNullableNumber(row.pass_rate),
     avgSecondsToReveal: toNullableNumber(row.avg_seconds_to_reveal),
   };
 }
 
-function toAdminStatsRecord(row: AdminStatsRow): AdminStatsRecord {
-  return {
-    billRooms: Number(row.bill_rooms),
-    signalRooms: Number(row.signal_rooms),
-    questions: (row.questions ?? []).map(toAdminQuestionStatRecord),
-  };
+function parseAdminStatsRecord(raw: unknown): AdminStatsRecord | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const row = raw as Record<string, unknown>;
+  const billRooms = toNonNegativeInteger(row.bill_rooms);
+  const signalRooms = toNonNegativeInteger(row.signal_rooms);
+  if (billRooms === null || signalRooms === null) {
+    return null;
+  }
+  const rawQuestions = row.questions ?? [];
+  if (!Array.isArray(rawQuestions)) {
+    return null;
+  }
+  const questions: AdminQuestionStatRecord[] = [];
+  for (const item of rawQuestions) {
+    const parsed = parseAdminQuestionStatRow(item);
+    if (!parsed) {
+      return null;
+    }
+    questions.push(parsed);
+  }
+  return { billRooms, signalRooms, questions };
 }
 
 function getPublicSupabaseEnv(): { url: string; publishableKey: string } {
@@ -362,21 +395,25 @@ export function createAdminDb(client: SupabaseClient): AdminDb {
     return { ok: true, data: (data as AdminRoomRow[]).map(toAdminRoomRecord) };
   }
 
-  async function findRoomById(
-    id: string,
-  ): Promise<AdminResult<AdminRoomRecord | null>> {
-    const roomsRes = await listRooms();
-    if (!roomsRes.ok) {
-      return roomsRes;
+  async function findRoomId(id: string): Promise<AdminResult<string | null>> {
+    const { data, error } = await client
+      .rpc("admin_list_rooms")
+      .select("id")
+      .eq("id", id)
+      .maybeSingle<{ id: string }>();
+
+    if (error) {
+      logAdminDbError("admin_list_rooms", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
     }
-    const found = roomsRes.data.find((room) => room.id === id) ?? null;
-    return { ok: true, data: found };
+
+    return { ok: true, data: data?.id ?? null };
   }
 
   async function closeRoom(
     id: string,
   ): Promise<AdminResult<{ id: string; roomStatus: "closed" }>> {
-    const roomRes = await findRoomById(id);
+    const roomRes = await findRoomId(id);
     if (!roomRes.ok) {
       return roomRes;
     }
@@ -384,17 +421,20 @@ export function createAdminDb(client: SupabaseClient): AdminDb {
       return { ok: false, reason: "not_found" };
     }
 
-    const { error } = await client.rpc("admin_close_room", { p_room_id: id });
+    const roomId = roomRes.data;
+    const { error } = await client.rpc("admin_close_room", {
+      p_room_id: roomId,
+    });
     if (error) {
       logAdminDbError("admin_close_room", error.code);
       return { ok: false, reason: mapPgErrorCode(error.code) };
     }
 
-    return { ok: true, data: { id, roomStatus: "closed" } };
+    return { ok: true, data: { id: roomId, roomStatus: "closed" } };
   }
 
   async function deleteRoom(id: string): Promise<AdminResult<{ id: string }>> {
-    const roomRes = await findRoomById(id);
+    const roomRes = await findRoomId(id);
     if (!roomRes.ok) {
       return roomRes;
     }
@@ -402,13 +442,16 @@ export function createAdminDb(client: SupabaseClient): AdminDb {
       return { ok: false, reason: "not_found" };
     }
 
-    const { error } = await client.rpc("admin_delete_room", { p_room_id: id });
+    const roomId = roomRes.data;
+    const { error } = await client.rpc("admin_delete_room", {
+      p_room_id: roomId,
+    });
     if (error) {
       logAdminDbError("admin_delete_room", error.code);
       return { ok: false, reason: mapPgErrorCode(error.code) };
     }
 
-    return { ok: true, data: { id } };
+    return { ok: true, data: { id: roomId } };
   }
 
   async function getStats(): Promise<AdminResult<AdminStatsRecord>> {
@@ -419,11 +462,12 @@ export function createAdminDb(client: SupabaseClient): AdminDb {
       return { ok: false, reason: mapPgErrorCode(error.code) };
     }
 
-    if (!data || typeof data !== "object") {
+    const parsed = parseAdminStatsRecord(data);
+    if (!parsed) {
       return { ok: false, reason: "internal_error" };
     }
 
-    return { ok: true, data: toAdminStatsRecord(data as AdminStatsRow) };
+    return { ok: true, data: parsed };
   }
 
   return {
@@ -451,9 +495,7 @@ export async function openAdminSession(
 
   const client = clientFactory({
     getAll() {
-      return parseCookieHeader(request.headers.get("cookie") ?? "").map(
-        ({ name, value }) => ({ name, value }),
-      );
+      return parseCookieHeader(request.headers.get("cookie") ?? "");
     },
     setAll(cookiesToSet, headers) {
       pendingCookies.push(...cookiesToSet);
@@ -479,8 +521,14 @@ export async function openAdminSession(
     error: authError,
   } = await client.auth.getUser();
 
-  if (authError && typeof authError.status === "number" && authError.status >= 500) {
-    logAdminDbError("getUser", String(authError.status));
+  if (
+    authError &&
+    (isAuthRetryableFetchError(authError) ||
+      authError.status === undefined ||
+      authError.status === 0 ||
+      authError.status >= 500)
+  ) {
+    logAdminDbError("getUser", String(authError.status ?? authError.name));
     return { ok: false, reason: "internal_error", applyCookies };
   }
 
