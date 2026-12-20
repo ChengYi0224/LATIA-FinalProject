@@ -226,6 +226,42 @@ begin
   execute 'reset role';
   if not v_ok then raise exception 'FAIL 24: anon 讀得到台詞'; end if; n := n + 1;
 
+  -- 25 分帳房間 2 人可以建，匿名投票不行，1 人都不行
+  insert into public.rooms (code, name, type, expected_total, owner_key_hash)
+  values ('TESTEE', '兩人分帳', 'bill', 2, repeat('a', 64));
+  n := n + 1;
+  v_ok := false;
+  begin
+    insert into public.rooms (code, name, type, expected_total, owner_key_hash)
+    values ('TESTFF', '一人分帳', 'bill', 1, repeat('a', 64));
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 25: 分帳 1 人應該被擋'; end if; n := n + 1;
+
+  -- 26 預計人數不到 3 人的房間不能有題目
+  v_ok := false;
+  begin
+    insert into public.questions (room_id, text, required_votes)
+    select id, '該散了嗎', 1 from public.rooms where code = 'TESTEE';
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 26: 2 人房間的題目應該被擋'; end if; n := n + 1;
+
+  -- 27 題目文字最長 40 字
+  v_ok := false;
+  begin
+    insert into public.questions (room_id, text, required_votes)
+    values (v_room, repeat('字', 41), 2);
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 27: 41 字的題目應該被擋'; end if;
+  insert into public.questions (room_id, text, required_votes) values (v_room, repeat('字', 40), 2);
+  n := n + 1;
+
+  -- 28 題目模板文字最長 40 字
+  v_ok := false;
+  begin
+    insert into public.question_templates (key, text) values ('zz_long', repeat('字', 41));
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 28: 41 字的模板應該被擋'; end if; n := n + 1;
+
   raise exception 'PASS: % 項檢查全部通過（資料已還原）', n;
 end;
 $$;
