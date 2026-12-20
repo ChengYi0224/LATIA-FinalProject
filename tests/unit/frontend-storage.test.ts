@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   clearRecentRooms,
+  clearSelectedMember,
   generateVoteToken,
   getOrCreateVoteToken,
   pushRecentRoom,
   readOwnerKey,
   readRecentRooms,
+  readSelectedMember,
   readVoteToken,
   saveOwnerKey,
+  saveSelectedMember,
   type StorageLike,
 } from "@/components/client/storage";
 import { isValidVoteToken } from "@/lib/validation/vote";
@@ -73,6 +76,21 @@ describe("前端 localStorage 工具", () => {
 
     saveOwnerKey("P4T9RB", "   ", storage);
     expect(readOwnerKey("P4T9RB", storage)).toBeNull();
+  });
+
+  it("可儲存、讀取與清除分帳房間的選定身分", () => {
+    const storage = createMemoryStorage();
+    saveSelectedMember(" k7m2qx ", "member-1", storage);
+    expect(readSelectedMember("K7M2QX", storage)).toBe("member-1");
+
+    saveSelectedMember("K7M2QX", "member-2", storage);
+    expect(readSelectedMember("K7M2QX", storage)).toBe("member-2");
+
+    clearSelectedMember(" k7m 2qx ", storage);
+    expect(readSelectedMember("K7M2QX", storage)).toBeNull();
+
+    saveSelectedMember("bad", "member-1", storage);
+    expect(readSelectedMember("bad", storage)).toBeNull();
   });
 
   it("最近造訪房間會去重、正規化、保留最新 5 筆並可清除", () => {
