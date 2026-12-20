@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AdminForbiddenScreen } from "@/components/admin-forbidden-screen";
 import { AdminRoomsPanel } from "@/components/admin-rooms-panel";
@@ -20,8 +19,6 @@ import {
 } from "@/components/client/admin-api";
 import type { ApiResult } from "@/components/client/api";
 import { signOutAdmin } from "@/components/client/supabase-browser";
-import { MoreIcon } from "@/components/icons";
-import { Popover } from "@/components/popover";
 import { useToast } from "@/components/toast";
 
 export type AdminTab = "templates" | "rooms" | "stats";
@@ -140,8 +137,7 @@ export function AdminShell({ initialTab = "templates" }: AdminShellProps) {
     }
   };
 
-  const handleSignOut = async (close: () => void) => {
-    close();
+  const handleSignOut = async () => {
     const ok = await signOutAdmin();
     if (!ok) {
       showToast("登出失敗");
@@ -162,65 +158,42 @@ export function AdminShell({ initialTab = "templates" }: AdminShellProps) {
       (activeTab === "stats" && !stats));
 
   return (
-    <div className="flex flex-1 flex-col gap-5 pb-8">
-      <header className="stagger-item flex items-center justify-between gap-3">
-        <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-[var(--text)]">
-          後台
-        </h1>
-        <Popover
-          trigger={<MoreIcon className="h-5 w-5" />}
-          triggerAriaLabel="選單"
-          widthClassName="w-[152px]"
+    <div className="flex flex-1 flex-col gap-5 pb-4">
+      <header className="stagger-item flex items-center justify-between gap-4 border-b border-[var(--line)]">
+        <nav
+          role="tablist"
+          aria-label="後台功能"
+          className="flex items-center gap-4 sm:gap-6"
         >
-          {(close) => (
-            <div className="flex flex-col gap-0.5">
-              <Link
-                href="/"
-                role="menuitem"
-                onClick={close}
-                className="flex h-10 items-center rounded-[var(--r-sm)] px-3 text-[14px] text-[var(--text)] transition-colors hover:bg-[var(--control-hover)]"
-              >
-                首頁
-              </Link>
+          {TABS.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
               <button
+                key={tab.id}
                 type="button"
-                role="menuitem"
-                onClick={() => void handleSignOut(close)}
-                className="action-link-bad flex h-10 items-center rounded-[var(--r-sm)] px-3 text-left text-[14px] transition-colors hover:bg-[var(--control-hover)]"
+                role="tab"
+                aria-selected={active}
+                onClick={() => handleSelectTab(tab.id)}
+                className={`relative py-3 text-[14px] font-medium whitespace-nowrap transition-colors ${
+                  active
+                    ? "text-[var(--text)] after:absolute after:inset-x-0 after:bottom-[-1px] after:h-[2px] after:bg-[var(--text)]"
+                    : "action-link-muted"
+                }`}
               >
-                登出
+                {tab.label}
               </button>
-            </div>
-          )}
-        </Popover>
-      </header>
+            );
+          })}
+        </nav>
 
-      <nav
-        role="tablist"
-        aria-label="後台功能"
-        className="stagger-item flex flex-wrap gap-1.5 rounded-[14px] border border-[var(--line)] bg-[var(--surface)] p-1"
-        style={{ "--i": 1 } as React.CSSProperties}
-      >
-        {TABS.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => handleSelectTab(tab.id)}
-              className={`flex-1 rounded-[10px] px-3 py-2 text-[14px] font-medium whitespace-nowrap transition-all duration-180 active:scale-[0.98] ${
-                active
-                  ? "tab-pill-active shadow-sm"
-                  : "action-link-muted hover:bg-[var(--control)]"
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </nav>
+        <button
+          type="button"
+          onClick={() => void handleSignOut()}
+          className="action-link-muted shrink-0 py-3 text-[14px] whitespace-nowrap transition-colors"
+        >
+          登出
+        </button>
+      </header>
 
       {loadError ? (
         <Banner

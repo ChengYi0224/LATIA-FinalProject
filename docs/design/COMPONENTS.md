@@ -73,7 +73,7 @@
 | PageTransition | [components/page-transition.tsx](../../components/page-transition.tsx) | 頁面外框，整合 React `ViewTransition` 與載入進場動畫，支援 `wide` 寬版容器給後台使用 |
 | AdminLoginScreen | [components/admin-login-screen.tsx](../../components/admin-login-screen.tsx) | 後台 Email 加密碼登入畫面 |
 | AdminForbiddenScreen | [components/admin-forbidden-screen.tsx](../../components/admin-forbidden-screen.tsx) | 已登入但非管理員時的無權限畫面與登出按鈕 |
-| AdminShell | [components/admin-shell.tsx](../../components/admin-shell.tsx) | 後台框架、頁籤切換與「⋯」選單（首頁、登出） |
+| AdminShell | [components/admin-shell.tsx](../../components/admin-shell.tsx) | 後台框架、文字頁籤切換與右上角「登出」按鈕 |
 | AdminTemplatesPanel | [components/admin-templates-panel.tsx](../../components/admin-templates-panel.tsx) | 題目模板與成立／不成立台詞管理面板 |
 | AdminRoomsPanel | [components/admin-rooms-panel.tsx](../../components/admin-rooms-panel.tsx) | 房間清單、狀態篩選、關閉與刪除面板（不含票數） |
 | AdminStatsPanel | [components/admin-stats-panel.tsx](../../components/admin-stats-panel.tsx) | 房間總數與各題目使用次數、成立率、平均揭曉時間統計 |
