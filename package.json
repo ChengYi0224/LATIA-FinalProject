@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "test:e2e": "python tests/e2e/bill_flow.py",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {

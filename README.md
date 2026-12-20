@@ -107,6 +107,20 @@ npm run typecheck
 npm run lint
 ```
 
+### 瀏覽器流程測試（Playwright）
+
+測試分帳建房的每一步（品項、名單、分帳、確認明細）按下一步、畫面上一頁、瀏覽器返回鍵與無條件進位選擇。使用假 API 回應，不連真實資料庫，需先安裝 Python Playwright：
+
+```bash
+npm run test:e2e
+```
+
+若本機已經啟動開發伺服器，可加上 `BASE_URL` 略過自動啟動：
+
+```powershell
+$env:BASE_URL="http://127.0.0.1:3000"; npm run test:e2e
+```
+
 ### 資料庫 SQL 測試
 
 `supabase/tests/` 放的是資料表限制、RLS 權限與資料庫函式的 SQL 測試檔。將檔案整段貼到 Supabase 的 SQL Editor 執行，結尾出現 `PASS` 開頭的訊息代表通過。測試結束會自動透過例外還原，不會留下測試資料。
