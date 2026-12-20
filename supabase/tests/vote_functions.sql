@@ -75,11 +75,27 @@ begin
   if not v_ok then raise exception 'FAIL 6: 答案 maybe 應該被擋'; end if; n := n + 1;
 
   -- 7 投票代號格式不對
+  -- 題目已滿 5 票時，格式錯誤的代號仍然要先被擋
   v_ok := false;
   begin
-    perform public.cast_vote(v_q_edge, 'not-a-hash', 'yes');
+    perform public.cast_vote(v_q, 'not-a-hash', 'yes');
   exception when check_violation then v_ok := true; end;
-  if not v_ok then raise exception 'FAIL 7: 格式不對的代號應該被擋'; end if; n := n + 1;
+  if not v_ok then raise exception 'FAIL 7: 格式不對的代號應該被擋'; end if;
+  v_ok := false;
+  begin
+    perform public.cast_vote(v_q, null, 'yes');
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 7: 空的代號應該被擋'; end if;
+  v_ok := false;
+  begin
+    perform public.withdraw_vote(v_q, null);
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 7: 取消時空的代號應該被擋'; end if;
+  v_ok := false;
+  begin
+    perform public.cast_vote(v_q, t6, null);
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 7: 空的答案應該被擋'; end if; n := n + 1;
 
   -- 8 少於 3 票不能揭曉
   perform public.cast_vote(v_q_short, t1, 'yes');
