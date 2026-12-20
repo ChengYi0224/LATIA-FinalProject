@@ -298,8 +298,24 @@ function parseReceiptCsv(text: string): ParseReceiptResult {
   return buildSuccess("csv", items, receiptTotal);
 }
 
+const CURLY_DOUBLE_QUOTE = /[\u201C\u201D\u201E\u201F\u2033\uFF02]/;
+const CURLY_DOUBLE_QUOTES = new RegExp(CURLY_DOUBLE_QUOTE.source, "g");
+
 /** 解析貼上或上傳的 JSON／CSV 收據文字，僅回傳預覽結果與加總是否不符。 */
 export function parseReceiptInput(
+  raw: string,
+  format?: "json" | "csv",
+): ParseReceiptResult {
+  const result = parseReceiptAsIs(raw, format);
+  if (result.ok || !CURLY_DOUBLE_QUOTE.test(raw)) {
+    return result;
+  }
+  // 手機輸入法常把引號換成彎引號，原文解析失敗時換成直引號再試一次。
+  const straightened = parseReceiptAsIs(raw.replace(CURLY_DOUBLE_QUOTES, "\""), format);
+  return straightened.ok ? straightened : result;
+}
+
+function parseReceiptAsIs(
   raw: string,
   format?: "json" | "csv",
 ): ParseReceiptResult {

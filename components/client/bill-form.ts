@@ -69,7 +69,8 @@ export interface BillFieldErrors {
 export const RECEIPT_PROMPT = `請把這張收據的品項與價格整理成 JSON，不要加任何說明文字。
 格式：
 {"items":[{"name":"品項名稱","price":整數元}],"total":收據總額整數}
-價格與總額只填整數元；如果收據沒有總額，請省略 total。`;
+價格與總額只填整數元；如果收據沒有總額，請省略 total。
+引號一律用英文的直引號 "，不要用中文的彎引號 “ ”。`;
 
 const INTEGER_PATTERN = /^[0-9]+$/;
 const BANK_CODE_PATTERN = /^[0-9]{3}$/;
