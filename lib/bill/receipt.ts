@@ -29,9 +29,9 @@ const CSV_HEADER_NAMES = new Set(["name", "item", "品項", "名稱"]);
 const CSV_HEADER_PRICES = new Set(["price", "amount", "價格", "金額", "單價"]);
 const CSV_TOTAL_LABELS = new Set(["total", "總計", "合計", "總額"]);
 
-function parsePriceInteger(raw: unknown): number | null {
+function parsePriceInteger(raw: unknown, max: number): number | null {
   if (typeof raw === "number") {
-    if (!Number.isInteger(raw) || raw < ITEM_PRICE_MIN || raw > ITEM_PRICE_MAX) {
+    if (!Number.isSafeInteger(raw) || raw < ITEM_PRICE_MIN || raw > max) {
       return null;
     }
     return raw;
@@ -42,7 +42,7 @@ function parsePriceInteger(raw: unknown): number | null {
       return null;
     }
     const parsed = Number(trimmed);
-    if (!Number.isSafeInteger(parsed) || parsed < ITEM_PRICE_MIN || parsed > ITEM_PRICE_MAX) {
+    if (!Number.isSafeInteger(parsed) || parsed < ITEM_PRICE_MIN || parsed > max) {
       return null;
     }
     return parsed;
@@ -105,7 +105,7 @@ function parseReceiptJson(text: string): ParseReceiptResult {
     const obj = parsed as Record<string, unknown>;
     rawItems = obj.items;
     if (obj.total !== undefined && obj.total !== null) {
-      const parsedTotal = parsePriceInteger(obj.total);
+      const parsedTotal = parsePriceInteger(obj.total, Number.MAX_SAFE_INTEGER);
       if (parsedTotal === null) {
         return {
           ok: false,
@@ -144,7 +144,7 @@ function parseReceiptJson(text: string): ParseReceiptResult {
     }
     const record = entry as Record<string, unknown>;
     const name = parseItemName(record.name);
-    const price = parsePriceInteger(record.price);
+    const price = parsePriceInteger(record.price, ITEM_PRICE_MAX);
     if (name === null || price === null) {
       return {
         ok: false,
@@ -163,6 +163,8 @@ function parseCsvLine(line: string): string[] | null {
   const fields: string[] = [];
   let current = "";
   let inQuotes = false;
+  let closedQuote = false;
+  let hasFieldChars = false;
 
   for (let i = 0; i < line.length; i += 1) {
     const ch = line[i];
@@ -173,6 +175,7 @@ function parseCsvLine(line: string): string[] | null {
           i += 1;
         } else {
           inQuotes = false;
+          closedQuote = true;
         }
       } else {
         current += ch;
@@ -180,16 +183,34 @@ function parseCsvLine(line: string): string[] | null {
       continue;
     }
 
-    if (ch === "\"") {
-      if (current.length > 0) {
+    if (closedQuote) {
+      if (ch === ",") {
+        fields.push(current);
+        current = "";
+        closedQuote = false;
+        hasFieldChars = false;
+      } else if (ch !== " " && ch !== "\t") {
         return null;
       }
+      continue;
+    }
+
+    if (ch === "\"") {
+      if (hasFieldChars) {
+        return null;
+      }
+      current = "";
       inQuotes = true;
+      hasFieldChars = true;
     } else if (ch === ",") {
       fields.push(current);
       current = "";
+      hasFieldChars = false;
     } else {
       current += ch;
+      if (ch !== " " && ch !== "\t") {
+        hasFieldChars = true;
+      }
     }
   }
 
@@ -240,7 +261,15 @@ function parseReceiptCsv(text: string): ParseReceiptResult {
 
     const trimmedName = rawName.trim();
     if (CSV_TOTAL_LABELS.has(trimmedName.toLowerCase())) {
-      const parsedTotal = parsePriceInteger(rawPrice);
+      if (receiptTotal !== null) {
+        return {
+          ok: false,
+          error: "invalid_total",
+          message: `第 ${lineNo} 行有重複的總計列`,
+          line: lineNo,
+        };
+      }
+      const parsedTotal = parsePriceInteger(rawPrice, Number.MAX_SAFE_INTEGER);
       if (parsedTotal === null) {
         return {
           ok: false,
@@ -254,7 +283,7 @@ function parseReceiptCsv(text: string): ParseReceiptResult {
     }
 
     const name = parseItemName(rawName);
-    const price = parsePriceInteger(rawPrice);
+    const price = parsePriceInteger(rawPrice, ITEM_PRICE_MAX);
     if (name === null || price === null) {
       return {
         ok: false,
@@ -274,8 +303,9 @@ export function parseReceiptInput(
   raw: string,
   format?: "json" | "csv",
 ): ParseReceiptResult {
-  const cleaned = raw.replace(/^\uFEFF/, "").trim();
-  if (cleaned.length === 0) {
+  const withoutBom = raw.replace(/^\uFEFF/, "");
+  const trimmed = withoutBom.trim();
+  if (trimmed.length === 0) {
     return {
       ok: false,
       error: "empty",
@@ -283,11 +313,24 @@ export function parseReceiptInput(
     };
   }
 
-  const detectedFormat =
-    format ??
-    (cleaned.startsWith("{") || cleaned.startsWith("[") ? "json" : "csv");
+  if (format === "json") {
+    return parseReceiptJson(trimmed);
+  }
+  if (format === "csv") {
+    return parseReceiptCsv(withoutBom);
+  }
 
-  return detectedFormat === "json"
-    ? parseReceiptJson(cleaned)
-    : parseReceiptCsv(cleaned);
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    const jsonResult = parseReceiptJson(trimmed);
+    if (jsonResult.ok) {
+      return jsonResult;
+    }
+    const csvResult = parseReceiptCsv(withoutBom);
+    if (csvResult.ok) {
+      return csvResult;
+    }
+    return jsonResult;
+  }
+
+  return parseReceiptCsv(withoutBom);
 }

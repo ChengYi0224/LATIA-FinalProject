@@ -110,4 +110,66 @@ describe("收據匯入解析與驗證", () => {
       error: "invalid_total",
     });
   });
+
+  it("支援總額超過單品項上限 100000 的合法大額收據", () => {
+    const jsonRes = parseReceiptInput(
+      JSON.stringify({
+        items: [
+          { name: "包場主餐", price: 80000 },
+          { name: "酒水", price: 50000 },
+        ],
+        total: 130000,
+      }),
+    );
+    expect(jsonRes).toEqual({
+      ok: true,
+      format: "json",
+      items: [
+        { name: "包場主餐", price: 80000 },
+        { name: "酒水", price: 50000 },
+      ],
+      itemsTotal: 130000,
+      receiptTotal: 130000,
+      totalMismatch: false,
+    });
+
+    const csvRes = parseReceiptInput("包場主餐,80000\n酒水,50000\n總計,130000\n");
+    expect(csvRes.ok).toBe(true);
+    if (csvRes.ok) {
+      expect(csvRes.receiptTotal).toBe(130000);
+      expect(csvRes.totalMismatch).toBe(false);
+    }
+  });
+
+  it("擋下 CSV 關引號後接亂碼、重複總計列，保留原始錯誤行號，並相容 [ 開頭品名", () => {
+    expect(parseReceiptInput('"起司三明治"亂碼,120')).toMatchObject({
+      ok: false,
+      error: "invalid_format",
+      line: 1,
+    });
+
+    expect(parseReceiptInput("拉麵,200\n合計,200\n總計,300")).toMatchObject({
+      ok: false,
+      error: "invalid_total",
+      line: 3,
+    });
+
+    expect(parseReceiptInput("\n\n品項,價格\n拉麵,abc")).toMatchObject({
+      ok: false,
+      error: "invalid_item",
+      line: 4,
+    });
+
+    expect(parseReceiptInput("[特價]起司拉麵,220\n紅茶,30")).toEqual({
+      ok: true,
+      format: "csv",
+      items: [
+        { name: "[特價]起司拉麵", price: 220 },
+        { name: "紅茶", price: 30 },
+      ],
+      itemsTotal: 250,
+      receiptTotal: null,
+      totalMismatch: false,
+    });
+  });
 });
