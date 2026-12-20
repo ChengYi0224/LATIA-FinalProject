@@ -1,0 +1,65 @@
+import { getMyVote, getQuestionsByRoom } from "@/lib/db/vote";
+import type { VoteAnswer } from "@/lib/validation/vote";
+import {
+  dbErrorResponse,
+  jsonResponse,
+  readOptionalVoteTokenHash,
+  resolveRoom,
+  toPublicRoomDto,
+} from "@/lib/vote/http";
+
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ code: string }> },
+) {
+  const { code } = await params;
+  const tokenCheck = readOptionalVoteTokenHash(request);
+  if (!tokenCheck.ok) {
+    return tokenCheck.response;
+  }
+
+  const roomCheck = await resolveRoom(code);
+  if (!roomCheck.ok) {
+    return roomCheck.response;
+  }
+
+  const questionsRes = await getQuestionsByRoom(roomCheck.room.id);
+  if (!questionsRes.ok) {
+    return dbErrorResponse(questionsRes.reason);
+  }
+
+  const questions = [];
+  for (const question of questionsRes.questions) {
+    let myAnswer: VoteAnswer | null = null;
+    if (tokenCheck.tokenHash !== null) {
+      const voteRes = await getMyVote(question.id, tokenCheck.tokenHash);
+      if (!voteRes.ok) {
+        return dbErrorResponse(voteRes.reason);
+      }
+      myAnswer = voteRes.answer;
+    }
+
+    if (question.status === "revealed") {
+      questions.push({
+        id: question.id,
+        text: question.text,
+        status: question.status,
+        outcome: question.outcome,
+        closingText: question.closingText,
+        myAnswer,
+      });
+    } else {
+      questions.push({
+        id: question.id,
+        text: question.text,
+        status: question.status,
+        myAnswer,
+      });
+    }
+  }
+
+  return jsonResponse({
+    room: toPublicRoomDto(roomCheck.room),
+    questions,
+  });
+}
