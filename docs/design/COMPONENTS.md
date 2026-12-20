@@ -70,6 +70,12 @@
 | QuestionDraftList | [components/question-draft-list.tsx](../../components/question-draft-list.tsx) | 題目草稿與模板篩選選單，共用在匿名投票建房與分帳額外選項 |
 | BillItemsTable / BillPaymentInfo | [components/bill-view.tsx](../../components/bill-view.tsx) | 帳單明細表（兩欄房主版與三欄付錢的人版）與分開複製的付款資訊，共用在房間頁與房主頁 |
 | BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（站內導覽優先 `router.back()`，直接開網址則回退並搭配 `nav-back` 轉場動畫） |
-| PageTransition | [components/page-transition.tsx](../../components/page-transition.tsx) | 頁面外框，整合 React `ViewTransition` 與載入進場動畫 |
+| PageTransition | [components/page-transition.tsx](../../components/page-transition.tsx) | 頁面外框，整合 React `ViewTransition` 與載入進場動畫，支援 `wide` 寬版容器給後台使用 |
+| AdminLoginScreen | [components/admin-login-screen.tsx](../../components/admin-login-screen.tsx) | 後台 Email 加密碼登入畫面 |
+| AdminForbiddenScreen | [components/admin-forbidden-screen.tsx](../../components/admin-forbidden-screen.tsx) | 已登入但非管理員時的無權限畫面與登出按鈕 |
+| AdminShell | [components/admin-shell.tsx](../../components/admin-shell.tsx) | 後台框架、頁籤切換與「⋯」選單（首頁、登出） |
+| AdminTemplatesPanel | [components/admin-templates-panel.tsx](../../components/admin-templates-panel.tsx) | 題目模板與成立／不成立台詞管理面板 |
+| AdminRoomsPanel | [components/admin-rooms-panel.tsx](../../components/admin-rooms-panel.tsx) | 房間清單、狀態篩選、關閉與刪除面板（不含票數） |
+| AdminStatsPanel | [components/admin-stats-panel.tsx](../../components/admin-stats-panel.tsx) | 房間總數與各題目使用次數、成立率、平均揭曉時間統計 |
 | QrCode | [components/qr-code.tsx](../../components/qr-code.tsx) | 依據 [components/client/qr.ts](../../components/client/qr.ts) 繪製可掃描的 SVG QR code |
 | Icons | [components/icons.tsx](../../components/icons.tsx) | 統一線寬的 SVG 圖示集合（含平分與按比例切換圖示） |

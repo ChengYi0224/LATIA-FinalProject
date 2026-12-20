@@ -3,6 +3,7 @@ import { ViewTransition, type ReactNode } from "react";
 interface PageTransitionProps {
   children: ReactNode;
   className?: string;
+  wide?: boolean;
 }
 
 /**
@@ -11,7 +12,9 @@ interface PageTransitionProps {
 export function PageTransition({
   children,
   className = "",
+  wide = false,
 }: PageTransitionProps) {
+  const shellClass = wide ? "app-shell app-shell--wide" : "app-shell";
   return (
     <ViewTransition
       enter={{
@@ -26,7 +29,7 @@ export function PageTransition({
       }}
       default="none"
     >
-      <main className={`app-shell page-enter ${className}`}>{children}</main>
+      <main className={`${shellClass} page-enter ${className}`}>{children}</main>
     </ViewTransition>
   );
 }
