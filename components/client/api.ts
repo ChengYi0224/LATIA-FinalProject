@@ -285,23 +285,6 @@ export function castVote(
   );
 }
 
-export function withdrawVote(
-  rawCode: string,
-  questionId: string,
-  voteToken: string,
-): Promise<ApiResult<VoteMutationResponseDto>> {
-  const code = normalizeRoomCode(rawCode);
-  return apiFetch<VoteMutationResponseDto>(
-    `/api/rooms/${encodeURIComponent(code)}/questions/${encodeURIComponent(questionId)}/vote`,
-    {
-      method: "DELETE",
-      headers: {
-        "x-vote-token": voteToken,
-      },
-    },
-  );
-}
-
 export function fetchManageRoom(
   rawCode: string,
   ownerKey: string,
