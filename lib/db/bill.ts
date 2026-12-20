@@ -1,0 +1,281 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { mapPgErrorCode } from "@/lib/db/errors";
+import { getServiceRoleClient } from "@/lib/db/supabase";
+import type { DbErrorResult, DbMutationFailure, RoomStatus, SplitMode } from "@/lib/db/types";
+
+export interface MemberRecord {
+  id: string;
+  roomId: string;
+  name: string;
+  paidAt: string | null;
+}
+
+export interface ItemShareRecord {
+  itemId: string;
+  memberId: string;
+  weight: number;
+}
+
+export interface ItemRecord {
+  id: string;
+  roomId: string;
+  name: string;
+  price: number;
+  splitMode: SplitMode;
+  sortOrder: number;
+}
+
+export interface BillDataRecord {
+  serviceFeePct: number;
+  paymentBankCode: string | null;
+  paymentAccount: string | null;
+  payerMemberId: string | null;
+  members: MemberRecord[];
+  items: ItemRecord[];
+  shares: ItemShareRecord[];
+}
+
+export type BillQueryResult =
+  | { ok: true; bill: BillDataRecord }
+  | DbErrorResult;
+
+export type CloseRoomResult =
+  | { ok: true; status: "closed"; closedAt: string | null }
+  | { ok: false; reason: DbMutationFailure };
+
+export type UpdateMemberPaidResult =
+  | { ok: true; member: MemberRecord }
+  | { ok: false; reason: DbMutationFailure };
+
+export interface BillDb {
+  getBillByRoom(roomId: string): Promise<BillQueryResult>;
+  closeRoom(roomId: string): Promise<CloseRoomResult>;
+  setMemberPaid(
+    roomId: string,
+    memberId: string,
+    paid: boolean,
+  ): Promise<UpdateMemberPaidResult>;
+}
+
+interface RoomBillRow {
+  service_fee_pct: number | string;
+  payment_bank_code: string | null;
+  payment_account: string | null;
+  payer_member_id: string | null;
+}
+
+interface MemberRow {
+  id: string;
+  room_id: string;
+  name: string;
+  paid_at: string | null;
+}
+
+interface ItemRow {
+  id: string;
+  room_id: string;
+  name: string;
+  price: number;
+  split_mode: SplitMode;
+  sort_order: number;
+}
+
+interface ItemShareRow {
+  item_id: string;
+  member_id: string;
+  weight: number;
+}
+
+interface RoomStatusRow {
+  status: RoomStatus;
+  closed_at: string | null;
+}
+
+function logDbError(operation: string, code: string | undefined): void {
+  console.error(`[db:${operation}] error code=${code ?? "unknown"}`);
+}
+
+function toMemberRecord(row: MemberRow): MemberRecord {
+  return {
+    id: row.id,
+    roomId: row.room_id,
+    name: row.name,
+    paidAt: row.paid_at,
+  };
+}
+
+function toItemRecord(row: ItemRow): ItemRecord {
+  return {
+    id: row.id,
+    roomId: row.room_id,
+    name: row.name,
+    price: row.price,
+    splitMode: row.split_mode,
+    sortOrder: row.sort_order,
+  };
+}
+
+/** 建立分帳資料層實例。未傳入 client 時使用伺服器 service role 連線。 */
+export function createBillDb(client?: SupabaseClient): BillDb {
+  const resolveClient = () => client ?? getServiceRoleClient();
+
+  async function getBillByRoom(roomId: string): Promise<BillQueryResult> {
+    const supabase = resolveClient();
+
+    const { data: roomRow, error: roomError } = await supabase
+      .from("rooms")
+      .select("service_fee_pct, payment_bank_code, payment_account, payer_member_id")
+      .eq("id", roomId)
+      .maybeSingle<RoomBillRow>();
+
+    if (roomError) {
+      logDbError("getBillByRoom.rooms", roomError.code);
+      return { ok: false, reason: mapPgErrorCode(roomError.code) };
+    }
+    if (!roomRow) {
+      return { ok: false, reason: "not_found" };
+    }
+
+    const { data: memberRows, error: memberError } = await supabase
+      .from("members")
+      .select("id, room_id, name, paid_at")
+      .eq("room_id", roomId)
+      .order("id", { ascending: true })
+      .returns<MemberRow[]>();
+
+    if (memberError) {
+      logDbError("getBillByRoom.members", memberError.code);
+      return { ok: false, reason: mapPgErrorCode(memberError.code) };
+    }
+
+    const { data: itemRows, error: itemError } = await supabase
+      .from("items")
+      .select("id, room_id, name, price, split_mode, sort_order")
+      .eq("room_id", roomId)
+      .order("sort_order", { ascending: true })
+      .returns<ItemRow[]>();
+
+    if (itemError) {
+      logDbError("getBillByRoom.items", itemError.code);
+      return { ok: false, reason: mapPgErrorCode(itemError.code) };
+    }
+
+    const items = (itemRows ?? []).map(toItemRecord);
+    let shares: ItemShareRecord[] = [];
+
+    if (items.length > 0) {
+      const { data: shareRows, error: shareError } = await supabase
+        .from("item_shares")
+        .select("item_id, member_id, weight")
+        .in(
+          "item_id",
+          items.map((item) => item.id),
+        )
+        .returns<ItemShareRow[]>();
+
+      if (shareError) {
+        logDbError("getBillByRoom.item_shares", shareError.code);
+        return { ok: false, reason: mapPgErrorCode(shareError.code) };
+      }
+
+      shares = (shareRows ?? []).map((row) => ({
+        itemId: row.item_id,
+        memberId: row.member_id,
+        weight: row.weight,
+      }));
+    }
+
+    const serviceFeePct = Number(roomRow.service_fee_pct);
+    if (!Number.isFinite(serviceFeePct)) {
+      return { ok: false, reason: "internal_error" };
+    }
+
+    return {
+      ok: true,
+      bill: {
+        serviceFeePct,
+        paymentBankCode: roomRow.payment_bank_code,
+        paymentAccount: roomRow.payment_account,
+        payerMemberId: roomRow.payer_member_id,
+        members: (memberRows ?? []).map(toMemberRecord),
+        items,
+        shares,
+      },
+    };
+  }
+
+  async function closeRoom(roomId: string): Promise<CloseRoomResult> {
+    const supabase = resolveClient();
+    const { data, error } = await supabase
+      .from("rooms")
+      .update({ status: "closed", closed_at: new Date().toISOString() })
+      .eq("id", roomId)
+      .eq("status", "open")
+      .select("status, closed_at")
+      .maybeSingle<RoomStatusRow>();
+
+    if (error) {
+      logDbError("closeRoom", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+
+    if (data) {
+      return { ok: true, status: "closed", closedAt: data.closed_at };
+    }
+
+    // 房間可能已經關閉，查詢既有狀態以保持等冪且不覆蓋 closed_at
+    const { data: existing, error: readError } = await supabase
+      .from("rooms")
+      .select("status, closed_at")
+      .eq("id", roomId)
+      .maybeSingle<RoomStatusRow>();
+
+    if (readError) {
+      logDbError("closeRoom.readExisting", readError.code);
+      return { ok: false, reason: mapPgErrorCode(readError.code) };
+    }
+
+    if (!existing) {
+      return { ok: false, reason: "not_found" };
+    }
+
+    return { ok: true, status: "closed", closedAt: existing.closed_at };
+  }
+
+  async function setMemberPaid(
+    roomId: string,
+    memberId: string,
+    paid: boolean,
+  ): Promise<UpdateMemberPaidResult> {
+    const { data, error } = await resolveClient()
+      .from("members")
+      .update({ paid_at: paid ? new Date().toISOString() : null })
+      .eq("id", memberId)
+      .eq("room_id", roomId)
+      .select("id, room_id, name, paid_at")
+      .maybeSingle<MemberRow>();
+
+    if (error) {
+      logDbError("setMemberPaid", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+
+    if (!data) {
+      return { ok: false, reason: "not_found" };
+    }
+
+    return { ok: true, member: toMemberRecord(data) };
+  }
+
+  return {
+    getBillByRoom,
+    closeRoom,
+    setMemberPaid,
+  };
+}
+
+const defaultBillDb = createBillDb();
+
+export const getBillByRoom = defaultBillDb.getBillByRoom;
+export const closeRoom = defaultBillDb.closeRoom;
+export const setMemberPaid = defaultBillDb.setMemberPaid;

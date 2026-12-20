@@ -1,3 +1,5 @@
+import { buildPublicBillDto } from "@/lib/bill/http";
+import { getBillByRoom } from "@/lib/db/bill";
 import { getMyVote, getQuestionsByRoom } from "@/lib/db/vote";
 import type { VoteAnswer } from "@/lib/validation/vote";
 import {
@@ -56,6 +58,26 @@ export async function GET(
         myAnswer,
       });
     }
+  }
+
+  if (roomCheck.room.type === "bill") {
+    const billRes = await getBillByRoom(roomCheck.room.id);
+    if (!billRes.ok) {
+      return dbErrorResponse(billRes.reason);
+    }
+
+    let bill;
+    try {
+      bill = buildPublicBillDto(billRes.bill);
+    } catch {
+      return jsonResponse({ error: "internal_error" }, 500);
+    }
+
+    return jsonResponse({
+      room: toPublicRoomDto(roomCheck.room),
+      questions,
+      bill,
+    });
   }
 
   return jsonResponse({

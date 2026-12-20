@@ -28,7 +28,7 @@
 
 ### `GET /api/rooms/[code]`
 
-讀取房間狀態、題目清單與自己的答案。目前僅回傳基本房間與題目欄位，分帳欄位見下方尚未實作清單。
+讀取房間狀態、題目清單與自己的答案。房間類型為 `bill` 時會額外回傳 `bill` 帳單欄位（`signal` 房間不含 `bill`）。
 
 - 選填 Header：`x-vote-token`（未帶時 `myAnswer` 一律為 `null`；有帶但格式錯誤回 `400`）
 - 成功回應（`200`）：
@@ -57,6 +57,34 @@
       "myAnswer": null
     }
   ]
+}
+```
+
+- `room.type` 為 `"bill"` 時額外包含：
+
+```json
+{
+  "bill": {
+    "members": [
+      { "id": "30000000-0000-0000-0000-000000000001", "name": "A", "isPayer": true, "paidAt": null, "amount": 132 }
+    ],
+    "items": [
+      {
+        "id": "40000000-0000-0000-0000-000000000001",
+        "name": "飲料",
+        "price": 180,
+        "splitMode": "ratio",
+        "shares": { "30000000-0000-0000-0000-000000000001": 120 },
+        "weights": { "30000000-0000-0000-0000-000000000001": 4 }
+      }
+    ],
+    "payerMemberId": "30000000-0000-0000-0000-000000000001",
+    "serviceFeePct": 10,
+    "payment": { "bankCode": "812", "account": "1234567890" },
+    "subtotal": 180,
+    "serviceFee": 18,
+    "total": 198
+  }
 }
 ```
 
@@ -117,6 +145,7 @@
 ```
 
 - 雙盲約束：不包含 `expectedTotal`、`requiredVotes`、`yes`/`no` 人數或他人的答案。揭曉後的題目不含 `turnout`。
+- 房間類型為 `"bill"` 時額外回傳與 `GET /api/rooms/[code]` 相同結構的 `bill` 欄位（含每人負擔金額、付款人標記 `isPayer` 與已收款時間 `paidAt`）。`"signal"` 房間不含 `bill`。
 - 常見錯誤：`400`、`403`、`404`
 
 ### `POST /api/rooms/[code]/manage/questions/[id]/reveal`
@@ -137,6 +166,41 @@
 
 - 雙盲約束：不包含票數、總人數或揭曉時間。
 - 常見錯誤：`403`、`404`、`409`（`not_enough`、`room_closed`）
+
+### `POST /api/rooms/[code]/manage/close`
+
+房主關閉房間。關閉後仍可讀取帳單與狀態，但不能再投票、取消或揭曉未揭曉題目。重複關閉具等冪性，不會覆蓋原本的 `closedAt`。
+
+- 必填 Header：`x-owner-key`
+- 成功回應（`200`）：
+
+```json
+{
+  "status": "closed",
+  "closedAt": "2026-12-20T13:00:00.000Z"
+}
+```
+
+- 常見錯誤：`403`、`404`
+
+### `PATCH /api/rooms/[code]/manage/members/[id]`
+
+房主勾選或取消某位成員已收到款項。
+
+- 必填 Header：`x-owner-key`
+- Body：`{ "paid": boolean }`
+- 成功回應（`200`）：
+
+```json
+{
+  "id": "30000000-0000-0000-0000-000000000002",
+  "name": "B",
+  "paidAt": "2026-12-20T13:05:00.000Z"
+}
+```
+
+- `paid` 為 `false` 時 `paidAt` 為 `null`。
+- 常見錯誤：`400`、`403`、`404`（成員不存在、格式錯誤或不屬於該房間）
 
 ## 後台端點（`/api/admin/*`）
 
@@ -297,6 +361,3 @@
 ## 尚未實作的端點
 
 - `POST /api/rooms`（建房）
-- `GET /api/rooms/[code]` 與 `GET /api/rooms/[code]/manage` 的分帳欄位
-- `POST /api/rooms/[code]/manage/close`（關閉房間）
-- `PATCH /api/rooms/[code]/manage/members/[id]`（勾選已收到）
