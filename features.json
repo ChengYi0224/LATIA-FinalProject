@@ -32,7 +32,7 @@
     {"id":"B07","category":"分帳","priority":"must","description":"一個品項所有人份數都是 0 時被擋下","steps":["全部調成 0","儲存被擋下並提示"],"test":"auto","passes":true},
     {"id":"B08","category":"分帳","priority":"must","description":"平分計算正確，300 元三人各 100 元","steps":["呼叫計算函式","每人 100"],"test":"auto","passes":true},
     {"id":"B09","category":"分帳","priority":"must","description":"按比例計算正確，180 元 4:1:1 是 120、30、30","steps":["呼叫計算函式","得到 120、30、30"],"test":"auto","passes":true},
-    {"id":"B10","category":"分帳","priority":"must","description":"每個人四捨五入到元，付款人吸收差額，全部人金額加總等於總額","steps":["100 元三人平分","其他人各 33，付款人 34","加總 100"],"test":"auto","passes":false},
+    {"id":"B10","category":"分帳","priority":"must","description":"每個人四捨五入到元，付款人吸收差額，全部人金額加總等於總額","steps":["100 元三人平分","其他人各 33，付款人 34","加總 100"],"test":"auto","passes":true},
     {"id":"B11","category":"分帳","priority":"should","description":"服務費預設不勾，勾選後每個人的金額加上該百分比，加總仍等於含服務費的總額","steps":["不勾時沒有服務費","勾選填 10","每人金額多 10%"],"test":"auto","passes":true},
     {"id":"B12","category":"分帳","priority":"must","description":"AI 讀收據、額外選項裡的每一項（服務費、匿名投票、付款資訊）預設都是收起來的","steps":["進入各畫面","這四個區塊預設收起","點開或打開開關才出現內容"],"test":"manual","passes":true},
     {"id":"B13","category":"分帳","priority":"must","description":"分帳可以勾選附上暗號，展開後設定題目和門檻，預計人數等於名單人數","steps":["打開附上暗號","選題目與門檻","儲存後房間有該題目"],"test":"auto","passes":true},
