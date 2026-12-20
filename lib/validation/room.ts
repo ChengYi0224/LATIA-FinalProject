@@ -1,0 +1,255 @@
+import { z } from "zod";
+import { uuidSchema } from "@/lib/validation/vote";
+
+export const ROOM_NAME_MAX_LENGTH = 40;
+export const QUESTION_TEXT_MAX_LENGTH = 40;
+export const MEMBER_NAME_MAX_LENGTH = 12;
+export const ITEM_NAME_MAX_LENGTH = 40;
+export const ITEM_PRICE_MIN = 0;
+export const ITEM_PRICE_MAX = 100000;
+export const SHARE_WEIGHT_MIN = 0;
+export const SHARE_WEIGHT_MAX = 99;
+export const EXPECTED_TOTAL_MAX = 200;
+export const MIN_SIGNAL_MEMBERS = 3;
+export const MIN_BILL_MEMBERS = 2;
+export const MIN_QUESTION_MEMBERS = 3;
+export const SERVICE_FEE_MIN = 0;
+export const SERVICE_FEE_MAX = 100;
+
+const BANK_CODE_PATTERN = /^[0-9]{3}$/;
+const BANK_ACCOUNT_PATTERN = /^[0-9]{4,20}$/;
+
+/** 將百分比門檻（1 到 100）換算成成立人數，採無條件進位。 */
+export function calculateRequiredVotes(
+  expectedTotal: number,
+  thresholdPct: number,
+): number {
+  return Math.floor((expectedTotal * thresholdPct + 99) / 100);
+}
+
+const roomNameSchema = z
+  .string()
+  .transform((value) => value.trim())
+  .pipe(z.string().min(1).max(ROOM_NAME_MAX_LENGTH));
+
+const memberNameSchema = z
+  .string()
+  .transform((value) => value.trim())
+  .pipe(z.string().min(1).max(MEMBER_NAME_MAX_LENGTH));
+
+const itemNameSchema = z
+  .string()
+  .transform((value) => value.trim())
+  .pipe(z.string().min(1).max(ITEM_NAME_MAX_LENGTH));
+
+const questionTextSchema = z
+  .string()
+  .transform((value) => value.trim())
+  .pipe(z.string().min(1).max(QUESTION_TEXT_MAX_LENGTH));
+
+const serviceFeePctSchema = z
+  .number()
+  .finite()
+  .min(SERVICE_FEE_MIN)
+  .max(SERVICE_FEE_MAX)
+  .refine(
+    (value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-9,
+    "serviceFeePct must have at most 2 decimal places",
+  );
+
+export const paymentInfoSchema = z.object({
+  bankCode: z.string().regex(BANK_CODE_PATTERN),
+  account: z.string().regex(BANK_ACCOUNT_PATTERN),
+});
+
+export type PaymentInfo = z.infer<typeof paymentInfoSchema>;
+
+export const roomQuestionInputSchema = z
+  .object({
+    templateId: uuidSchema.nullable().optional(),
+    text: questionTextSchema.optional(),
+    requiredVotes: z.number().int().min(1).max(EXPECTED_TOTAL_MAX).optional(),
+    thresholdPct: z.number().int().min(1).max(100).optional(),
+  })
+  .superRefine((value, ctx) => {
+    const hasTemplate =
+      typeof value.templateId === "string" && value.templateId.length > 0;
+    const hasText = typeof value.text === "string" && value.text.length > 0;
+
+    if (!hasTemplate && !hasText) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Question requires either templateId or text",
+        path: ["text"],
+      });
+    }
+
+    if (value.requiredVotes !== undefined && value.thresholdPct !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Specify either requiredVotes or thresholdPct, not both",
+        path: ["requiredVotes"],
+      });
+    }
+
+    if (
+      !hasTemplate &&
+      value.requiredVotes === undefined &&
+      value.thresholdPct === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Custom question requires requiredVotes or thresholdPct",
+        path: ["requiredVotes"],
+      });
+    }
+  });
+
+export type RoomQuestionInput = z.infer<typeof roomQuestionInputSchema>;
+
+const billItemInputSchema = z
+  .object({
+    name: itemNameSchema,
+    price: z.number().int().min(ITEM_PRICE_MIN).max(ITEM_PRICE_MAX),
+    splitMode: z.enum(["equal", "ratio"]),
+    weights: z.array(z.number().int().min(SHARE_WEIGHT_MIN).max(SHARE_WEIGHT_MAX)),
+  })
+  .superRefine((item, ctx) => {
+    if (item.splitMode === "equal") {
+      const hasInvalidWeight = item.weights.some((w) => w > 1);
+      if (hasInvalidWeight) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Equal split only allows weight 0 or 1",
+          path: ["weights"],
+        });
+      }
+    }
+    if (!item.weights.some((w) => w > 0)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Each item must have at least one positive share",
+        path: ["weights"],
+      });
+    }
+  });
+
+export const createSignalRoomSchema = z
+  .object({
+    type: z.literal("signal"),
+    name: roomNameSchema,
+    expectedTotal: z.number().int().min(MIN_SIGNAL_MEMBERS).max(EXPECTED_TOTAL_MAX),
+    questions: z.array(roomQuestionInputSchema).min(1),
+    members: z.undefined().optional(),
+    items: z.undefined().optional(),
+    payerIndex: z.undefined().optional(),
+    serviceFeePct: z.undefined().optional(),
+    payment: z.undefined().optional(),
+  })
+  .strict()
+  .superRefine((room, ctx) => {
+    room.questions.forEach((question, index) => {
+      if (
+        question.requiredVotes !== undefined &&
+        question.requiredVotes > room.expectedTotal
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "requiredVotes exceeds expectedTotal",
+          path: ["questions", index, "requiredVotes"],
+        });
+      }
+    });
+  });
+
+export const createBillRoomSchema = z
+  .object({
+    type: z.literal("bill"),
+    name: roomNameSchema,
+    expectedTotal: z.number().int().min(MIN_BILL_MEMBERS).max(EXPECTED_TOTAL_MAX).optional(),
+    members: z
+      .array(z.object({ name: memberNameSchema }))
+      .min(MIN_BILL_MEMBERS)
+      .max(EXPECTED_TOTAL_MAX),
+    payerIndex: z.number().int().min(0),
+    items: z.array(billItemInputSchema),
+    serviceFeePct: serviceFeePctSchema.optional().default(0),
+    payment: paymentInfoSchema.nullable().optional().default(null),
+    questions: z.array(roomQuestionInputSchema).optional().default([]),
+  })
+  .strict()
+  .superRefine((room, ctx) => {
+    const memberCount = room.members.length;
+
+    if (room.expectedTotal !== undefined && room.expectedTotal !== memberCount) {
+      ctx.addIssue({
+        code: "custom",
+        message: "expectedTotal must equal member count for bill rooms",
+        path: ["expectedTotal"],
+      });
+    }
+
+    const seenNames = new Set<string>();
+    room.members.forEach((member, index) => {
+      if (seenNames.has(member.name)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Duplicate member name",
+          path: ["members", index, "name"],
+        });
+      }
+      seenNames.add(member.name);
+    });
+
+    if (room.payerIndex >= memberCount) {
+      ctx.addIssue({
+        code: "custom",
+        message: "payerIndex out of range",
+        path: ["payerIndex"],
+      });
+    }
+
+    room.items.forEach((item, index) => {
+      if (item.weights.length !== memberCount) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Item weights length must equal member count",
+          path: ["items", index, "weights"],
+        });
+      }
+    });
+
+    if (room.questions.length > 0 && memberCount < MIN_QUESTION_MEMBERS) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Rooms with questions require at least 3 members",
+        path: ["questions"],
+      });
+    }
+
+    room.questions.forEach((question, index) => {
+      if (
+        question.requiredVotes !== undefined &&
+        question.requiredVotes > memberCount
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "requiredVotes exceeds member count",
+          path: ["questions", index, "requiredVotes"],
+        });
+      }
+    });
+  });
+
+export const createRoomBodySchema = z.discriminatedUnion("type", [
+  createSignalRoomSchema,
+  createBillRoomSchema,
+]);
+
+export type CreateRoomBody = z.infer<typeof createRoomBodySchema>;
+
+export const updateMemberPaidBodySchema = z.object({
+  paid: z.boolean(),
+});
+
+export type UpdateMemberPaidBody = z.infer<typeof updateMemberPaidBodySchema>;
