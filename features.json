@@ -22,7 +22,7 @@
     {"id":"C05","category":"建房","priority":"must","description":"題目可以選模板或自己打，自訂題目空白或超過 40 字被擋下","steps":["選模板","自己打題目","空白與 41 字被擋"],"test":"auto","passes":false},
     {"id":"C06","category":"建房","priority":"must","description":"建房成功後出現 QR code、可複製的連結、可複製的房主連結","steps":["儲存","看到分享畫面","按複製出現 toast"],"test":"manual","passes":false},
     {"id":"C07","category":"建房","priority":"must","description":"房主金鑰只在建房當下回傳一次，資料庫只存雜湊","steps":["建房","GET 房間不含金鑰","資料表只有 owner_key_hash"],"test":"auto","passes":false},
-    {"id":"C08","category":"建房","priority":"should","description":"匿名投票一個房間可以有多題","steps":["加第二題","房間頁出現兩題，各自獨立投票與揭曉"],"test":"auto","passes":false},
+    {"id":"C08","category":"建房","priority":"must","description":"匿名投票和分帳的額外選項都可以有多題，例如「該散了嗎」和「要續攤嗎」，各自獨立投票與揭曉","steps":["加第二題","房間頁出現兩題","各自投票與揭曉"],"test":"auto","passes":false},
     {"id":"B01","category":"分帳","priority":"must","description":"分帳建房分四個畫面：品項、名單、分帳、額外選項，底部固定按鈕，最後一步才是儲存","steps":["進入分帳","依序經過四個畫面","最後一步按儲存"],"test":"manual","passes":false},
     {"id":"B02","category":"分帳","priority":"must","description":"可新增和刪除品項，名稱空白、價格不是 0 到 100000 的整數被擋下","steps":["新增品項","填 -5、12.5、文字、100001","全部被擋下"],"test":"auto","passes":false},
     {"id":"B03","category":"分帳","priority":"must","description":"名單可以一個個加入和刪除，同名被擋下，名字 1 到 12 字","steps":["加三個人","加同名","提示換一個名字"],"test":"auto","passes":false},
@@ -59,7 +59,7 @@
     {"id":"X02","category":"揭曉","priority":"must","description":"少於 3 票時揭曉按鈕停用，滑過去說明原因，API 也拒絕","steps":["投 2 票","按鈕停用","直接 POST 揭曉被拒"],"test":"auto","passes":false},
     {"id":"X03","category":"揭曉","priority":"must","description":"按揭曉先跳出 modal，說明揭曉後不能再投票","steps":["按揭曉","看到 modal","取消不揭曉","確認才揭曉"],"test":"manual","passes":false},
     {"id":"X04","category":"揭曉","priority":"must","description":"要的人數達到門檻是成立，否則不成立，邊界剛好等於門檻算成立","steps":["門檻 4，投 4 要","成立","投 3 要","不成立"],"test":"auto","passes":false},
-    {"id":"X05","category":"揭曉","priority":"must","description":"揭曉後所有裝置同步顯示結果：成立綠色、不成立紅色，並顯示要與不要的人數和一句台詞","steps":["三支手機進房","揭曉","三支同時看到結果"],"test":"manual","passes":false},
+    {"id":"X05","category":"揭曉","priority":"must","description":"揭曉後所有裝置同步顯示結果：成立或不成立加一句台詞，沒有任何人數","steps":["三支手機進房","揭曉","三支同時看到結果","畫面上沒有任何人數"],"test":"manual","passes":false},
     {"id":"X06","category":"揭曉","priority":"must","description":"重複揭曉不會出錯，結果不變","steps":["連按兩次揭曉","結果相同，台詞不變"],"test":"auto","passes":false},
     {"id":"X07","category":"揭曉","priority":"must","description":"揭曉時抽到的台詞存在題目上，所有裝置看到同一句","steps":["揭曉","兩個裝置查詢","台詞相同"],"test":"auto","passes":false},
     {"id":"X08","category":"揭曉","priority":"must","description":"Realtime 斷線時，改用輪詢在 3 秒內看到結果","steps":["取消 Realtime 訂閱","揭曉","3 秒內畫面更新"],"test":"manual","passes":false},
@@ -81,7 +81,7 @@
     {"id":"A06","category":"後台","priority":"must","description":"前台建房只看得到啟用中的題目模板，揭曉只抽啟用中的台詞","steps":["停用一個模板與一句台詞","建房頁不出現","揭曉不抽到"],"test":"auto","passes":false},
     {"id":"A07","category":"後台","priority":"must","description":"房間管理可看清單與狀態，可關閉與刪除房間，不顯示票數","steps":["打開房間管理","關閉一個","刪除一個"],"test":"auto","passes":false},
     {"id":"A08","category":"後台","priority":"must","description":"數據摘要顯示各題目使用次數、成立率、平均從建房到揭曉的時間、分帳房間數","steps":["建幾個測試房間並揭曉","數字與實際一致"],"test":"auto","passes":false},
-    {"id":"S01","category":"儲存","priority":"must","description":"前台只用 localStorage，不使用 cookie，沒有 cookie 同意彈窗，頁尾有一行小字","steps":["檢查 Application 分頁","Cookies 為空","頁尾有小字"],"test":"manual","passes":false},
+    {"id":"S01","category":"儲存","priority":"must","description":"前台只用 localStorage，不使用 cookie，沒有 cookie 同意彈窗，畫面上沒有說明文字","steps":["檢查 Application 分頁","Cookies 為空","入口頁沒有說明文字"],"test":"manual","passes":false},
     {"id":"S02","category":"儲存","priority":"must","description":"不收姓名、Email、電話、IP，資料庫沒有這些欄位","steps":["檢查所有資料表欄位","沒有這些欄位"],"test":"auto","passes":false},
     {"id":"U01","category":"介面","priority":"must","description":"360 像素寬的手機直式，所有頁面沒有橫向卷軸","steps":["把視窗調成 360 寬","逐頁檢查"],"test":"manual","passes":false},
     {"id":"U02","category":"介面","priority":"must","description":"共用元件只有一份：Copyable、Tooltip、Popover、Modal、Collapsible、Stepper、TagInput、Toast、Banner、EmptyState，並列在 COMPONENTS.md","steps":["檢查 components 資料夾","沒有重複寫的元件","清單完整"],"test":"manual","passes":false},
@@ -95,6 +95,10 @@
     {"id":"M05","category":"房主","priority":"must","description":"房主頁和付錢的人同一份帳單，多一個名單區顯示每個人的負擔並標出付款人，最下面一張卡片有問題、已投人數、揭曉按鈕，按鈕不大","steps":["打開房主頁","看到品項、名單負擔、付款人標記","最下面的卡片有揭曉"],"test":"manual","passes":false},
     {"id":"M06","category":"房主","priority":"must","description":"房主頁右上角「⋯」選單有複製連結和關閉房間","steps":["點右上角","看到兩個選項"],"test":"manual","passes":false},
     {"id":"B15","category":"分帳","priority":"must","description":"付款資訊的銀行代碼必須是 3 位數字，帳號必須是 4 到 20 位數字，兩欄要一起填或一起空白，前後端都擋","steps":["銀行代碼填 12、abc","帳號填文字、3 位、21 位","只填其中一欄","全部被擋下，API 回 400"],"test":"auto","passes":false},
-    {"id":"J07","category":"付錢的人","priority":"must","description":"付款資訊按一下複製的只有帳號，銀行代碼可以另外複製","steps":["按付款資訊","貼上只有帳號","按銀行代碼","貼上只有代碼"],"test":"manual","passes":false}
+    {"id":"J07","category":"付錢的人","priority":"must","description":"付款資訊按一下複製的只有帳號，銀行代碼可以另外複製","steps":["按付款資訊","貼上只有帳號","按銀行代碼","貼上只有代碼"],"test":"manual","passes":false},
+    {"id":"D07","category":"雙盲","priority":"must","description":"揭曉的 API 回應和資料表都不含要與不要的人數，只有結果和台詞","steps":["揭曉後呼叫所有 GET","回應只有 outcome 與台詞","資料表沒有人數欄位"],"test":"auto","passes":false},
+    {"id":"P04","category":"部署","priority":"must","description":"專案有 README.md，說明專案是什麼、怎麼在本機跑、環境變數、怎麼跑測試","steps":["依 README 從零跑起來","成功開啟網站","成功跑測試"],"test":"manual","passes":false},
+    {"id":"Z02","category":"收尾","priority":"should","description":"開房的人可以附上付款用的 QR code 圖片，帳單頁顯示","steps":["在付款資訊上傳圖片","帳單頁看到圖片","超過大小限制被擋下"],"test":"manual","passes":false},
+    {"id":"Z03","category":"收尾","priority":"could","description":"揭曉時有一個克制的轉場","steps":["揭曉","畫面轉場後出現結果"],"test":"manual","passes":false}
   ]
 }
