@@ -22,6 +22,7 @@ import { useRoomRevealSync } from "@/components/client/realtime";
 import { copyText } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
 import { CheckIcon, MoreIcon } from "@/components/icons";
+import { ManageForbiddenScreen } from "@/components/manage-forbidden-screen";
 import { Modal } from "@/components/modal";
 import { Popover } from "@/components/popover";
 import { QuestionRevealCard } from "@/components/question-reveal-card";
@@ -250,23 +251,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
   }
 
   if (state.kind === "forbidden") {
-    return (
-      <div className="flex flex-1 flex-col">
-        <div className="mb-4 flex items-center">
-          <BackButton href="/" preferHistoryBack />
-        </div>
-        <div className="flex flex-1 flex-col justify-center">
-          <EmptyState
-            title="沒有權限"
-            action={
-              <Link href="/" transitionTypes={["nav-back"]} className="btn-base">
-                回首頁
-              </Link>
-            }
-          />
-        </div>
-      </div>
-    );
+    return <ManageForbiddenScreen />;
   }
 
   if (state.kind === "not_found") {
