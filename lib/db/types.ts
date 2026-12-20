@@ -31,7 +31,9 @@ export type DbMutationFailure =
   | "room_closed"
   | "full"
   | "not_enough"
+  | "conflict"
   | "invalid_input"
+  | "unauthorized"
   | "forbidden"
   | "internal_error";
 
@@ -85,3 +87,124 @@ export interface VoteDb {
   revealQuestion(roomId: string, questionId: string): Promise<RevealQuestionResult>;
   broadcastRoomRevealed(roomCode: string): Promise<void>;
 }
+
+export interface QuestionTemplateRecord {
+  id: string;
+  key: string;
+  text: string;
+  defaultThresholdPct: number;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface ClosingPhraseRecord {
+  id: string;
+  templateId: string | null;
+  outcome: QuestionOutcome;
+  text: string;
+  isActive: boolean;
+}
+
+export interface AdminRoomRecord {
+  id: string;
+  code: string;
+  name: string;
+  type: RoomType;
+  status: RoomStatus;
+  expectedTotal: number;
+  memberCount: number;
+  questionCount: number;
+  revealedCount: number;
+  createdAt: string;
+  closedAt: string | null;
+}
+
+export interface AdminQuestionStatRecord {
+  templateId: string | null;
+  text: string;
+  uses: number;
+  revealed: number;
+  passRate: number | null;
+  avgSecondsToReveal: number | null;
+}
+
+export interface AdminStatsRecord {
+  billRooms: number;
+  signalRooms: number;
+  questions: AdminQuestionStatRecord[];
+}
+
+export interface CreateQuestionTemplateInput {
+  key: string;
+  text: string;
+  defaultThresholdPct: number;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface UpdateQuestionTemplateInput {
+  key?: string;
+  text?: string;
+  defaultThresholdPct?: number;
+  isActive?: boolean;
+  sortOrder?: number;
+}
+
+export interface ListClosingPhrasesFilter {
+  templateId?: string | null;
+  outcome?: QuestionOutcome;
+}
+
+export interface CreateClosingPhraseInput {
+  templateId: string | null;
+  outcome: QuestionOutcome;
+  text: string;
+  isActive: boolean;
+}
+
+export interface UpdateClosingPhraseInput {
+  templateId?: string | null;
+  outcome?: QuestionOutcome;
+  text?: string;
+  isActive?: boolean;
+}
+
+export type AdminResult<T> = { ok: true; data: T } | DbErrorResult;
+
+export interface AdminDb {
+  listTemplates(): Promise<AdminResult<QuestionTemplateRecord[]>>;
+  createTemplate(
+    input: CreateQuestionTemplateInput,
+  ): Promise<AdminResult<QuestionTemplateRecord>>;
+  updateTemplate(
+    id: string,
+    input: UpdateQuestionTemplateInput,
+  ): Promise<AdminResult<QuestionTemplateRecord>>;
+  listPhrases(
+    filter?: ListClosingPhrasesFilter,
+  ): Promise<AdminResult<ClosingPhraseRecord[]>>;
+  createPhrase(
+    input: CreateClosingPhraseInput,
+  ): Promise<AdminResult<ClosingPhraseRecord>>;
+  updatePhrase(
+    id: string,
+    input: UpdateClosingPhraseInput,
+  ): Promise<AdminResult<ClosingPhraseRecord>>;
+  deletePhrase(id: string): Promise<AdminResult<{ id: string }>>;
+  listRooms(): Promise<AdminResult<AdminRoomRecord[]>>;
+  closeRoom(id: string): Promise<AdminResult<{ id: string; roomStatus: "closed" }>>;
+  deleteRoom(id: string): Promise<AdminResult<{ id: string }>>;
+  getStats(): Promise<AdminResult<AdminStatsRecord>>;
+}
+
+export type AdminSessionResult =
+  | {
+      ok: true;
+      db: AdminDb;
+      applyCookies: (response: Response) => Response;
+    }
+  | {
+      ok: false;
+      reason: DbMutationFailure;
+      applyCookies: (response: Response) => Response;
+    };

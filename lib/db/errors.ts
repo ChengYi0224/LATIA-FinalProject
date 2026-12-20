@@ -8,8 +8,12 @@ export interface HttpErrorDescriptor {
 /** 依 PLANS.md 函式回傳與錯誤對照表，將 PostgreSQL 錯誤代碼轉為內部失敗原因。 */
 export function mapPgErrorCode(code: string | undefined): DbMutationFailure {
   switch (code) {
+    case "23502":
+    case "23503":
     case "23514":
       return "invalid_input";
+    case "23505":
+      return "conflict";
     case "42501":
       return "forbidden";
     default:
@@ -20,7 +24,10 @@ export function mapPgErrorCode(code: string | undefined): DbMutationFailure {
 /** 將投票與揭曉資料庫函式回傳的狀態字串轉為內部失敗原因。 */
 export function mapDbResultString(
   result: string,
-): Exclude<DbMutationFailure, "invalid_input" | "forbidden"> | "ok" {
+): Exclude<
+  DbMutationFailure,
+  "invalid_input" | "forbidden" | "unauthorized" | "conflict"
+> | "ok" {
   switch (result) {
     case "ok":
     case "not_found":
@@ -47,8 +54,12 @@ export function mapDbFailureToHttp(reason: DbMutationFailure): HttpErrorDescript
       return { status: 409, error: "full" };
     case "not_enough":
       return { status: 409, error: "not_enough" };
+    case "conflict":
+      return { status: 409, error: "conflict" };
     case "invalid_input":
       return { status: 400, error: "invalid_input" };
+    case "unauthorized":
+      return { status: 401, error: "unauthorized" };
     case "forbidden":
       return { status: 403, error: "forbidden" };
     default:
