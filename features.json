@@ -49,7 +49,7 @@
     {"id":"J05","category":"付錢的人","priority":"must","description":"匿名投票房間不用選角色，直接回覆","steps":["打開匿名投票房間","直接看到要與不要"],"test":"manual","passes":false},
     {"id":"V01","category":"暗號","priority":"must","description":"可以對每一題回覆「要」或「不要」","steps":["按要","按不要","答案被記錄"],"test":"auto","passes":false},
     {"id":"V02","category":"暗號","priority":"must","description":"按完「要」和「不要」，畫面上都只出現同樣的中性小勾","steps":["分別按兩個","畫面樣子一模一樣"],"test":"manual","passes":false},
-    {"id":"V03","category":"暗號","priority":"must","description":"揭曉前可以改答案或取消","steps":["按要後改不要","取消","資料庫狀態對應"],"test":"auto","passes":false},
+    {"id":"V03","category":"暗號","priority":"must","description":"投完不能改答案或取消","steps":["按要","按鈕消失只剩中性小勾","不能改投不要或取消"],"test":"manual","passes":false},
     {"id":"V04","category":"暗號","priority":"must","description":"重新整理後仍記得自己的答案","steps":["回覆後重整","還看得到小勾"],"test":"auto","passes":false},
     {"id":"V05","category":"暗號","priority":"must","description":"同一台裝置同一題只算一票，重送請求結果相同","steps":["連送 5 次 PUT","資料庫只有一筆","回應相同"],"test":"auto","passes":false},
     {"id":"V06","category":"暗號","priority":"must","description":"同時送出多個請求也不會超過預計人數或重複計票","steps":["同時送 20 個不同代號","票數不超過預計人數"],"test":"auto","passes":false},
