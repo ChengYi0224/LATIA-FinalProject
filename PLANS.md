@@ -146,6 +146,7 @@
 | 路徑 | 誰能呼叫 | 做什麼 |
 |---|---|---|
 | `POST /api/rooms` | 任何人 | 建房，回傳代碼和房主金鑰（只出現一次） |
+| `GET /api/templates` | 任何人 | 取得啟用中的題目模板 |
 | `GET /api/rooms/[code]` | 任何人 | 房間、帳單、題目狀態、自己的答案。揭曉後才含結果 |
 | `PUT、DELETE /api/rooms/[code]/questions/[id]/vote` | 任何人 | 回覆、取消 |
 | `GET /api/rooms/[code]/manage` | 房主 | 同上，加上每題的已投人數 |

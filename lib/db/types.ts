@@ -98,6 +98,20 @@ export interface QuestionTemplateRecord {
   sortOrder: number;
 }
 
+export interface PublicQuestionTemplateRecord {
+  id: string;
+  text: string;
+  defaultThresholdPct: number;
+}
+
+export type PublicTemplatesQueryResult =
+  | { ok: true; templates: PublicQuestionTemplateRecord[] }
+  | DbErrorResult;
+
+export interface TemplatesDb {
+  listActiveTemplates(): Promise<PublicTemplatesQueryResult>;
+}
+
 export interface ClosingPhraseRecord {
   id: string;
   templateId: string | null;

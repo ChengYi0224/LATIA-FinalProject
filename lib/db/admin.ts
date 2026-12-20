@@ -10,6 +10,12 @@ import {
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import { mapPgErrorCode } from "@/lib/db/errors";
+import {
+  listAllTemplates,
+  TEMPLATE_COLUMNS,
+  toTemplateRecord,
+  type TemplateRow,
+} from "@/lib/db/templates";
 import type {
   AdminDb,
   AdminQuestionStatRecord,
@@ -28,15 +34,6 @@ import type {
   UpdateClosingPhraseInput,
   UpdateQuestionTemplateInput,
 } from "@/lib/db/types";
-
-interface TemplateRow {
-  id: string;
-  key: string;
-  text: string;
-  default_threshold_pct: number;
-  is_active: boolean;
-  sort_order: number;
-}
 
 interface PhraseRow {
   id: string;
@@ -66,23 +63,10 @@ interface PendingCookie {
   options: CookieOptions;
 }
 
-const TEMPLATE_COLUMNS =
-  "id, key, text, default_threshold_pct, is_active, sort_order";
 const PHRASE_COLUMNS = "id, template_id, outcome, text, is_active";
 
 function logAdminDbError(operation: string, code: string | undefined): void {
   console.error(`[db:admin:${operation}] error code=${code ?? "unknown"}`);
-}
-
-function toTemplateRecord(row: TemplateRow): QuestionTemplateRecord {
-  return {
-    id: row.id,
-    key: row.key,
-    text: row.text,
-    defaultThresholdPct: row.default_threshold_pct,
-    isActive: row.is_active,
-    sortOrder: row.sort_order,
-  };
 }
 
 function toPhraseRecord(row: PhraseRow): ClosingPhraseRecord {
@@ -210,19 +194,7 @@ export function createAdminDb(client: SupabaseClient): AdminDb {
   async function listTemplates(): Promise<
     AdminResult<QuestionTemplateRecord[]>
   > {
-    const { data, error } = await client
-      .from("question_templates")
-      .select(TEMPLATE_COLUMNS)
-      .order("sort_order", { ascending: true })
-      .order("key", { ascending: true })
-      .returns<TemplateRow[]>();
-
-    if (error) {
-      logAdminDbError("listTemplates", error.code);
-      return { ok: false, reason: mapPgErrorCode(error.code) };
-    }
-
-    return { ok: true, data: (data ?? []).map(toTemplateRecord) };
+    return listAllTemplates(client, "db:admin:listTemplates");
   }
 
   async function createTemplate(

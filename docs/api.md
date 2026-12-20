@@ -85,6 +85,29 @@ Request Body 範例（`signal`）：
 
 - 常見錯誤：`400`（`invalid_input`，含停用或不存在的題目模板、欄位違規）、`500`（`internal_error`，含代碼重試用盡）
 
+### `GET /api/templates`
+
+取得建房頁可用的啟用中題目模板，任何人皆可呼叫，無須登入或金鑰。
+
+- 固定依 `sort_order`、`key` 遞增排序。
+- 只回傳啟用中的模板；不含台詞，也不含 `key`、`isActive`、`sortOrder` 等管理用欄位。
+- 沒有啟用中的模板時回傳空陣列 `{ "templates": [] }`。
+- 成功回應（`200`）：
+
+```json
+{
+  "templates": [
+    {
+      "id": "10000000-0000-0000-0000-000000000001",
+      "text": "該散了嗎",
+      "defaultThresholdPct": 50
+    }
+  ]
+}
+```
+
+- 常見錯誤：`500`（`internal_error`）
+
 ### `GET /api/rooms/[code]`
 
 讀取房間狀態、題目清單與自己的答案。房間類型為 `bill` 時會額外回傳 `bill` 帳單欄位（`signal` 房間不含 `bill`）。
