@@ -7,7 +7,6 @@ import { Banner } from "@/components/banner";
 import {
   castVote,
   fetchRoom,
-  withdrawVote,
   type RoomResponseDto,
 } from "@/components/client/api";
 import { useRoomRevealSync } from "@/components/client/realtime";
@@ -102,16 +101,17 @@ export function RoomScreen({ code }: RoomScreenProps) {
     onRefresh: handleRefresh,
   });
 
-  const handleVote = async (
-    questionId: string,
-    currentAnswer: VoteAnswer | null,
-    target: VoteAnswer,
-  ) => {
+  const handleVote = async (questionId: string, target: VoteAnswer) => {
     if (
       state.kind !== "ready" ||
       state.data.room.status !== "open" ||
       busyQuestionIds[questionId]
     ) {
+      return;
+    }
+
+    const current = state.data.questions.find((q) => q.id === questionId);
+    if (!current || current.status !== "voting" || current.myAnswer !== null) {
       return;
     }
 
@@ -126,9 +126,6 @@ export function RoomScreen({ code }: RoomScreenProps) {
       }
     }
 
-    const withdrawing = currentAnswer === target;
-    const optimisticAnswer: VoteAnswer | null = withdrawing ? null : target;
-
     setBusyQuestionIds((prev) => ({ ...prev, [questionId]: true }));
     setState((prev) => {
       if (prev.kind !== "ready") {
@@ -140,16 +137,14 @@ export function RoomScreen({ code }: RoomScreenProps) {
           ...prev.data,
           questions: prev.data.questions.map((question) =>
             question.id === questionId && question.status === "voting"
-              ? { ...question, myAnswer: optimisticAnswer }
+              ? { ...question, myAnswer: target }
               : question,
           ),
         },
       };
     });
 
-    const res = withdrawing
-      ? await withdrawVote(normalizedCode, questionId, token)
-      : await castVote(normalizedCode, questionId, token, target);
+    const res = await castVote(normalizedCode, questionId, token, target);
 
     setBusyQuestionIds((prev) => {
       const next = { ...prev };
@@ -286,8 +281,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
             }
 
             const busy = Boolean(busyQuestionIds[question.id]);
-            const yesPicked = question.myAnswer === "yes";
-            const noPicked = question.myAnswer === "no";
+            const hasVoted = question.myAnswer !== null;
 
             return (
               <article
@@ -295,39 +289,40 @@ export function RoomScreen({ code }: RoomScreenProps) {
                 className="glow-frame stagger-item rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-5"
                 style={{ ["--i" as string]: index + 1 }}
               >
-                <h2 className="mb-5 text-[20px] font-bold leading-[1.35] text-[var(--text)] wrap-anywhere">
-                  {question.text}
-                </h2>
-                <div className="flex gap-2.5" role="group" aria-label={question.text}>
-                  <button
-                    type="button"
-                    disabled={closed || busy}
-                    aria-pressed={yesPicked}
-                    onClick={() =>
-                      void handleVote(question.id, question.myAnswer, "yes")
-                    }
-                    className={`vote-choice ${yesPicked ? "vote-choice--picked" : ""}`}
-                  >
-                    <span>要</span>
-                    {yesPicked ? (
-                      <CheckIcon className="h-[18px] w-[18px] text-[var(--muted)] check-draw" />
-                    ) : null}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={closed || busy}
-                    aria-pressed={noPicked}
-                    onClick={() =>
-                      void handleVote(question.id, question.myAnswer, "no")
-                    }
-                    className={`vote-choice ${noPicked ? "vote-choice--picked" : ""}`}
-                  >
-                    <span>不要</span>
-                    {noPicked ? (
-                      <CheckIcon className="h-[18px] w-[18px] text-[var(--muted)] check-draw" />
-                    ) : null}
-                  </button>
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="min-w-0 flex-1 text-[20px] font-bold leading-[1.35] text-[var(--text)] wrap-anywhere">
+                    {question.text}
+                  </h2>
+                  {hasVoted ? (
+                    <span
+                      role="img"
+                      aria-label="已投票"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--line-bright)] bg-[var(--control)] text-[var(--muted)]"
+                    >
+                      <CheckIcon className="h-[18px] w-[18px] check-draw" />
+                    </span>
+                  ) : null}
                 </div>
+                {hasVoted ? null : (
+                  <div className="mt-5 flex gap-2.5" role="group" aria-label={question.text}>
+                    <button
+                      type="button"
+                      disabled={closed || busy}
+                      onClick={() => void handleVote(question.id, "yes")}
+                      className="vote-choice"
+                    >
+                      <span>要</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={closed || busy}
+                      onClick={() => void handleVote(question.id, "no")}
+                      className="vote-choice"
+                    >
+                      <span>不要</span>
+                    </button>
+                  </div>
+                )}
               </article>
             );
           })}
