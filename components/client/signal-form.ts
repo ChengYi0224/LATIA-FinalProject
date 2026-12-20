@@ -1,0 +1,168 @@
+import type {
+  CreateSignalRoomQuestionPayload,
+  QuestionTemplateDto,
+} from "@/components/client/api";
+import {
+  EXPECTED_TOTAL_MAX,
+  MIN_SIGNAL_MEMBERS,
+  QUESTION_TEXT_MAX_LENGTH,
+  ROOM_NAME_MAX_LENGTH,
+} from "@/lib/validation/room";
+
+export type ThresholdMode = "pct" | "votes";
+
+export interface QuestionDraft {
+  id: string;
+  templateId: string | null;
+  templateDefaultPct: number | null;
+  text: string;
+  thresholdMode: ThresholdMode;
+  thresholdPct: number;
+  requiredVotes: number;
+}
+
+export interface SignalFieldErrors {
+  name?: string;
+  expectedTotal?: string;
+  questions: Record<string, { text?: string; threshold?: string }>;
+}
+
+export function createDraftQuestion(id: string): QuestionDraft {
+  return {
+    id,
+    templateId: null,
+    templateDefaultPct: null,
+    text: "",
+    thresholdMode: "pct",
+    thresholdPct: 50,
+    requiredVotes: 3,
+  };
+}
+
+/** 套用模板至題目草稿，同步帶入模板預設門檻。 */
+export function applyTemplateToDraft(
+  draft: QuestionDraft,
+  template: QuestionTemplateDto,
+): QuestionDraft {
+  return {
+    ...draft,
+    templateId: template.id,
+    templateDefaultPct: template.defaultThresholdPct,
+    text: template.text,
+    thresholdMode: "pct",
+    thresholdPct: template.defaultThresholdPct,
+  };
+}
+
+/** 以關鍵字篩選題目模板；未輸入關鍵字時回傳全部。 */
+export function filterTemplates(
+  templates: QuestionTemplateDto[],
+  query: string,
+): QuestionTemplateDto[] {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) {
+    return templates;
+  }
+  return templates.filter((item) =>
+    item.text.toLowerCase().includes(normalized),
+  );
+}
+
+/** 驗證匿名投票建房表單。 */
+export function validateSignalDraft(
+  name: string,
+  expectedTotal: number,
+  questions: QuestionDraft[],
+): SignalFieldErrors | null {
+  const errors: SignalFieldErrors = { questions: {} };
+  const trimmedName = name.trim();
+
+  if (trimmedName.length === 0) {
+    errors.name = "填房間名稱";
+  } else if (trimmedName.length > ROOM_NAME_MAX_LENGTH) {
+    errors.name = `最多 ${ROOM_NAME_MAX_LENGTH} 字`;
+  }
+
+  if (
+    !Number.isInteger(expectedTotal) ||
+    expectedTotal < MIN_SIGNAL_MEMBERS ||
+    expectedTotal > EXPECTED_TOTAL_MAX
+  ) {
+    errors.expectedTotal = `${MIN_SIGNAL_MEMBERS} 到 ${EXPECTED_TOTAL_MAX} 人`;
+  }
+
+  for (const question of questions) {
+    const qErr: { text?: string; threshold?: string } = {};
+    if (!question.templateId) {
+      const trimmedText = question.text.trim();
+      if (trimmedText.length === 0) {
+        qErr.text = "填題目";
+      } else if (trimmedText.length > QUESTION_TEXT_MAX_LENGTH) {
+        qErr.text = `最多 ${QUESTION_TEXT_MAX_LENGTH} 字`;
+      }
+    }
+
+    if (question.thresholdMode === "pct") {
+      if (
+        !Number.isInteger(question.thresholdPct) ||
+        question.thresholdPct < 1 ||
+        question.thresholdPct > 100
+      ) {
+        qErr.threshold = "1 到 100";
+      }
+    } else if (
+      !Number.isInteger(question.requiredVotes) ||
+      question.requiredVotes < 1 ||
+      question.requiredVotes > expectedTotal
+    ) {
+      qErr.threshold = `1 到 ${Math.max(1, expectedTotal)} 人`;
+    }
+
+    if (qErr.text || qErr.threshold) {
+      errors.questions[question.id] = qErr;
+    }
+  }
+
+  const hasError =
+    Boolean(errors.name) ||
+    Boolean(errors.expectedTotal) ||
+    Object.keys(errors.questions).length > 0;
+
+  return hasError ? errors : null;
+}
+
+/** 組成符合 POST /api/rooms 規格的題目陣列（templateId 與 text 互斥）。 */
+export function buildSignalQuestionPayload(
+  question: QuestionDraft,
+): CreateSignalRoomQuestionPayload {
+  if (question.templateId) {
+    if (
+      question.thresholdMode === "pct" &&
+      question.templateDefaultPct !== null &&
+      question.thresholdPct === question.templateDefaultPct
+    ) {
+      return { templateId: question.templateId };
+    }
+    if (question.thresholdMode === "pct") {
+      return {
+        templateId: question.templateId,
+        thresholdPct: question.thresholdPct,
+      };
+    }
+    return {
+      templateId: question.templateId,
+      requiredVotes: question.requiredVotes,
+    };
+  }
+
+  if (question.thresholdMode === "pct") {
+    return {
+      text: question.text.trim(),
+      thresholdPct: question.thresholdPct,
+    };
+  }
+  return {
+    text: question.text.trim(),
+    requiredVotes: question.requiredVotes,
+  };
+}
