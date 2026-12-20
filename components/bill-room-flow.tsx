@@ -22,6 +22,7 @@ import {
   applyReceiptItemsToDraft,
   buildCreateBillRoomPayload,
   calculateBillDraftItemShares,
+  calculateBillDraftSummary,
   createBillItemDraft,
   createDefaultBillDraft,
   getNextDraftSeq,
@@ -31,6 +32,7 @@ import {
   sumBillItems,
   toggleBillItemEqualMember,
   toggleBillItemMode,
+  toggleBillMemberRoundUp,
   validateBillDraft,
   validateBillItemInput,
   validateBillMemberInput,
@@ -838,7 +840,13 @@ export function BillRoomFlow({
                     role="radio"
                     aria-checked={isPayer}
                     onClick={() => {
-                      setDraft((prev) => ({ ...prev, payerId: member.id }));
+                      setDraft((prev) => ({
+                        ...prev,
+                        payerId: member.id,
+                        roundUpMemberIds: prev.roundUpMemberIds.filter(
+                          (id) => id !== member.id,
+                        ),
+                      }));
                       setFieldErrors((prev) => ({ ...prev, payer: undefined }));
                     }}
                     className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 text-left"
@@ -1044,7 +1052,7 @@ export function BillRoomFlow({
                                 </span>
 
                                 <div className="flex shrink-0 items-center gap-2.5">
-                                  <span className="min-w-[40px] text-right text-[13px] text-[var(--muted)]">
+                                  <span className="min-w-[56px] text-right text-[13px] tabular-nums text-[var(--muted)]">
                                     {shareAmount === null
                                       ? "—"
                                       : formatAmount(shareAmount)}
@@ -1133,6 +1141,11 @@ export function BillRoomFlow({
     );
   }
 
+  const draftSummary = calculateBillDraftSummary(draft);
+  const eligibleRoundUpSet = new Set(
+    draftSummary?.roundUpEligibleMemberIds ?? [],
+  );
+
   return (
     <form
       key="bill-options"
@@ -1146,12 +1159,86 @@ export function BillRoomFlow({
         className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em]"
         style={{ ["--i" as string]: 0 }}
       >
-        額外選項
+        確認明細
       </h1>
+
+      {draftSummary ? (
+        <section
+          aria-label="每人金額"
+          className="stagger-item mb-6 divide-y divide-[var(--line)] border-t border-b border-[var(--line)]"
+          style={{ ["--i" as string]: 1 }}
+        >
+          {draft.members.map((member) => {
+            const isPayer = draft.payerId === member.id;
+            const amount = draftSummary.memberTotals[member.id] ?? 0;
+            const rawAmount = draftSummary.memberRawTotals[member.id] ?? amount;
+            const canRoundUp = !isPayer && eligibleRoundUpSet.has(member.id);
+            const isRoundUp = canRoundUp && draft.roundUpMemberIds.includes(member.id);
+
+            return (
+              <div
+                key={member.id}
+                className="flex min-h-[50px] items-center justify-between gap-3 py-2"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="min-w-0 truncate text-[15px] text-[var(--text)]">
+                    {member.name}
+                  </span>
+                  {isPayer ? (
+                    <span className="shrink-0 text-[12px] text-[var(--faint)]">
+                      我
+                    </span>
+                  ) : canRoundUp ? (
+                    <span className="shrink-0 text-[12px] tabular-nums text-[var(--faint)]">
+                      {formatAmount(rawAmount)}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-3">
+                  {canRoundUp ? (
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={isRoundUp}
+                      onClick={() =>
+                        setDraft((prev) => toggleBillMemberRoundUp(prev, member.id))
+                      }
+                      style={isRoundUp ? { color: "#111113" } : undefined}
+                      className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-all duration-150 active:scale-95 ${
+                        isRoundUp
+                          ? "border-[var(--text)] bg-[var(--text)]"
+                          : "border-[var(--line-bright)] bg-transparent text-[var(--muted)] hover:border-[var(--text)] hover:text-[var(--text)]"
+                      }`}
+                    >
+                      無條件進位
+                    </button>
+                  ) : null}
+                  <span className="min-w-[56px] text-right text-[15px] font-semibold tabular-nums text-[var(--text)]">
+                    {formatAmount(amount)}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+
+          <div className="flex min-h-[46px] items-center justify-between py-2 text-[14px]">
+            <span className="text-[var(--faint)]">
+              總額
+              {draft.serviceFeeEnabled && draftSummary.serviceFee !== 0
+                ? `（含服務費 ${formatAmount(draftSummary.serviceFee)}）`
+                : ""}
+            </span>
+            <span className="font-bold tabular-nums text-[var(--text)]">
+              {formatAmount(draftSummary.total)}
+            </span>
+          </div>
+        </section>
+      ) : null}
 
       <div
         className="stagger-item divide-y divide-[var(--line)] border-t border-b border-[var(--line)] pb-2"
-        style={{ ["--i" as string]: 1 }}
+        style={{ ["--i" as string]: 2 }}
       >
         <div className="py-1">
           <Collapsible

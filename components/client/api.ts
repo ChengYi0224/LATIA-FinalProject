@@ -40,6 +40,8 @@ export interface PublicBillMemberDto {
   id: string;
   name: string;
   isPayer: boolean;
+  roundUp: boolean;
+  canRoundUp: boolean;
   paidAt: string | null;
   amount: number;
 }
@@ -141,7 +143,7 @@ export interface CreateBillRoomItemPayload {
 export interface CreateBillRoomPayload {
   type: "bill";
   name: string;
-  members: Array<{ name: string }>;
+  members: Array<{ name: string; roundUp?: boolean }>;
   payerIndex: number;
   items: CreateBillRoomItemPayload[];
   serviceFeePct?: number;
