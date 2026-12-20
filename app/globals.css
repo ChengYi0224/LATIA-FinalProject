@@ -114,6 +114,24 @@ button {
   padding-bottom: max(20px, env(safe-area-inset-bottom));
 }
 
+.app-shell--wide {
+  max-width: 980px;
+}
+
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.stat-bar-fill {
+  transform-origin: left center;
+  animation: bar-grow 520ms var(--ease-out-expo) both;
+}
+
 /* Keyframes: page load, staggered reveal, subtle edge shimmer, reveal stage */
 @keyframes page-enter {
   from {
@@ -419,6 +437,65 @@ button {
   padding: 0 14px;
   font-size: 14px;
   border-radius: var(--r-sm);
+}
+
+.btn-danger {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: rgba(201, 162, 157, 0.16);
+}
+
+.tab-pill-active {
+  background: var(--text);
+  color: #111113;
+}
+
+.tab-pill-active:hover {
+  background: #ffffff;
+  color: #111113;
+}
+
+.choice-ok-active {
+  border-color: var(--ok);
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.choice-bad-active {
+  border-color: var(--bad);
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.action-link-muted {
+  color: var(--muted);
+}
+
+.action-link-muted:hover {
+  color: var(--text);
+}
+
+.action-link-faint {
+  color: var(--faint);
+}
+
+.action-link-faint:hover {
+  color: var(--text);
+}
+
+.action-link-accent {
+  color: var(--accent);
+}
+
+.action-link-bad {
+  color: var(--bad);
+}
+
+.action-link-bad:hover {
+  opacity: 0.8;
 }
 
 .input-field {
