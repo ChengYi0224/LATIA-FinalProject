@@ -357,7 +357,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
 
       {hasBill && bill ? (
         <div className="stagger-item space-y-7" style={{ ["--i" as string]: 1 }}>
-          <BillItemsTable bill={bill} />
+          <BillItemsTable bill={bill} expandableShares />
 
           <section aria-label="名單負擔">
             <div className="grid grid-cols-[1fr_76px] items-center gap-2 border-b border-[var(--line)] pb-2 text-[12px] text-[var(--faint)]">

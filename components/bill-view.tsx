@@ -1,19 +1,28 @@
+"use client";
+
 import type {
   PublicBillDto,
   PublicBillMemberDto,
 } from "@/components/client/api";
+import { Collapsible } from "@/components/collapsible";
 import { Copyable } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
 
 export function formatAmount(value: number): string {
-  const sign = value < 0 ? "-" : "";
-  return `${sign}${String(Math.abs(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
+  const abs = Math.abs(value);
+  const sign = value < 0 && abs >= 0.005 ? "-" : "";
+  const fixed = abs.toFixed(2).replace(/\.?0+$/, "");
+  const [intPart, decPart] = fixed.split(".");
+  const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return decPart ? `${sign}${formattedInt}.${decPart}` : `${sign}${formattedInt}`;
 }
 
 interface BillItemsTableProps {
   bill: PublicBillDto;
   /** 傳入選中的成員時顯示三欄（品項、總價、負擔）；未傳入則顯示兩欄（品項、總價）。 */
   selectedMember?: PublicBillMemberDto | null;
+  /** 房主頁可點開每個品項查看各成員的實際份額（最多兩位小數）。 */
+  expandableShares?: boolean;
   className?: string;
 }
 
@@ -23,6 +32,7 @@ interface BillItemsTableProps {
 export function BillItemsTable({
   bill,
   selectedMember = null,
+  expandableShares = false,
   className = "",
 }: BillItemsTableProps) {
   if (bill.items.length === 0) {
@@ -31,7 +41,7 @@ export function BillItemsTable({
 
   const showShareColumn = selectedMember !== null;
   const gridCols = showShareColumn
-    ? "grid-cols-[1fr_68px_68px]"
+    ? "grid-cols-[1fr_72px_72px]"
     : "grid-cols-[1fr_76px]";
   const myItemsSum = selectedMember
     ? bill.items.reduce(
@@ -52,24 +62,58 @@ export function BillItemsTable({
       </div>
 
       <div className="divide-y divide-[var(--line)]">
-        {bill.items.map((item) => (
-          <div
-            key={item.id}
-            className={`grid ${gridCols} min-h-[50px] items-center gap-2 py-2 text-[15px]`}
-          >
-            <span className="min-w-0 text-[var(--text)] wrap-anywhere">
-              {item.name}
-            </span>
-            <span className="text-right text-[var(--muted)]">
-              {formatAmount(item.price)}
-            </span>
-            {showShareColumn && selectedMember ? (
-              <span className="text-right text-[var(--text)]">
-                {formatAmount(item.shares[selectedMember.id] ?? 0)}
+        {bill.items.map((item) =>
+          expandableShares && !showShareColumn ? (
+            <Collapsible
+              key={item.id}
+              label={item.name}
+              summary={formatAmount(item.price)}
+              variant="chevron"
+              className="py-1"
+            >
+              <div className="divide-y divide-[var(--line)]/60 pb-2">
+                {bill.members.map((member) => {
+                  const share = item.shares[member.id] ?? 0;
+                  return (
+                    <div
+                      key={member.id}
+                      className="flex min-h-[38px] items-center justify-between gap-2 py-1 text-[13px]"
+                    >
+                      <span className="min-w-0 truncate text-[var(--muted)]">
+                        {member.name}
+                        {member.isPayer ? (
+                          <span className="ml-1.5 text-[12px] text-[var(--faint)]">
+                            付款
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-[var(--text)]">
+                        {formatAmount(share)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </Collapsible>
+          ) : (
+            <div
+              key={item.id}
+              className={`grid ${gridCols} min-h-[50px] items-center gap-2 py-2 text-[15px]`}
+            >
+              <span className="min-w-0 text-[var(--text)] wrap-anywhere">
+                {item.name}
               </span>
-            ) : null}
-          </div>
-        ))}
+              <span className="text-right tabular-nums text-[var(--muted)]">
+                {formatAmount(item.price)}
+              </span>
+              {showShareColumn && selectedMember ? (
+                <span className="text-right tabular-nums text-[var(--text)]">
+                  {formatAmount(item.shares[selectedMember.id] ?? 0)}
+                </span>
+              ) : null}
+            </div>
+          ),
+        )}
 
         {bill.serviceFeePct > 0 ? (
           <div

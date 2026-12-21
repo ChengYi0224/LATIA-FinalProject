@@ -1,4 +1,4 @@
-import { calculateBill } from "@/lib/bill/calculate";
+import { calculateBill, type BillCalculationResult } from "@/lib/bill/calculate";
 import type { ParsedReceiptItem } from "@/lib/bill/receipt";
 import type { CreateBillRoomPayload } from "@/components/client/api";
 import {
@@ -44,6 +44,7 @@ export interface BillDraft {
   items: BillItemDraft[];
   members: BillMemberDraft[];
   payerId: string | null;
+  roundUpMemberIds: string[];
   serviceFeeEnabled: boolean;
   serviceFeeText: string;
   signalEnabled: boolean;
@@ -270,11 +271,19 @@ export function parseBillDraft(raw: unknown): BillDraft | null {
         ? raw.receiptTotal
         : null;
 
+  const roundUpMemberIds = Array.isArray(raw.roundUpMemberIds)
+    ? raw.roundUpMemberIds.filter(
+        (id): id is string =>
+          typeof id === "string" && memberIds.has(id) && id !== payerId,
+      )
+    : [];
+
   return {
     name: raw.name,
     items,
     members,
     payerId,
+    roundUpMemberIds: Array.from(new Set(roundUpMemberIds)),
     serviceFeeEnabled: raw.serviceFeeEnabled,
     serviceFeeText: raw.serviceFeeText,
     signalEnabled: raw.signalEnabled,
@@ -292,6 +301,7 @@ export function createDefaultBillDraft(): BillDraft {
     items: [],
     members: [],
     payerId: null,
+    roundUpMemberIds: [],
     serviceFeeEnabled: false,
     serviceFeeText: "10",
     signalEnabled: false,
@@ -417,8 +427,61 @@ export function removeBillMemberDraft(
     ...draft,
     members: nextMembers,
     payerId: nextPayerId,
+    roundUpMemberIds: draft.roundUpMemberIds.filter(
+      (id) => id !== memberId && id !== nextPayerId,
+    ),
     items: nextItems,
   };
+}
+
+/** 切換單一成員的無條件進位設定。付款人不可切換。 */
+export function toggleBillMemberRoundUp(
+  draft: BillDraft,
+  memberId: string,
+): BillDraft {
+  if (draft.payerId === memberId) {
+    return draft;
+  }
+  const exists = draft.roundUpMemberIds.includes(memberId);
+  return {
+    ...draft,
+    roundUpMemberIds: exists
+      ? draft.roundUpMemberIds.filter((id) => id !== memberId)
+      : [...draft.roundUpMemberIds, memberId],
+  };
+}
+
+/** 計算整個草稿帳單（含服務費、無條件進位與付款人差額）。 */
+export function calculateBillDraftSummary(
+  draft: BillDraft,
+): BillCalculationResult | null {
+  if (draft.members.length === 0) {
+    return null;
+  }
+  for (const item of draft.items) {
+    const totalWeight = draft.members.reduce(
+      (sum, member) => sum + (item.weights[member.id] ?? 0),
+      0,
+    );
+    if (totalWeight <= 0) {
+      return null;
+    }
+  }
+  const feeRes = parseServiceFeePct(draft.serviceFeeEnabled, draft.serviceFeeText);
+  return calculateBill({
+    memberIds: draft.members.map((member) => member.id),
+    payerMemberId: draft.payerId,
+    serviceFeePct: feeRes.ok ? feeRes.value : 0,
+    roundUpMemberIds: draft.roundUpMemberIds,
+    items: draft.items.map((item) => ({
+      id: item.id,
+      price: item.price,
+      shares: draft.members.map((member) => ({
+        memberId: member.id,
+        weight: item.weights[member.id] ?? 0,
+      })),
+    })),
+  });
 }
 
 /** 切換單一品項在平分與按比例之間的模式；切回平分時有份數者正規化為 1。 */
@@ -723,11 +786,20 @@ export function buildCreateBillRoomPayload(draft: BillDraft): CreateBillRoomPayl
     draft.bankCode,
     draft.account,
   );
+  const summary = calculateBillDraftSummary(draft);
+  const eligibleSet = new Set(summary?.roundUpEligibleMemberIds ?? []);
+  const roundUpSet = new Set(draft.roundUpMemberIds);
 
   return {
     type: "bill",
     name: draft.name.trim(),
-    members: draft.members.map((member) => ({ name: member.name.trim() })),
+    members: draft.members.map((member) => {
+      const roundUp =
+        member.id !== draft.payerId &&
+        eligibleSet.has(member.id) &&
+        roundUpSet.has(member.id);
+      return roundUp ? { name: member.name.trim(), roundUp: true } : { name: member.name.trim() };
+    }),
     payerIndex,
     items: draft.items.map((item) => ({
       name: item.name.trim(),

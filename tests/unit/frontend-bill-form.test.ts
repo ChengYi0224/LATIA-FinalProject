@@ -4,6 +4,7 @@ import {
   applyReceiptItemsToDraft,
   buildCreateBillRoomPayload,
   calculateBillDraftItemShares,
+  calculateBillDraftSummary,
   createBillItemDraft,
   createDefaultBillDraft,
   getNextDraftSeq,
@@ -14,6 +15,7 @@ import {
   syncBillStepStackOnPopState,
   toggleBillItemEqualMember,
   toggleBillItemMode,
+  toggleBillMemberRoundUp,
   validateBillDraft,
   validateBillItemInput,
   validateBillMemberInput,
@@ -242,5 +244,48 @@ describe("分帳建房表單邏輯", () => {
     expect(parseBillDraft({ ...draft, payerId: "missing" })?.payerId).toBe("bm-1");
     expect(parseBillDraft({ name: 123 })).toBeNull();
     expect(parseBillDraft(null)).toBeNull();
+  });
+
+  it("確認明細與無條件進位會正確計算、過濾付款人並保留於草稿還原", () => {
+    let draft = createDefaultBillDraft();
+    draft.name = "火鍋";
+    draft = addBillMemberDraft(draft, "m-1", "甲");
+    draft = addBillMemberDraft(draft, "m-2", "乙");
+    draft = addBillMemberDraft(draft, "m-3", "丙");
+    draft = {
+      ...draft,
+      payerId: "m-1",
+      items: [createBillItemDraft("i-1", "湯底", 100, draft.members)],
+    };
+
+    const s0 = calculateBillDraftSummary(draft);
+    expect(s0?.roundUpEligibleMemberIds).toEqual(["m-2", "m-3"]);
+    expect(s0?.memberTotals).toEqual({ "m-1": 34, "m-2": 33, "m-3": 33 });
+
+    // 付款人不能切換無條件進位
+    expect(toggleBillMemberRoundUp(draft, "m-1").roundUpMemberIds).toEqual([]);
+
+    draft = toggleBillMemberRoundUp(draft, "m-2");
+    const s1 = calculateBillDraftSummary(draft);
+    expect(s1?.memberTotals).toEqual({ "m-1": 33, "m-2": 34, "m-3": 33 });
+
+    // 草稿還原保留合法的 roundUpMemberIds，過濾付款人與不存在的成員
+    expect(parseBillDraft(draft)?.roundUpMemberIds).toEqual(["m-2"]);
+    expect(
+      parseBillDraft({ ...draft, roundUpMemberIds: ["m-1", "m-2", "m-2", "ghost"] })
+        ?.roundUpMemberIds,
+    ).toEqual(["m-2"]);
+
+    const payload = buildCreateBillRoomPayload(draft);
+    expect(payload.members).toEqual([
+      { name: "甲" },
+      { name: "乙", roundUp: true },
+      { name: "丙" },
+    ]);
+    expect(createBillRoomSchema.safeParse(payload).success).toBe(true);
+
+    // 移除乙後 roundUpMemberIds 也跟著清除
+    const afterRemove = removeBillMemberDraft(draft, "m-2");
+    expect(afterRemove.roundUpMemberIds).toEqual([]);
   });
 });

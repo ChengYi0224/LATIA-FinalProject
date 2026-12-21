@@ -115,6 +115,42 @@ describe("POST /api/rooms", () => {
     expect(state.calls[0].questions).toHaveLength(2);
   });
 
+  it("建房可傳入 roundUp，付款人一律強制為 false，非布林值回 400", async () => {
+    const okRes = await postCreateRoom(
+      makeRequest({
+        type: "bill",
+        name: "無條件進位測試",
+        members: [
+          { name: "甲", roundUp: true },
+          { name: "乙", roundUp: true },
+          { name: "丙" },
+        ],
+        payerIndex: 0,
+        items: [{ name: "火鍋", price: 100, splitMode: "equal", weights: [1, 1, 1] }],
+      }),
+    );
+    expect(okRes.status).toBe(201);
+    expect(state.calls[0].members).toEqual([
+      { name: "甲", roundUp: false },
+      { name: "乙", roundUp: true },
+      { name: "丙", roundUp: false },
+    ]);
+
+    const badRes = await postCreateRoom(
+      makeRequest({
+        type: "bill",
+        name: "錯誤格式",
+        members: [
+          { name: "甲", roundUp: "yes" },
+          { name: "乙" },
+        ],
+        payerIndex: 0,
+        items: [],
+      }),
+    );
+    expect(badRes.status).toBe(400);
+  });
+
   it("房間代碼衝突時自動重新產生並重試，用盡次數回 500", async () => {
     state.conflictsRemaining = 2;
     const okRes = await postCreateRoom(

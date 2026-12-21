@@ -182,7 +182,14 @@ export const createBillRoomSchema = z
     name: roomNameSchema,
     expectedTotal: z.number().int().min(MIN_BILL_MEMBERS).max(EXPECTED_TOTAL_MAX).optional(),
     members: z
-      .array(z.object({ name: memberNameSchema }))
+      .array(
+        z
+          .object({
+            name: memberNameSchema,
+            roundUp: z.boolean().optional(),
+          })
+          .strict(),
+      )
       .min(MIN_BILL_MEMBERS)
       .max(EXPECTED_TOTAL_MAX),
     payerIndex: z.number().int().min(0),

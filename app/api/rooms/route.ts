@@ -46,7 +46,10 @@ export async function POST(request: Request) {
           serviceFeePct: data.serviceFeePct,
           paymentBankCode: data.payment ? data.payment.bankCode : null,
           paymentAccount: data.payment ? data.payment.account : null,
-          members: data.members,
+          members: data.members.map((member, index) => ({
+            name: member.name,
+            roundUp: index === data.payerIndex ? false : Boolean(member.roundUp),
+          })),
           payerIndex: data.payerIndex,
           items: data.items,
           questions: data.questions,

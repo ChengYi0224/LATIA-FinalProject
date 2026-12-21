@@ -342,7 +342,10 @@ describe("分帳資料層", () => {
         p_service_fee_pct: 10,
         p_payment_bank_code: "812",
         p_payment_account: "1234567890",
-        p_members: [{ name: "A" }, { name: "B" }],
+        p_members: [
+          { name: "A", round_up: false },
+          { name: "B", round_up: false },
+        ],
         p_payer_index: 0,
         p_items: [{ name: "火鍋", price: 600, split_mode: "equal", weights: [1, 1] }],
         p_questions: [],

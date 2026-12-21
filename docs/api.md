@@ -34,6 +34,7 @@
 - 回傳房主金鑰 `ownerKey`，**只在建房當下回傳一次**；資料庫僅存 SHA-256 雜湊。
 - 上限：成員 2 到 200 人（匿名投票與有題目的分帳房至少 3 人）、品項最多 100 筆、題目最多 20 題。
 - 分帳房 `expectedTotal` 省略時預設等於 `members.length`；有填時必須相等。`payerIndex` 為 0-based 名單索引。
+- 分帳房每個成員可選填 `roundUp`（布林值，預設 `false`），代表被捨去時是否改為無條件進位。付款人一律強制為 `false`。
 - 題目支援啟用中的 `templateId` 或自訂 `text`（1 到 40 字），兩者互斥。門檻支援 `requiredVotes` 或 `thresholdPct`（1 到 100 整數，無條件進位）二選一；選模板且省略門檻時套用模板預設門檻。
 - 匿名投票房不能帶 `members`、`items`、`payerIndex`、`serviceFeePct`、`payment`，`questions` 至少 1 題。
 - 付款資訊 `payment` 須同時包含 3 碼數字 `bankCode` 與 4 到 20 碼數字 `account`，或省略／傳 `null`。
@@ -45,7 +46,7 @@ Request Body 範例（`bill`）：
 {
   "type": "bill",
   "name": "週五聚餐",
-  "members": [{ "name": "小明" }, { "name": "小華" }, { "name": "小美" }],
+  "members": [{ "name": "小明" }, { "name": "小華", "roundUp": true }, { "name": "小美" }],
   "payerIndex": 0,
   "items": [
     { "name": "飲料", "price": 180, "splitMode": "ratio", "weights": [4, 1, 1] }
@@ -143,13 +144,13 @@ Request Body 範例（`signal`）：
 }
 ```
 
-- `room.type` 為 `"bill"` 時額外包含：
+- `room.type` 為 `"bill"` 時額外包含（品項 `shares` 為未進位到整數前的實際份額，最多兩位小數；`members[].roundUp` 為儲存的無條件進位設定，`canRoundUp` 為該成員是否符合被捨去且非付款人）：
 
 ```json
 {
   "bill": {
     "members": [
-      { "id": "30000000-0000-0000-0000-000000000001", "name": "A", "isPayer": true, "paidAt": null, "amount": 132 }
+      { "id": "30000000-0000-0000-0000-000000000001", "name": "A", "isPayer": true, "roundUp": false, "canRoundUp": false, "paidAt": null, "amount": 132 }
     ],
     "items": [
       {

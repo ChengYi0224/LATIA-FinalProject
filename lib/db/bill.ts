@@ -14,6 +14,7 @@ export interface MemberRecord {
   id: string;
   roomId: string;
   name: string;
+  roundUp: boolean;
   paidAt: string | null;
 }
 
@@ -70,7 +71,7 @@ export interface CreateRoomInput {
   serviceFeePct: number;
   paymentBankCode: string | null;
   paymentAccount: string | null;
-  members: Array<{ name: string }>;
+  members: Array<{ name: string; roundUp?: boolean }>;
   payerIndex: number | null;
   items: Array<{
     name: string;
@@ -107,6 +108,7 @@ interface MemberRow {
   id: string;
   room_id: string;
   name: string;
+  round_up?: boolean;
   paid_at: string | null;
 }
 
@@ -139,6 +141,7 @@ function toMemberRecord(row: MemberRow): MemberRecord {
     id: row.id,
     roomId: row.room_id,
     name: row.name,
+    roundUp: Boolean(row.round_up),
     paidAt: row.paid_at,
   };
 }
@@ -173,7 +176,10 @@ export function createBillDb(client?: SupabaseClient): BillDb {
       p_service_fee_pct: input.serviceFeePct,
       p_payment_bank_code: input.paymentBankCode,
       p_payment_account: input.paymentAccount,
-      p_members: input.members,
+      p_members: input.members.map((member) => ({
+        name: member.name,
+        round_up: Boolean(member.roundUp),
+      })),
       p_payer_index: input.payerIndex,
       p_items: input.items.map((item) => ({
         name: item.name,
@@ -220,7 +226,7 @@ export function createBillDb(client?: SupabaseClient): BillDb {
         .maybeSingle<RoomBillRow>(),
       supabase
         .from("members")
-        .select("id, room_id, name, paid_at")
+        .select("id, room_id, name, round_up, paid_at")
         .eq("room_id", roomId)
         .order("id", { ascending: true })
         .returns<MemberRow[]>(),
@@ -351,7 +357,7 @@ export function createBillDb(client?: SupabaseClient): BillDb {
       .update({ paid_at: paid ? new Date().toISOString() : null })
       .eq("id", memberId)
       .eq("room_id", roomId)
-      .select("id, room_id, name, paid_at")
+      .select("id, room_id, name, round_up, paid_at")
       .maybeSingle<MemberRow>();
 
     if (error) {
