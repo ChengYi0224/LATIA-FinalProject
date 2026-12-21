@@ -8,6 +8,8 @@ interface CollapsibleProps {
   /** 摺疊標題右側的簡短狀態值（例如門檻人數）。 */
   summary?: string;
   variant?: "chevron" | "switch";
+  /** 跟「服務費」這類開關列同樣的字級與高度。 */
+  prominent?: boolean;
   defaultOpen?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -19,6 +21,7 @@ export function Collapsible({
   label,
   summary,
   variant = "chevron",
+  prominent = false,
   defaultOpen = false,
   open: controlledOpen,
   onOpenChange,
@@ -66,7 +69,11 @@ export function Collapsible({
           aria-expanded={isOpen}
           aria-controls={contentId}
           onClick={toggle}
-          className="flex min-h-[42px] w-full items-center justify-between gap-3 text-left text-[14px] text-[var(--muted)] transition-colors hover:text-[var(--text)]"
+          className={`flex w-full items-center justify-between gap-3 text-left transition-colors ${
+            prominent
+              ? "min-h-[48px] text-[15px] text-[var(--text)]"
+              : "min-h-[42px] text-[14px] text-[var(--muted)] hover:text-[var(--text)]"
+          }`}
         >
           <span>{label}</span>
           <span className="flex items-center gap-2">
