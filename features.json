@@ -95,7 +95,7 @@
     {"id":"M05","category":"房主","priority":"must","description":"房主頁和付錢的人同一份帳單，多一個名單區顯示每個人的負擔並標出付款人，最下面一張卡片有問題、已投人數、揭曉按鈕，按鈕不大","steps":["打開房主頁","看到品項、名單負擔、付款人標記","最下面的卡片有揭曉"],"test":"manual","passes":true},
     {"id":"M06","category":"房主","priority":"must","description":"房主頁右上角「⋯」選單有複製連結和關閉房間","steps":["點右上角","看到兩個選項"],"test":"manual","passes":true},
     {"id":"B15","category":"分帳","priority":"must","description":"付款資訊的銀行代碼必須是 3 位數字，帳號必須是 4 到 20 位數字，兩欄要一起填或一起空白，前後端都擋","steps":["銀行代碼填 12、abc","帳號填文字、3 位、21 位","只填其中一欄","全部被擋下，API 回 400"],"test":"auto","passes":true},
-    {"id":"B16","category":"分帳","priority":"must","description":"確認明細列出每個人要付多少。被捨去的人旁邊有「無條件進位」，付款人旁邊沒有。選了的人無條件進位，付款人少付對應金額","steps":["100 元三人平分","兩個人旁邊有無條件進位，付款人沒有","兩人都選，各付 34，付款人付 32"],"test":"auto","passes":false},
+    {"id":"B16","category":"分帳","priority":"must","description":"確認明細列出每個人要付多少。有人被捨去時，名單下面有「差額處理」選單，旁邊寫缺額。選項：付款人吸收、補到沒有缺額（從被捨去最多的人開始，同額照名單順序）、被捨去的人都多付。展開可逐人改，付款人不在清單裡","steps":["100 元三人平分","名單下面有差額處理選單，缺額 0.67","選補到沒有缺額，名單前面的人付 34，另一人和付款人各付 33","選被捨去的人都多付，兩人各付 34，付款人付 32","展開逐人改，選單顯示自訂"],"test":"auto","passes":false},
     {"id":"B17","category":"分帳","priority":"must","description":"建房時在每個畫面按下一步再按上一頁，填過的東西都還在","steps":["品項填好","按下一步","按上一頁，品項還在"],"test":"manual","passes":false},
     {"id":"J07","category":"付錢的人","priority":"must","description":"付款資訊按一下複製的只有帳號，銀行代碼可以另外複製","steps":["按付款資訊","貼上只有帳號","按銀行代碼","貼上只有代碼"],"test":"manual","passes":true},
     {"id":"D07","category":"雙盲","priority":"must","description":"揭曉的 API 回應和資料表都不含要與不要的人數，只有結果和台詞","steps":["揭曉後呼叫所有 GET","回應只有 outcome 與台詞","資料表沒有人數欄位"],"test":"auto","passes":true},
