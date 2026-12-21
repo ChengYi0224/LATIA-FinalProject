@@ -22,7 +22,7 @@
 
 ### 環境需求
 
-- Node.js 20 以上與 npm
+- Node.js 22.12 以上與 npm
 - 一個 Supabase 專案
 
 ### 1. 安裝套件
