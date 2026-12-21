@@ -3,7 +3,6 @@
 ## 分支和合併
 
 - 不直接推到 `main`，一律開 PR。合併由專案負責人按。
-- 不開 issue，不開草稿 PR。
 - PR 一次只開一個。前一個合併了，才開下一個。
 - 不要 merge commit。分支落後 `main` 時用 `git rebase origin/main`，推送用 `git push --force-with-lease`。
 - 分支名稱寫要做的事，例如 `frontend-bill`、`vote-no-change`。
