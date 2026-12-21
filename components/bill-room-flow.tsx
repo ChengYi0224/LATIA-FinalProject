@@ -48,7 +48,7 @@ import {
 import { Collapsible } from "@/components/collapsible";
 import { Copyable } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
-import { CheckIcon, CloseIcon, EqualIcon, RatioIcon } from "@/components/icons";
+import { CloseIcon, EqualIcon, RatioIcon } from "@/components/icons";
 import { QuestionDraftList } from "@/components/question-draft-list";
 import { Stepper } from "@/components/stepper";
 import { Tooltip } from "@/components/tooltip";
@@ -1103,14 +1103,10 @@ export function BillRoomFlow({
                                       }}
                                       className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] border-[1.5px] transition-all duration-150 active:scale-90 ${
                                         weight > 0
-                                          ? "border-[var(--text)] bg-[var(--text)] text-[#111113]"
-                                          : "border-[var(--faint)] bg-transparent text-transparent"
+                                          ? "border-[var(--text)] bg-[var(--text)]"
+                                          : "border-[var(--faint)] bg-transparent"
                                       }`}
-                                    >
-                                      {weight > 0 ? (
-                                        <CheckIcon className="h-3.5 w-3.5 stroke-[3] check-draw" />
-                                      ) : null}
-                                    </button>
+                                    />
                                   )}
                                 </div>
                               </div>
