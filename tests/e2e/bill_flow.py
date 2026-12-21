@@ -230,7 +230,7 @@ def run_100_flow(browser) -> None:
 
     # Step 4: 確認明細
     expect(page.get_by_role("heading", name="確認明細")).to_be_visible()
-    expect(page.get_by_text("缺額 0.67")).to_be_visible()
+    expect(page.get_by_role("button", name="差額處理")).to_be_visible()
     page.get_by_role("button", name="差額處理").click()
     persons = page.get_by_role("checkbox")
     expect(persons).to_have_count(2)
@@ -245,8 +245,8 @@ def run_100_flow(browser) -> None:
     expect(page.get_by_text("34", exact=True)).to_be_visible()
     maybe_shot(page, "100-create-confirm.png")
 
-    # 被捨去的人都多付：乙丙各 34，甲 32
-    page.get_by_role("radio", name="被捨去的人都多付").click()
+    # 無條件進位，會多付：乙丙各 34，甲 32
+    page.get_by_role("radio", name="無條件進位，會多付").click()
     expect(persons.nth(0)).to_have_attribute("aria-checked", "true")
     expect(persons.nth(1)).to_have_attribute("aria-checked", "true")
     expect(page.get_by_text("32", exact=True)).to_be_visible()

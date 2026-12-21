@@ -1150,7 +1150,7 @@ export function BillRoomFlow({
   const roundUpModeLabel: Record<BillRoundUpMode, string> = {
     payer: "付款人吸收",
     fill: "補到沒有缺額",
-    all: "被捨去的人都多付",
+    all: "無條件進位，會多付",
     custom: "自訂",
   };
 
@@ -1233,11 +1233,8 @@ export function BillRoomFlow({
           <div className="py-1">
             <Collapsible
               label="差額處理"
-              summary={`${
-                draftSummary.shortfall > 0
-                  ? `缺額 ${formatAmount(draftSummary.shortfall)}・`
-                  : ""
-              }${roundUpModeLabel[draft.roundUpMode]}`}
+              prominent
+              summary={roundUpModeLabel[draft.roundUpMode]}
             >
               <div className="pb-2">
                 <div
@@ -1274,7 +1271,7 @@ export function BillRoomFlow({
                     );
                   })}
                 </div>
-                <div className="mt-2 divide-y divide-[var(--line)] border-t border-[var(--line)]">
+                <div className="mt-2 divide-y divide-[var(--line)] border-t border-[var(--line)] pl-4">
                   {draft.members
                     .filter(
                       (member) =>
