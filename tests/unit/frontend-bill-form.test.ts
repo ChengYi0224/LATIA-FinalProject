@@ -278,7 +278,7 @@ describe("分帳建房表單邏輯", () => {
       { name: "丙" },
     ]);
 
-    // 被捨去的人都多付：乙丙都多付，付款人少付
+    // 無條件進位，會多付：乙丙都多付，付款人少付
     const all = setBillRoundUpMode(draft, "all");
     expect(calculateBillDraftSummary(all)?.memberTotals).toEqual({
       "m-1": 32,

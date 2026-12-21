@@ -39,7 +39,7 @@ export interface BillItemDraft {
   weights: Record<string, number>;
 }
 
-/** 差額處理：付款人吸收、補到沒有缺額、被捨去的人都多付，或逐人自訂。 */
+/** 差額處理：付款人吸收、補到沒有缺額、無條件進位，會多付，或逐人自訂。 */
 export type BillRoundUpMode = "payer" | "fill" | "all" | "custom";
 
 export interface BillDraft {
