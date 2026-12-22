@@ -1,4 +1,5 @@
 import type { RevealedQuestionDto } from "@/components/client/api";
+import { Mascot } from "@/components/mascot";
 
 interface QuestionRevealCardProps {
   question: RevealedQuestionDto;
@@ -22,7 +23,7 @@ export function QuestionRevealCard({
   return (
     <article
       className={`glow-frame reveal-card rounded-[var(--r-card)] border border-[var(--line)] px-6 ${
-        showQuestionText ? "py-8" : "py-14"
+        showQuestionText ? "py-7" : "py-11"
       } ${
         passed
           ? "glow-frame--ok bg-[var(--ok-bg)]"
@@ -44,15 +45,21 @@ export function QuestionRevealCard({
           {question.text}
         </p>
       ) : null}
-      <h2
-        className={`font-bold leading-[1.1] tracking-[-0.02em] ${
-          showQuestionText ? "text-[36px]" : "text-[46px]"
-        } ${passed ? "text-[var(--ok)]" : "text-[var(--bad)]"}`}
-      >
-        {outcomeLabel}
-      </h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2
+          className={`shrink-0 font-bold leading-[1.1] tracking-[-0.02em] ${
+            showQuestionText ? "text-[36px]" : "text-[46px]"
+          } ${passed ? "text-[var(--ok)]" : "text-[var(--bad)]"}`}
+        >
+          {outcomeLabel}
+        </h2>
+        <Mascot
+          pose={passed ? "passed" : "failed"}
+          className={`-mr-3 min-w-0 shrink! ${showQuestionText ? "w-[104px]" : "w-[126px]"}`}
+        />
+      </div>
       {question.closingText ? (
-        <p className="reveal-phrase mt-4 text-[20px] leading-[1.5] text-[var(--text)] wrap-anywhere">
+        <p className="reveal-phrase mt-3 text-[20px] leading-[1.5] text-[var(--text)] wrap-anywhere">
           {question.closingText}
         </p>
       ) : null}

@@ -23,6 +23,7 @@ import { copyText } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
 import { CheckIcon, MoreIcon } from "@/components/icons";
 import { ManageForbiddenScreen } from "@/components/manage-forbidden-screen";
+import { MascotPeek } from "@/components/mascot";
 import { Modal } from "@/components/modal";
 import { Popover } from "@/components/popover";
 import { QuestionRevealCard } from "@/components/question-reveal-card";
@@ -510,6 +511,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
       <Modal
         open={Boolean(revealTarget)}
         title="揭曉後不能再投票"
+        ornament={<MascotPeek covered className="right-8" />}
         onClose={() => {
           if (!revealing) {
             setRevealTarget(null);

@@ -673,6 +673,135 @@ button {
   animation: stagger-in 520ms var(--ease-out-expo) 180ms both;
 }
 
+/* 吉祥物 */
+@keyframes mascot-peek {
+  from {
+    transform: translateY(104%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes mascot-blink {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  97% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes mascot-tail {
+  0%,
+  70%,
+  100% {
+    transform: rotate(0deg);
+  }
+  80% {
+    transform: rotate(5deg);
+  }
+  90% {
+    transform: rotate(-3deg);
+  }
+}
+
+@keyframes mascot-breathe {
+  50% {
+    transform: scaleY(1.035);
+  }
+}
+
+@keyframes mascot-dash {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(-4px);
+  }
+}
+
+@keyframes mascot-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  18% {
+    transform: translateY(0) scale(1.05, 0.93);
+  }
+  52% {
+    transform: translateY(-13px) scale(0.98, 1.03);
+  }
+  84% {
+    transform: translateY(0) scale(1.03, 0.96);
+  }
+}
+
+@keyframes mascot-doze {
+  from,
+  to {
+    transform: none;
+  }
+}
+
+.mascot {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mascot g {
+  transform-box: fill-box;
+}
+
+.mascot-peek {
+  transform: translateY(104%);
+  transition: transform 200ms ease-in;
+}
+
+.mascot-peek--up {
+  transform: translateY(0);
+  transition: transform 460ms var(--ease-spring) 120ms;
+}
+
+.mascot-peek--auto {
+  animation: mascot-peek 560ms var(--ease-spring) 620ms both;
+}
+
+.mascot-pupils {
+  transition: transform 200ms var(--ease-out-expo);
+}
+
+.mascot-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascot-blink 4.6s ease-in-out 1.4s infinite;
+}
+
+.mascot-tail {
+  transform-origin: 0% 100%;
+  animation: mascot-tail 5.4s ease-in-out infinite;
+}
+
+.mascot-breathe {
+  transform-origin: 50% 100%;
+  animation: mascot-breathe 3.8s ease-in-out infinite;
+}
+
+.mascot-dash {
+  animation: mascot-dash 900ms ease-in-out infinite;
+}
+
+.mascot-hop {
+  transform-origin: 50% 100%;
+  animation: mascot-hop 520ms ease-out;
+}
+
+.mascot-doze {
+  animation: mascot-doze 1300ms linear;
+}
+
 /* Popover / Modal animations */
 .popover-panel {
   transform-origin: top right;

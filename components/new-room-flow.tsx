@@ -41,6 +41,7 @@ import {
 } from "@/components/client/storage";
 import { Copyable } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
+import { MascotPeek } from "@/components/mascot";
 import { QrCode } from "@/components/qr-code";
 import { QuestionDraftList } from "@/components/question-draft-list";
 import { Stepper } from "@/components/stepper";
@@ -426,7 +427,10 @@ export function NewRoomFlow() {
           className="stagger-item mb-7 flex justify-center"
           style={{ ["--i" as string]: 1 }}
         >
-          <QrCode value={roomUrl} ariaLabel="房間 QR code" />
+          <div className="relative mt-3">
+            <MascotPeek className="right-6" />
+            <QrCode value={roomUrl} ariaLabel="房間 QR code" />
+          </div>
         </div>
 
         <div

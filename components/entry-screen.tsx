@@ -10,6 +10,7 @@ import {
   pushRecentRoom,
   readRecentRooms,
 } from "@/components/client/storage";
+import { MascotPeek } from "@/components/mascot";
 import { isValidRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "@/lib/rooms/code";
 
 export function EntryScreen() {
@@ -110,6 +111,12 @@ export function EntryScreen() {
           className="relative w-full stagger-item"
           style={{ ["--i" as string]: 0 }}
         >
+          <MascotPeek
+            visible={focused || error !== null}
+            look={code.length === 0 ? undefined : (code.length / ROOM_CODE_LENGTH) * 2 - 1.4}
+            squint={error !== null}
+            className="right-7"
+          />
           <div
             className={`glow-frame glow-frame--code ${error ? "glow-frame--bad" : ""} ${
               shaking ? "is-shaking" : ""

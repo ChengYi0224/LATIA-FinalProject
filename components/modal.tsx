@@ -9,12 +9,14 @@ interface ModalProps {
   onClose: () => void;
   children?: ReactNode;
   actions?: ReactNode;
+  /** 貼在視窗上緣外側的裝飾。 */
+  ornament?: ReactNode;
 }
 
 /**
  * 底部滑出確認視窗（桌面維持置中比例），取代瀏覽器內建 alert 與 confirm。
  */
-export function Modal({ open, title, onClose, children, actions }: ModalProps) {
+export function Modal({ open, title, onClose, children, actions, ornament }: ModalProps) {
   const titleId = useId();
   const sheetRef = useRef<HTMLDivElement>(null);
 
@@ -58,8 +60,9 @@ export function Modal({ open, title, onClose, children, actions }: ModalProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="modal-sheet w-full max-w-[440px] rounded-t-[var(--r-modal)] border border-b-0 border-[var(--line-bright)] bg-[var(--surface)] px-5 pt-6 pb-[max(20px,env(safe-area-inset-bottom))] outline-none shadow-[0_-16px_48px_rgba(0,0,0,0.45)]"
+        className="modal-sheet relative w-full max-w-[440px] rounded-t-[var(--r-modal)] border border-b-0 border-[var(--line-bright)] bg-[var(--surface)] px-5 pt-6 pb-[max(20px,env(safe-area-inset-bottom))] outline-none shadow-[0_-16px_48px_rgba(0,0,0,0.45)]"
       >
+        {ornament}
         <h3
           id={titleId}
           className="text-[20px] font-semibold leading-[1.3] text-[var(--text)]"
