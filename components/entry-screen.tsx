@@ -18,14 +18,18 @@ export function EntryScreen() {
   const [focused, setFocused] = useState(false);
   const [recentRooms, setRecentRooms] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [shakeKey, setShakeKey] = useState(0);
+  const [shaking, setShaking] = useState(false);
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const triggerError = useCallback((message: string) => {
     setError(message);
-    setShakeKey((prev) => prev + 1);
+    setShaking(true);
+    // 選起來，直接打就能重打
+    if (document.activeElement === inputRef.current) {
+      inputRef.current?.select();
+    }
   }, []);
 
   const enterRoom = useCallback(
@@ -65,6 +69,10 @@ export function EntryScreen() {
   );
 
   const handleChange = (value: string) => {
+    // 查詢中不收字，但不停用輸入框，停用會失去游標
+    if (checkingRef.current) {
+      return;
+    }
     const normalized = normalizeRoomCode(value).slice(0, ROOM_CODE_LENGTH);
     setCode(normalized);
     if (error) {
@@ -103,10 +111,14 @@ export function EntryScreen() {
           style={{ ["--i" as string]: 0 }}
         >
           <div
-            key={shakeKey}
-            className={`glow-frame glow-frame--code ${
-              error ? "glow-frame--bad is-shaking" : ""
+            className={`glow-frame glow-frame--code ${error ? "glow-frame--bad" : ""} ${
+              shaking ? "is-shaking" : ""
             }`}
+            onAnimationEnd={(event) => {
+              if (event.animationName === "shake") {
+                setShaking(false);
+              }
+            }}
           >
             <input
               ref={inputRef}
@@ -126,8 +138,8 @@ export function EntryScreen() {
               spellCheck={false}
               inputMode="text"
               maxLength={12}
-              disabled={checking}
-              className="relative z-[1] h-16 w-full rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-4 text-center text-[26px] font-semibold tracking-[0.28em] text-[var(--text)] outline-none placeholder:font-medium placeholder:tracking-[0.14em] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:bg-[var(--surface-raised)] disabled:opacity-60"
+              aria-busy={checking}
+              className="relative z-[1] h-16 w-full rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-4 text-center text-[26px] font-semibold tracking-[0.28em] text-[var(--text)] outline-none placeholder:font-medium placeholder:tracking-[0.14em] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:bg-[var(--surface-raised)] aria-busy:opacity-60"
             />
           </div>
 
@@ -156,7 +168,6 @@ export function EntryScreen() {
                     }}
                     onClick={() => {
                       setCode(item);
-                      setFocused(false);
                       void enterRoom(item);
                     }}
                     className="flex h-12 w-full items-center justify-between px-4 text-[16px] font-medium tracking-[0.2em] text-[var(--text)] transition-colors hover:bg-[var(--surface-raised)]"

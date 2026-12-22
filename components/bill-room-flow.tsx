@@ -231,7 +231,8 @@ export function BillRoomFlow({
     onNavigateStep(BILL_STEPS[stepIndex - 1], "back");
   };
 
-  const handleAddItem = () => {
+  /** 回傳有沒有加成功。 */
+  const commitItem = (): boolean => {
     const check = validateBillItemInput(
       itemNameInput,
       itemPriceInput,
@@ -239,7 +240,7 @@ export function BillRoomFlow({
     );
     if (!check.ok) {
       setItemInputError(check.message);
-      return;
+      return false;
     }
 
     const currentDraft = ensureBillDraftLoaded();
@@ -255,7 +256,13 @@ export function BillRoomFlow({
     setItemPriceInput("");
     setItemInputError(null);
     setFieldErrors((prev) => ({ ...prev, items: undefined }));
-    itemNameRef.current?.focus();
+    return true;
+  };
+
+  const handleAddItem = () => {
+    if (commitItem()) {
+      itemNameRef.current?.focus();
+    }
   };
 
   const handleRemoveItem = (id: string) => {
@@ -390,6 +397,13 @@ export function BillRoomFlow({
       return;
     }
     setFieldErrors((prev) => ({ ...prev, name: undefined }));
+    // 打了品項但還沒按新增，下一步要一起算進去
+    const hasPendingItem = Boolean(itemNameInput.trim() || itemPriceInput.trim());
+    if (hasPendingItem && !commitItem()) {
+      // 品項多的時候錯誤會在畫面外，把輸入框帶回來
+      itemNameRef.current?.focus();
+      return;
+    }
     onNavigateStep("bill-members", "forward");
   };
 

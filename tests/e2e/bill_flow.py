@@ -300,6 +300,82 @@ def run_100_flow(browser) -> None:
     print("PASS: 100/3 flow")
 
 
+def run_pending_item_flow(browser) -> None:
+    """品項打好沒按新增就按下一步，不能漏掉。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    install_mock_routes(page, [])
+    page.goto(f"{BASE_URL}/new?step=bill-items")
+    page.get_by_label("房間名稱").fill("週五聚餐")
+    page.get_by_label("品項名稱").fill("火鍋")
+    page.get_by_role("button", name="下一步").click()
+    expect(page.get_by_role("alert").filter(has_text="的整數")).to_be_visible()  # 沒填價格，留在原本的步驟
+    expect(page.get_by_label("品項名稱")).to_have_value("火鍋")
+
+    page.get_by_label("品項價格").fill("599")
+    page.get_by_role("button", name="下一步").click()
+    name = page.get_by_label("新增名字")
+    for member in ("阿明", "小美"):
+        name.fill(member)
+        name.press("Enter")
+    page.get_by_role("button", name="下一步").click()
+    expect(page.get_by_text("火鍋")).to_be_visible()
+
+    # 回到品項，沒有新打東西就不會多一項
+    page.goto(f"{BASE_URL}/new?step=bill-items")
+    expect(page.get_by_role("button", name="移除 火鍋")).to_have_count(1)
+    page.get_by_role("button", name="下一步").click()
+    expect(name).to_be_visible()
+    context.close()
+    print("PASS: pending item flow")
+
+
+def run_entry_retry_flow(browser) -> None:
+    """代碼打錯後，直接打就能重打。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    page.route("**/api/rooms/**", lambda route: route.fulfill(
+        status=404, json={"error": {"code": "not_found", "message": "找不到"}}))
+    page.goto(BASE_URL)
+    code = page.get_by_label("房間代碼")
+    code.click()
+    for wrong in ("ZZZZZZ", "YYYYYY"):
+        page.keyboard.type(wrong)
+        expect(page.get_by_text("找不到這個房間")).to_be_visible()
+        expect(code).to_have_value(wrong)
+        expect(code).to_be_focused()
+
+    # 最近的房間已經不在了，清空後清單還要在
+    page.evaluate("localStorage.setItem('signal:recent-rooms', JSON.stringify(['ZZZZZZ']))")
+    page.reload()
+    code.click()
+    recent = page.get_by_role("button", name="ZZZZZZ")
+    recent.click()
+    expect(page.get_by_text("找不到這個房間")).to_be_visible()
+    code.fill("")
+    expect(recent).to_be_visible()
+    context.close()
+    print("PASS: entry retry flow")
+
+
+def run_modal_scrim_flow(browser) -> None:
+    """視窗後面的遮罩要蓋滿畫面。"""
+    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = context.new_page()
+    room = {"code": "TSTCAT", "name": "週五聚餐", "type": "signal", "status": "open"}
+    question = {"id": "q-1", "text": "該散了嗎", "status": "voting", "turnout": 3}
+    page.route("**/api/**", lambda route: route.fulfill(json={"room": room, "questions": [question]}))
+    page.goto(f"{BASE_URL}/manage/TSTCAT?k=owner")
+    page.get_by_role("button", name="揭曉").click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    page.wait_for_timeout(500)
+    assert page.locator(".modal-scrim").bounding_box() == {"x": 0, "y": 0, "width": 1280, "height": 800}
+    page.mouse.click(20, 20)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    context.close()
+    print("PASS: modal scrim flow")
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -316,6 +392,9 @@ def main() -> int:
             try:
                 run_599_flow(browser)
                 run_100_flow(browser)
+                run_pending_item_flow(browser)
+                run_entry_retry_flow(browser)
+                run_modal_scrim_flow(browser)
             finally:
                 browser.close()
         return 0
