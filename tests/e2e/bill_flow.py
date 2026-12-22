@@ -300,6 +300,36 @@ def run_100_flow(browser) -> None:
     print("PASS: 100/3 flow")
 
 
+def run_pending_item_flow(browser) -> None:
+    """品項打好沒按新增就按下一步，不能漏掉。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    install_mock_routes(page, [])
+    page.goto(f"{BASE_URL}/new?step=bill-items")
+    page.get_by_label("房間名稱").fill("週五聚餐")
+    page.get_by_label("品項名稱").fill("火鍋")
+    page.get_by_role("button", name="下一步").click()
+    expect(page.get_by_role("alert").filter(has_text="的整數")).to_be_visible()  # 沒填價格，留在原本的步驟
+    expect(page.get_by_label("品項名稱")).to_have_value("火鍋")
+
+    page.get_by_label("品項價格").fill("599")
+    page.get_by_role("button", name="下一步").click()
+    name = page.get_by_label("新增名字")
+    for member in ("阿明", "小美"):
+        name.fill(member)
+        name.press("Enter")
+    page.get_by_role("button", name="下一步").click()
+    expect(page.get_by_text("火鍋")).to_be_visible()
+
+    # 回到品項，沒有新打東西就不會多一項
+    page.goto(f"{BASE_URL}/new?step=bill-items")
+    expect(page.get_by_role("button", name="移除 火鍋")).to_have_count(1)
+    page.get_by_role("button", name="下一步").click()
+    expect(name).to_be_visible()
+    context.close()
+    print("PASS: pending item flow")
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -316,6 +346,7 @@ def main() -> int:
             try:
                 run_599_flow(browser)
                 run_100_flow(browser)
+                run_pending_item_flow(browser)
             finally:
                 browser.close()
         return 0
