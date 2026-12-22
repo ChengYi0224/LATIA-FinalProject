@@ -78,4 +78,5 @@
 | AdminRoomsPanel | [components/admin-rooms-panel.tsx](../../components/admin-rooms-panel.tsx) | 房間清單、狀態篩選、關閉與刪除面板（不含票數） |
 | AdminStatsPanel | [components/admin-stats-panel.tsx](../../components/admin-stats-panel.tsx) | 房間總數與各題目使用次數、成立率、平均揭曉時間統計 |
 | QrCode | [components/qr-code.tsx](../../components/qr-code.tsx) | 依據 [components/client/qr.ts](../../components/client/qr.ts) 繪製可掃描的 SVG QR code |
+| CrumpledPaper | [components/crumpled-paper.tsx](../../components/crumpled-paper.tsx) | 揉成一團的收據，建立房間頁的「匿名投票」 |
 | Icons | [components/icons.tsx](../../components/icons.tsx) | 統一線寬的 SVG 圖示集合（含平分與按比例切換圖示） |

@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BackButton, markInternalNav } from "@/components/back-button";
 import { Banner } from "@/components/banner";
+import { CrumpledPaper } from "@/components/crumpled-paper";
 import { BillRoomFlow, type BillStep } from "@/components/bill-room-flow";
 import {
   isBillStep,
@@ -331,29 +332,28 @@ export function NewRoomFlow() {
   if (step === "type") {
     return (
       <div className="flex flex-1 flex-col">
-        <div className="mb-3 flex items-center">
+        <div className="relative z-10 flex items-center">
           <BackButton href="/" preferHistoryBack />
         </div>
 
-        <div className="flex flex-1 flex-col gap-3.5 pb-4">
+        <div className="flex flex-1 flex-col justify-between pl-12">
           <button
             type="button"
             onClick={handleBillClick}
-            className="glow-frame stagger-item flex flex-1 flex-col justify-end rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-6 text-left transition-all duration-200 hover:bg-[var(--surface-raised)] active:scale-[0.985]"
+            className="slip stagger-item mr-4 h-[40dvh] transition-transform duration-200 active:scale-[0.985]"
             style={{ ["--i" as string]: 0 }}
           >
-            <span className="text-[28px] font-bold tracking-[-0.01em] text-[var(--text)]">
-              分帳
-            </span>
+            <span className="text-[52px]">分帳</span>
           </button>
 
           <button
             type="button"
             onClick={handleGoToSignal}
-            className="glow-frame stagger-item flex flex-1 flex-col justify-end rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-6 text-left transition-all duration-200 hover:bg-[var(--surface-raised)] active:scale-[0.985]"
+            className="crumple stagger-item mb-4 flex items-center gap-5 self-start py-4 pr-2 text-left transition-transform duration-200 active:scale-[0.97]"
             style={{ ["--i" as string]: 1 }}
           >
-            <span className="text-[28px] font-bold tracking-[-0.01em] text-[var(--text)]">
+            <CrumpledPaper className="w-[124px]" />
+            <span className="text-[30px] font-bold leading-none tracking-[-0.02em] whitespace-nowrap text-[var(--text)]">
               匿名投票
             </span>
           </button>
