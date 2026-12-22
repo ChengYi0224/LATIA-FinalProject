@@ -384,7 +384,7 @@ button {
 
 /* 建立房間：撕下來的收據是分帳，揉成一團的是匿名投票 */
 .slip {
-  --tooth: 7px;
+  --tooth: 14px;
   position: relative;
   display: flex;
   align-items: flex-end;
@@ -419,7 +419,7 @@ button {
   mask:
     linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth) / 2) no-repeat,
     conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) bottom left /
-      var(--tooth) calc(var(--tooth) / 2) repeat-x;
+      var(--tooth) calc(var(--tooth) / 2) round no-repeat;
 }
 
 .crumple {
