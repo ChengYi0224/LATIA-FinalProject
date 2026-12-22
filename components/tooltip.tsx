@@ -23,6 +23,7 @@ export function Tooltip({
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const timerRef = useRef<number | null>(null);
+  const touchRef = useRef(false);
 
   useLayoutEffect(() => {
     return () => {
@@ -59,7 +60,8 @@ export function Tooltip({
 
   const showTemporarily = () => {
     setOpen((prev) => {
-      const next = !prev;
+      // 手機輕點會先觸發移入或聚焦，這時已經是打開的，不能再切換成關閉
+      const next = touchRef.current || !prev;
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
@@ -75,6 +77,9 @@ export function Tooltip({
       ref={wrapRef}
       className="relative inline-flex"
       aria-describedby={open ? id : undefined}
+      onPointerDown={(event) => {
+        touchRef.current = event.pointerType !== "mouse";
+      }}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
       onFocus={() => setOpen(true)}

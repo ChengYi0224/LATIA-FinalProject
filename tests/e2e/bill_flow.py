@@ -627,6 +627,15 @@ def run_first_visit_flow(browser) -> None:
     page.get_by_role("menuitem", name="要續攤嗎").tap()
     expect(page.get_by_label("題目 1", exact=True)).to_have_value("要續攤嗎")
 
+    # 手機點停用的揭曉，看得到原因
+    page.goto(f"{BASE_URL}/manage/TSTNEW?k=owner")
+    reveal = page.get_by_role("button", name="揭曉")
+    expect(reveal).to_be_disabled()
+    box = reveal.bounding_box()
+    page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.wait_for_timeout(300)
+    assert page.get_by_role("tooltip").evaluate("el => getComputedStyle(el).opacity") == "1"
+
     context.close()
     print("PASS: first visit flow")
 
