@@ -612,6 +612,21 @@ def run_first_visit_flow(browser) -> None:
     page.get_by_role("button", name="下一步").tap()
     expect(page.get_by_text("阿珠")).to_be_visible()
 
+    # 題目選單每一項都點得到
+    page.get_by_role("switch", name="匿名投票").tap()
+    page.wait_for_timeout(400)
+    page.get_by_role("button", name="選擇題目 1 模板").tap()
+    page.wait_for_timeout(400)
+    # 不能先用 tap 試，它會自己捲動，把被切掉的問題蓋住
+    for item in ("該散了嗎", "要續攤嗎", "自訂"):
+        assert page.get_by_role("menuitem", name=item).evaluate("""(el) => {
+            const box = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            return el.contains(hit);
+        }"""), f"選單的「{item}」被擋住了"
+    page.get_by_role("menuitem", name="要續攤嗎").tap()
+    expect(page.get_by_label("題目 1", exact=True)).to_have_value("要續攤嗎")
+
     context.close()
     print("PASS: first visit flow")
 

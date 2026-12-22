@@ -22,6 +22,7 @@ export function Popover({
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const onOpenChangeRef = useRef(onOpenChange);
 
   useLayoutEffect(() => {
@@ -30,6 +31,9 @@ export function Popover({
 
   useLayoutEffect(() => {
     onOpenChangeRef.current?.(open);
+    if (open) {
+      panelRef.current?.scrollIntoView({ block: "nearest" });
+    }
   }, [open]);
 
   useLayoutEffect(() => {
@@ -77,9 +81,10 @@ export function Popover({
       </button>
       {open ? (
         <div
+          ref={panelRef}
           id={menuId}
           role="menu"
-          className={`popover-panel absolute top-[calc(100%+8px)] z-30 ${widthClassName} rounded-[14px] border border-[var(--line-bright)] bg-[var(--control)] p-1.5 shadow-[0_14px_38px_rgba(0,0,0,0.5)] ${
+          className={`popover-panel scroll-mb-28 absolute top-[calc(100%+8px)] z-30 ${widthClassName} rounded-[14px] border border-[var(--line-bright)] bg-[var(--control)] p-1.5 shadow-[0_14px_38px_rgba(0,0,0,0.5)] ${
             align === "end" ? "right-0" : "left-0"
           }`}
         >

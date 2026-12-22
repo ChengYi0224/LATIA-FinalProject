@@ -654,6 +654,19 @@ button {
   min-height: 0;
 }
 
+/* 展開後不再裁切，裡面的下拉選單才看得完整。展開途中仍要裁切。 */
+.collapse-grid[data-open="true"] > .collapse-inner {
+  overflow: visible;
+  animation: collapse-clip 280ms;
+}
+
+@keyframes collapse-clip {
+  from,
+  to {
+    overflow: hidden;
+  }
+}
+
 /* Reveal presentation */
 .reveal-card {
   position: relative;
