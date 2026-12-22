@@ -10,7 +10,7 @@ import {
   pushRecentRoom,
   readRecentRooms,
 } from "@/components/client/storage";
-import { MascotPeek } from "@/components/mascot";
+import { EggCat } from "@/components/egg-cat";
 import { isValidRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "@/lib/rooms/code";
 
 export function EntryScreen() {
@@ -20,6 +20,8 @@ export function EntryScreen() {
   const [recentRooms, setRecentRooms] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [shaking, setShaking] = useState(false);
+  /** 每打錯一次加一，貓才會再搖一次頭。 */
+  const [shakeKey, setShakeKey] = useState(0);
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -27,6 +29,7 @@ export function EntryScreen() {
   const triggerError = useCallback((message: string) => {
     setError(message);
     setShaking(true);
+    setShakeKey((prev) => prev + 1);
     // 選起來，直接打就能重打
     if (document.activeElement === inputRef.current) {
       inputRef.current?.select();
@@ -111,43 +114,40 @@ export function EntryScreen() {
           className="relative w-full stagger-item"
           style={{ ["--i" as string]: 0 }}
         >
-          <MascotPeek
-            visible={focused || error !== null}
-            look={code.length === 0 ? undefined : (code.length / ROOM_CODE_LENGTH) * 2 - 1.4}
-            squint={error !== null}
-            className="right-7"
-          />
-          <div
-            className={`glow-frame glow-frame--code ${error ? "glow-frame--bad" : ""} ${
-              shaking ? "is-shaking" : ""
-            }`}
-            onAnimationEnd={(event) => {
-              if (event.animationName === "shake") {
-                setShaking(false);
-              }
-            }}
-          >
-            <input
-              ref={inputRef}
-              type="text"
-              value={code}
-              onChange={(event) => handleChange(event.target.value)}
-              onFocus={() => {
-                setRecentRooms(readRecentRooms());
-                setFocused(true);
+          <EggCat cue="nope" cueKey={shakeKey} />
+          <div data-cat="home">
+            <div
+              className={`glow-frame glow-frame--code ${error ? "glow-frame--bad" : ""} ${
+                shaking ? "is-shaking" : ""
+              }`}
+              onAnimationEnd={(event) => {
+                if (event.animationName === "shake") {
+                  setShaking(false);
+                }
               }}
-              placeholder="代碼"
-              aria-label="房間代碼"
-              aria-invalid={error ? true : undefined}
-              autoComplete="off"
-              autoCapitalize="characters"
-              autoCorrect="off"
-              spellCheck={false}
-              inputMode="text"
-              maxLength={12}
-              aria-busy={checking}
-              className="relative z-[1] h-16 w-full rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-4 text-center text-[26px] font-semibold tracking-[0.28em] text-[var(--text)] outline-none placeholder:font-medium placeholder:tracking-[0.14em] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:bg-[var(--surface-raised)] aria-busy:opacity-60"
-            />
+            >
+              <input
+                ref={inputRef}
+                type="text"
+                value={code}
+                onChange={(event) => handleChange(event.target.value)}
+                onFocus={() => {
+                  setRecentRooms(readRecentRooms());
+                  setFocused(true);
+                }}
+                placeholder="代碼"
+                aria-label="房間代碼"
+                aria-invalid={error ? true : undefined}
+                autoComplete="off"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                inputMode="text"
+                maxLength={12}
+                aria-busy={checking}
+                className="relative z-[1] h-16 w-full rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-4 text-center text-[26px] font-semibold tracking-[0.28em] text-[var(--text)] outline-none placeholder:font-medium placeholder:tracking-[0.14em] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:bg-[var(--surface-raised)] aria-busy:opacity-60"
+              />
+            </div>
           </div>
 
           <div

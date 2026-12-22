@@ -397,15 +397,15 @@ def run_receipt_cat_flow(browser) -> None:
     text = page.get_by_label("收據內容")
     preview = page.get_by_role("button", name="預覽")
     apply = page.get_by_role("button", name="套用")
-    cat = page.locator(".receipt-cat")
-    expect(page.locator(".receipt-cat canvas")).to_be_hidden()
+    cat = page.locator(".egg-cat")
+    expect(page.locator(".egg-cat canvas")).to_be_hidden()
 
     # 複製 prompt：貓站在那顆按鈕上，而且在按下去的位置附近
     context.grant_permissions(["clipboard-read", "clipboard-write"], origin=BASE_URL)
     page.get_by_role("button", name="複製 AI 讀收據 prompt").click(position={"x": 300, "y": 24})
     page.wait_for_function(
         """() => {
-            const canvas = document.querySelector('.receipt-cat canvas');
+            const canvas = document.querySelector('.egg-cat canvas');
             const cat = canvas.getBoundingClientRect();
             const button = document.querySelector('[data-cat="prompt"]').getBoundingClientRect();
             return getComputedStyle(canvas).visibility === 'visible'
@@ -414,7 +414,7 @@ def run_receipt_cat_flow(browser) -> None:
         }""",
         timeout=3000,
     )
-    expect(page.locator(".receipt-cat canvas")).to_be_hidden(timeout=4000)
+    expect(page.locator(".egg-cat canvas")).to_be_hidden(timeout=4000)
 
     # 讀到一半改內容，舊的結果不能跑出來
     text.fill(RECEIPT_JSON)
@@ -449,7 +449,7 @@ def run_receipt_cat_flow(browser) -> None:
     expect(page.get_by_role("button", name="移除 牛五花")).to_be_visible()
 
     # 貓是彩蛋，事情做完就離開畫面
-    expect(page.locator(".receipt-cat canvas")).to_be_hidden(timeout=5000)
+    expect(page.locator(".egg-cat canvas")).to_be_hidden(timeout=5000)
     overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
     assert overflow <= 0, f"讀收據頁有橫向捲軸：{overflow}"
     context.close()
@@ -461,6 +461,119 @@ def run_receipt_cat_flow(browser) -> None:
     expect(page.get_by_role("button", name="套用")).to_be_visible(timeout=700)
     context.close()
     print("PASS: receipt cat flow")
+
+
+CAT_VISIBLE = """[...document.querySelectorAll('.egg-cat canvas')]
+    .some((el) => getComputedStyle(el).visibility === 'visible')"""
+
+
+def open_cat_page(browser, path: str, turnout: list[int] | None = None, frozen: bool = False):
+    """假資料的房間，題目還在投票。
+
+    turnout 放在 list 裡，測試中途可以改。frozen 讓時間從開頁就停住，只有測試能往前撥。
+    """
+    context = browser.new_context(viewport={"width": 375, "height": 812})
+    page = context.new_page()
+    question = {"id": "q-1", "text": "該散了嗎", "status": "voting", "myAnswer": None}
+    room = {"code": "TSTCAT", "name": "週五聚餐", "type": "signal", "status": "open"}
+
+    def handle(route) -> None:
+        request = route.request
+        if "ZZZZZZ" in request.url:
+            route.fulfill(status=404, json={"error": {"code": "not_found", "message": "找不到"}})
+        elif request.method != "GET":
+            route.fulfill(json={"status": "ok", "myAnswer": request.post_data_json["answer"]})
+        elif turnout is not None:
+            route.fulfill(json={"room": room, "questions": [{**question, "turnout": turnout[0]}]})
+        else:
+            route.fulfill(json={"room": room, "questions": [question]})
+
+    page.route("**/api/**", handle)
+    page.clock.install(time=0)
+    if frozen:
+        page.clock.pause_at(1600)
+    page.goto(f"{BASE_URL}{path}")
+    return context, page
+
+
+def wait_for_cat(page, limit_ms: int) -> bool:
+    for _ in range(limit_ms // 160):
+        page.clock.run_for(160)
+        if page.evaluate(CAT_VISIBLE):
+            return True
+        page.wait_for_timeout(5)
+    return False
+
+
+def run_egg_cat_flow(browser) -> None:
+    """其他頁面的彩蛋貓：該出來才出來，而且不能洩漏投了什麼。"""
+    # 代碼打錯，貓探頭搖頭，演完離開
+    context, page = open_cat_page(browser, "/")
+    page.get_by_label("房間代碼").fill("ZZZZZZ")
+    expect(page.get_by_text("找不到這個房間")).to_be_visible()
+    assert wait_for_cat(page, 2000), "代碼打錯時貓沒有出來"
+    page.clock.run_for(5000)
+    assert not page.evaluate(CAT_VISIBLE), "搖完頭沒有離開"
+    context.close()
+
+    # 站在底部按鈕列上面時，不能把頁面撐高
+    context, page = open_cat_page(browser, "/new?step=bill-members")
+    page.get_by_role("button", name="下一步").wait_for()
+    height = "document.documentElement.scrollHeight"
+    before = page.evaluate(height)
+    assert wait_for_cat(page, 40000), "放著不動時貓沒有出來"
+    page.clock.run_for(1000)
+    assert page.evaluate(height) == before, "貓把頁面撐高了"
+    page.clock.run_for(9000)
+    assert page.evaluate(height) == before, "貓離開後頁面沒有恢復"
+    context.close()
+
+    # 投「要」和「不要」，每一格畫面都要一樣
+    def film(choice: str) -> list[str]:
+        context, page = open_cat_page(browser, "/r/TSTCAT", frozen=True)
+        button = page.get_by_role("button", name=choice, exact=True)
+        # 每次撥 160 毫秒，剛好是整數格畫面，兩次拍攝才會對齊
+        for _ in range(40):
+            page.wait_for_timeout(100)
+            if button.is_visible():
+                break
+            page.clock.run_for(160)
+        page.evaluate("Math.random = () => 0.4")
+        page.wait_for_timeout(900)  # 進場的 CSS 動畫不受測試的時間控制，等它停
+        page.clock.run_for(1600)
+        with page.expect_response("**/vote"):
+            button.click()
+        expect(page.get_by_role("img", name="已投票")).to_be_visible()
+        page.wait_for_timeout(200)
+        assert wait_for_cat(page, 2000), f"投「{choice}」後貓沒有出來"
+        frames = []
+        for _ in range(48):
+            page.clock.run_for(96)
+            frames.append(page.evaluate("""() => {
+                const canvas = document.querySelector('.egg-cat canvas');
+                return getComputedStyle(canvas).visibility + canvas.style.transform + canvas.toDataURL();
+            }"""))
+        assert not page.evaluate(CAT_VISIBLE), "吞完票沒有離開"
+        context.close()
+        return frames
+
+    assert film("要") == film("不要"), "貓的動作洩漏了投票內容"
+
+    # 人數剛好夠了，貓才走到「揭曉」按鈕上面
+    turnout = [2]
+    context, page = open_cat_page(browser, "/manage/TSTCAT?k=owner", turnout)
+    reveal = page.get_by_role("button", name="揭曉")
+    expect(reveal).to_be_disabled()
+    turnout[0] = 3
+    for _ in range(60):
+        page.clock.run_for(500)
+        page.wait_for_timeout(20)
+        if reveal.is_enabled():
+            break
+    expect(reveal).to_be_enabled()
+    assert wait_for_cat(page, 3000), "可以揭曉時貓沒有出來"
+    context.close()
+    print("PASS: egg cat flow")
 
 
 def main() -> int:
@@ -483,6 +596,7 @@ def main() -> int:
                 run_entry_retry_flow(browser)
                 run_modal_scrim_flow(browser)
                 run_receipt_cat_flow(browser)
+                run_egg_cat_flow(browser)
             finally:
                 browser.close()
         return 0

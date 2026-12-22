@@ -50,13 +50,11 @@ import {
 } from "@/components/client/storage";
 import { Collapsible } from "@/components/collapsible";
 import { Copyable } from "@/components/copyable";
+import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { CloseIcon, EqualIcon, RatioIcon } from "@/components/icons";
 import { QuestionDraftList } from "@/components/question-draft-list";
-import {
-  ReceiptCat,
-  useReceiptCat,
-} from "@/components/receipt-cat";
+import { useReceiptCat } from "@/components/receipt-cat";
 import { Stepper } from "@/components/stepper";
 import { Tooltip } from "@/components/tooltip";
 import { parseReceiptInput, type ParseReceiptResult } from "@/lib/bill/receipt";
@@ -169,7 +167,6 @@ export function BillRoomFlow({
   > | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const receiptTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const itemsStepRef = useRef<HTMLDivElement>(null);
   const receiptCat = useReceiptCat();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -560,14 +557,10 @@ export function BillRoomFlow({
         </h1>
 
         <div
-          ref={itemsStepRef}
           className="stagger-item relative space-y-5 pb-24"
           style={{ ["--i" as string]: 1 }}
         >
-          <ReceiptCat
-            phase={receiptCat.phase}
-            rootRef={itemsStepRef}
-          />
+          <EggCat cue={receiptCat.phase} />
           <div>
             <label
               htmlFor="bill-room-name"
@@ -875,7 +868,8 @@ export function BillRoomFlow({
 
   if (step === "bill-members") {
     return (
-      <div key="bill-members" className="flex flex-1 flex-col page-enter">
+      <div key="bill-members" className="relative flex flex-1 flex-col page-enter">
+        <EggCat />
         {header}
 
         <h1
@@ -992,7 +986,7 @@ export function BillRoomFlow({
 
         <div className="flex-1" />
 
-        <div className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
+        <div data-cat="home" className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
           <button
             type="button"
             onClick={handleNextFromMembers}
@@ -1007,7 +1001,8 @@ export function BillRoomFlow({
 
   if (step === "bill-split") {
     return (
-      <div key="bill-split" className="flex flex-1 flex-col page-enter">
+      <div key="bill-split" className="relative flex flex-1 flex-col page-enter">
+        <EggCat />
         {header}
 
         <h1
@@ -1183,7 +1178,7 @@ export function BillRoomFlow({
 
         <div className="flex-1" />
 
-        <div className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
+        <div data-cat="home" className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
           <button
             type="button"
             onClick={handleNextFromSplit}
@@ -1215,8 +1210,9 @@ export function BillRoomFlow({
       key="bill-options"
       onSubmit={handleSubmit}
       noValidate
-      className="flex flex-1 flex-col page-enter"
+      className="relative flex flex-1 flex-col page-enter"
     >
+      <EggCat />
       {header}
 
       <h1
@@ -1605,7 +1601,7 @@ export function BillRoomFlow({
 
       <div className="min-h-6 flex-1" />
 
-      <div className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
+      <div data-cat="home" className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
         {previousStepIssue ? (
           <Banner
             tone="error"

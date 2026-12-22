@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 
-export type MascotPose = "idle" | "passed" | "failed";
+export type MascotPose = "passed" | "failed";
 
 /** 同一條線疊兩次、第二次略為偏移，線條才會像手繪一樣有粗細。 */
 function Stroke({ d, w = 2.7 }: { d: string; w?: number }) {
@@ -35,20 +35,6 @@ function StandingFace() {
       <path d="M77 57Q80 55.500 83 57L80 60.400Z" fill="currentColor" strokeWidth="1" />
       <Stroke d="M59 60L52 58M60 65L53 67M101 59L108 56M101 64L107 65" w={1.5} />
       <Stroke d="M61 75L83 74M93 75L100 74M60 84L74 84M92 83L100 84" w={2} />
-    </>
-  );
-}
-
-/** 沒披收據，背對著人坐。 */
-function Idle() {
-  return (
-    <>
-      <g className="mascot-tail">
-        <Stroke d="M115 107Q147 110 145 92Q141 77 127 80Q121 84 125 89Q129 91 132 90Q136 94 130 98Q124 101 116 98" />
-      </g>
-      <Stroke d="M54 50Q50 36 52 22Q61 25 68 33Q80 29 91 33Q98 24 107 21Q110 35 107 49Q106 59 101 65Q117 81 116 104Q116 115 105 116Q80 119 56 116Q44 115 45 103Q45 81 59 65Q54 59 54 50Z" />
-      <Stroke d="M73 38L74 45M80 36L80 47M88 38L86 44M80 74L81 82M80 89L80 98M53 80L62 84M49 92L57 94M108 82L100 84M112 94L102 95" w={2.3} />
-      <Stroke d="M48 49L37 46M49 55L38 58M112 50L123 46M112 56L123 58" w={1.6} />
     </>
   );
 }
@@ -106,7 +92,7 @@ interface MascotProps {
 }
 
 /**
- * 塗鴉貓。只有匿名投票的結果（passed、failed）才披著收據，平常（idle）不披。
+ * 揭曉結果上披著收據的塗鴉貓。
  * 純裝飾，輕戳會有反應：醒著會跳一下，睡著會睜一隻眼。
  */
 export function Mascot({ pose, className = "" }: MascotProps) {
@@ -133,69 +119,9 @@ export function Mascot({ pose, className = "" }: MascotProps) {
           }
         }}
       >
-        {pose === "idle" ? <Idle /> : null}
         {pose === "passed" ? <Passed maskId={maskId} /> : null}
         {pose === "failed" ? <Failed peeking={poked} /> : null}
       </g>
     </svg>
-  );
-}
-
-interface MascotPeekProps {
-  /** 不傳就是進場後自己探頭；傳了就由外面決定出現或躲起來。 */
-  visible?: boolean;
-  /** 視線的左右位置，-1 到 1。不傳就看正前方。 */
-  look?: number;
-  squint?: boolean;
-  /** 披著收據，只用在匿名投票相關的地方。 */
-  covered?: boolean;
-  className?: string;
-}
-
-/**
- * 躲在元素後面、從上緣探頭。放在 relative 容器裡，底邊貼齊容器上緣。
- */
-export function MascotPeek({ visible, look, squint = false, covered = false, className = "" }: MascotPeekProps) {
-  const motion =
-    visible === undefined ? "mascot-peek--auto" : visible ? "mascot-peek--up" : "";
-
-  return (
-    <div
-      aria-hidden="true"
-      className={`pointer-events-none absolute bottom-full w-[68px] overflow-hidden ${className}`}
-    >
-      <svg
-        viewBox="0 0 100 52"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className={`mascot-peek ${motion} block h-auto w-full text-[var(--text)]`}
-      >
-        <Stroke d="M17 58Q14 28 19 7Q29 11 37 20Q50 16 64 20Q73 10 83 7Q87 28 84 58" w={3.4} />
-        {squint ? (
-          <Stroke d="M31 31L41 35L31 39M70 31L60 35L70 39" w={3} />
-        ) : (
-          <g className="mascot-blink">
-            <Stroke d="M27.500 35Q28 28 36 28Q44 28.500 44 36Q43 43 36 43Q27 42.500 27.500 35Z" w={2.6} />
-            <Stroke d="M56.500 34.500Q57 28 65 28Q73 28.500 73 35Q72 42.500 65 42.500Q56 42 56.500 34.500Z" w={2.6} />
-            <g
-              className="mascot-pupils"
-              style={{
-                transform:
-                  look === undefined ? "none" : `translate(${look * 3.4}px, 2px)`,
-              }}
-            >
-              <ellipse cx="36" cy="35.500" rx="2.600" ry="4.400" fill="currentColor" stroke="none" />
-              <ellipse cx="65" cy="35" rx="2.600" ry="4.400" fill="currentColor" stroke="none" />
-            </g>
-          </g>
-        )}
-        <Stroke d="M47 47Q50 45.500 53 47L50 50Z" w={1.6} />
-        {covered ? null : (
-          <Stroke d="M43 21L44 27M50 19L50 28M58 21L57 26" w={2.6} />
-        )}
-      </svg>
-    </div>
   );
 }

@@ -66,11 +66,24 @@
 ## Mascot
 
 - 檔案：[components/mascot.tsx](../../components/mascot.tsx)
-- 用途：塗鴉貓。`Mascot` 是全身，`MascotPeek` 從元素後面探頭。純裝飾，不配說明文字。
+- 用途：揭曉結果卡片上披著收據的塗鴉貓。純裝飾，不配說明文字。
 - 規則：
-  - 只有匿名投票相關的地方才披收據，其他地方不披。
-  - 投票後、揭曉前不放在題目旁邊，避免看起來像在暗示答案。
-- 目前使用：入口代碼框、分享頁 QR code、揭曉確認視窗、揭曉結果卡片。
+  - 只有揭曉結果才披收據，其他地方不披。
+- 目前使用：揭曉結果卡片。
+
+## EggCat
+
+- 檔案：[components/egg-cat.tsx](../../components/egg-cat.tsx)
+- 用途：會自己走動的彩蛋貓。平常在畫面外，沒人操作時才偶爾出現。
+- 用法：
+  - 放在 `relative` 容器的第一層。
+  - 容器裡用 `data-cat="home"` 標出牠可以站的邊。
+  - `cue` 是要牠現在做的事，同一件事要再做一次就把 `cueKey` 加大。
+- 規則：
+  - 純裝飾，不接收點擊，不佔版面，關閉動態效果時不出現。
+  - 選「要」和「不要」的動作、位置、節奏必須完全相同。
+  - 投票的人那一頁，別人投票時牠不能有反應。人數夠了只在房主頁提示。
+- 目前使用：入口、建立房間、分帳各步驟、匿名投票建房、分享頁、房間頁、房主頁、揭曉確認視窗。
 
 ## 導覽與視覺輔助元件
 
@@ -89,6 +102,6 @@
 | AdminStatsPanel | [components/admin-stats-panel.tsx](../../components/admin-stats-panel.tsx) | 房間總數與各題目使用次數、成立率、平均揭曉時間統計 |
 | QrCode | [components/qr-code.tsx](../../components/qr-code.tsx) | 依據 [components/client/qr.ts](../../components/client/qr.ts) 繪製可掃描的 SVG QR code |
 | CrumpledPaper | [components/crumpled-paper.tsx](../../components/crumpled-paper.tsx) | 揉成一團的收據，建立房間頁的「匿名投票」 |
-| ReceiptCat | [components/receipt-cat.tsx](../../components/receipt-cat.tsx) | 分帳品項頁的彩蛋貓。平常在畫面外，偶爾冒出來，讀收據時變機器貓，點一下可以跳過 |
+| useReceiptCat | [components/receipt-cat.tsx](../../components/receipt-cat.tsx) | 分帳品項頁讀收據的演出順序。貓變成機器貓，點一下可以跳過 |
 | LiveCat | [components/live-cat-engine.ts](../../components/live-cat-engine.ts) | 活貓的骨架與行為。用 `data-cat` 標出牠可以站的元素 |
 | Icons | [components/icons.tsx](../../components/icons.tsx) | 統一線寬的 SVG 圖示集合（含平分與按比例切換圖示） |

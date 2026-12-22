@@ -1,23 +1,13 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
-import { LiveCat, type CatCue } from "@/components/live-cat-engine";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { prefersReducedMotion } from "@/components/egg-cat";
+import type { CatCue } from "@/components/live-cat-engine";
 
 const BOOT_MS = 420;
 const SCAN_MS = 1000;
 const CRASH_MS = 2600;
 const FETCH_MS = 3200;
-
-function prefersReducedMotion(): boolean {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 /** 讀收據的演出順序。內容其實已經解析完，finish 只是決定什麼時候給使用者看。 */
 export function useReceiptCat() {
@@ -87,55 +77,4 @@ export function useReceiptCat() {
     rest,
     fetchPrompt,
   };
-}
-
-interface ReceiptCatProps {
-  phase: CatCue;
-  /** 牠可以活動的範圍，落腳處用 data-cat 標在裡面。 */
-  rootRef: RefObject<HTMLElement | null>;
-}
-
-/** 品項頁的彩蛋貓，平常在畫面外。純裝飾，不接收點擊，關閉動態效果時不出現。 */
-export function ReceiptCat({ phase, rootRef }: ReceiptCatProps) {
-  const stageRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const catRef = useRef<LiveCat | null>(null);
-  const seen = useRef(phase);
-
-  useEffect(() => {
-    const { current: stage } = stageRef;
-    const { current: canvas } = canvasRef;
-    const { current: root } = rootRef;
-    if (!stage || !canvas || !root || prefersReducedMotion()) {
-      return;
-    }
-    const cat = new LiveCat(canvas, stage, root);
-    catRef.current = cat;
-    return () => {
-      cat.destroy();
-      catRef.current = null;
-    };
-  }, [rootRef]);
-
-  useLayoutEffect(() => {
-    if (phase === seen.current) {
-      return;
-    }
-    seen.current = phase;
-    catRef.current?.cue(phase);
-    if ((phase === "print" || phase === "confused") && prefersReducedMotion()) {
-      rootRef.current?.querySelector('[data-cat="preview"]')?.scrollIntoView({ block: "center" });
-    }
-  }, [phase, rootRef]);
-
-  return (
-    <div
-      ref={stageRef}
-      aria-hidden="true"
-      data-phase={phase}
-      className="receipt-cat pointer-events-none absolute inset-y-0 left-1/2 z-10 w-dvw -translate-x-1/2 overflow-x-clip"
-    >
-      <canvas ref={canvasRef} className="invisible absolute top-0 left-0" />
-    </div>
-  );
 }

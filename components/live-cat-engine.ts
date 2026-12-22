@@ -5,7 +5,27 @@
  * 牠是彩蛋：平常不在畫面上，沒人操作時才偶爾冒出來，待一下就走。
  */
 
-export type CatCue = "idle" | "fetch" | "boot" | "scan" | "print" | "confused" | "crash";
+export type CatCue =
+  | "idle"
+  | "fetch"
+  | "boot"
+  | "scan"
+  | "print"
+  | "confused"
+  | "crash"
+  /** 代碼打錯，探頭搖搖頭 */
+  | "nope"
+  /** 投完票，把選票吞下去，嘴巴拉上 */
+  | "gulp"
+  /** 可以揭曉了，去拍按鈕 */
+  | "ready";
+
+export interface CatHabit {
+  /** 第一次出現要等幾秒。 */
+  first: readonly [number, number];
+  /** ledge 在邊緣上探頭或路過，peek 只探頭，ball 去撥紙團。 */
+  kind: "ledge" | "peek" | "ball";
+}
 type SpotName = "home" | "prompt" | "text" | "preview";
 
 /** 身體姿勢。單位是 px，高度從地面往上算，前後以身體面向為正。 */
@@ -26,7 +46,6 @@ interface Pose {
 
 const STAND: Pose = { hip: 19, shoulder: 20, length: 27, hipR: 10.2, shoulderR: 9.4, arch: 0, headX: 8, headY: 12, hindFoot: -1, frontFoot: 1, tailBase: 0.75, tailCurl: 0.13 };
 const SIT: Pose = { hip: 13.2, shoulder: 22, length: 14, hipR: 13.6, shoulderR: 9.8, arch: -1, headX: 2, headY: 15, hindFoot: 9, frontFoot: 2, tailBase: -0.12, tailCurl: 0.1 };
-const LOAF: Pose = { hip: 10.5, shoulder: 10, length: 24, hipR: 12.1, shoulderR: 10.4, arch: 2, headX: 9, headY: 5, hindFoot: 7, frontFoot: -1, tailBase: -0.6, tailCurl: -0.06 };
 const CROUCH: Pose = { hip: 15, shoulder: 9, length: 26, hipR: 11.0, shoulderR: 9.8, arch: 1, headX: 11, headY: 6, hindFoot: 3, frontFoot: 3, tailBase: 0.05, tailCurl: 0.03 };
 const AIR: Pose = { hip: 19, shoulder: 21, length: 34, hipR: 9.6, shoulderR: 9.0, arch: 1, headX: 10, headY: 8, hindFoot: -13, frontFoot: 13, tailBase: 0.25, tailCurl: -0.03 };
 const STRETCH: Pose = { hip: 22, shoulder: 9, length: 31, hipR: 10.2, shoulderR: 9.4, arch: -3, headX: 8, headY: 8, hindFoot: -2, frontFoot: 15, tailBase: 1.35, tailCurl: 0.1 };
@@ -111,6 +130,16 @@ export class LiveCat {
   private lean = new Spring(0, 160, 18);
   private lids = new Spring(1, 260, 28);
   private paw = new Spring(0, 200, 20);
+  /** 往前伸手拍，跟舔手用的 paw 是同一隻腳。 */
+  private swat = new Spring(0, 420, 26);
+  private ball: { el: SVGElement; x: Spring } | null = null;
+  private mouth = new Spring(0, 300, 22);
+  /** 嘴巴拉鍊拉上的比例。 */
+  private zip = 0;
+  /** 飛向嘴巴的選票，位置以腳下為原點。 */
+  private ballot: { x: number; y: number; turn: number; size: number } | null = null;
+  /** 在場的時候認定腳下的元素，標記換到別的元素也不會瞬間移動。 */
+  private held = new Map<SpotName, HTMLElement>();
   private walk = new Spring(0, 120, 20);
   private puff = new Spring(0, 200, 16);
   private tail = Array.from({ length: TAIL_N }, () => 0);
@@ -133,6 +162,8 @@ export class LiveCat {
   private look: Point | null = null;
   private pointer: Point | null = null;
   private pointerAt = -10;
+  /** 不看手指的位置，免得視線洩漏按了哪一顆。 */
+  private discreet = false;
 
   /** 0 是塗鴉貓，1 是機器貓，中間值代表從腳往上變到哪。 */
   private robot = 0;
@@ -152,6 +183,7 @@ export class LiveCat {
     private readonly canvas: HTMLCanvasElement,
     private readonly stage: HTMLElement,
     private readonly root: HTMLElement,
+    private readonly habit: CatHabit,
   ) {
     canvas.width = W * this.dpr;
     canvas.height = H * this.dpr;
@@ -179,6 +211,9 @@ export class LiveCat {
   destroy() {
     cancelAnimationFrame(this.raf);
     this.abort.abort();
+    if (this.ball) {
+      this.ball.el.style.transform = "";
+    }
     this.releasePaper();
   }
 
@@ -198,6 +233,9 @@ export class LiveCat {
       print: () => this.print(false),
       confused: () => this.print(true),
       crash: () => this.crash(),
+      nope: () => this.nope(),
+      gulp: () => this.gulp(),
+      ready: () => this.tapButton(),
     };
     if (cue === "boot") {
       this.impatient = false;
@@ -238,6 +276,10 @@ export class LiveCat {
     this.note = false;
     this.noteInSlot = false;
     this.paw.target = 0;
+    this.swat.target = 0;
+    this.mouth.target = 0;
+    this.zip = 0;
+    this.ballot = null;
     this.tilt.target = 0;
     this.dead = false;
     this.puff.target = 0;
@@ -271,7 +313,10 @@ export class LiveCat {
   // ---- 落腳處 ----
 
   private find(name: SpotName): Spot | null {
-    const el = this.root.querySelector<HTMLElement>(`[data-cat="${name}"]`);
+    const held = this.present ? this.held.get(name) : undefined;
+    const el = held?.isConnected
+      ? held
+      : this.root.querySelector<HTMLElement>(`[data-cat="${name}"]`);
     // 收起來的區塊還有寬度，但牠不能站在看不見的地方
     if (!el || el.closest('[aria-hidden="true"]')) {
       return null;
@@ -280,12 +325,13 @@ export class LiveCat {
     if (box.width === 0) {
       return null;
     }
+    this.held.set(name, el);
     const stage = this.stage.getBoundingClientRect();
     const inset = Number(el.dataset.catInset ?? 0) * box.width;
     return {
       left: box.left - stage.left + inset,
       right: box.right - stage.left - inset,
-      y: (el.dataset.catEdge === "bottom" ? box.bottom : box.top) - stage.top,
+      y: (el.dataset.catEdge === "bottom" ? box.bottom : box.top) - stage.top - Number(el.dataset.catLift ?? 0),
     };
   }
 
@@ -531,17 +577,24 @@ export class LiveCat {
 
   /** 在畫面外。沒人在操作的時候才偶爾出來。 */
   private *away(): Script {
+    this.discreet = false;
+    this.pointer = null;
     this.present = false;
     this.leaving = false;
     this.robotTarget = 0;
     this.robot = 0;
-    yield* this.wait(this.visits === 0 ? rand(12, 20) : rand(28, 55));
-    while (this.time - this.actedAt < 3 || document.activeElement?.matches("input, textarea")) {
+    yield* this.wait(this.visits === 0 ? rand(...this.habit.first) : rand(28, 55));
+    while (this.shouldStayAway()) {
       yield* this.wait(1);
     }
     this.visits += 1;
+    if (this.habit.kind === "ball") {
+      yield* this.playBall();
+      yield* this.leave();
+      return;
+    }
     const pick = Math.random();
-    if (pick < 0.5) {
+    if (pick < 0.5 || this.habit.kind === "peek") {
       yield* this.peek();
     } else if (pick < 0.8) {
       yield* this.passBy();
@@ -551,14 +604,202 @@ export class LiveCat {
     yield* this.leave();
   }
 
+  /** 有人在操作、開著視窗，或那條邊不在畫面裡，就不要出來。 */
+  private shouldStayAway() {
+    const spot = this.find("home");
+    const dialog = document.querySelector('[role="dialog"]');
+    if (!spot || (dialog && !dialog.contains(this.root))) {
+      return true;
+    }
+    const top = spot.y + this.stage.getBoundingClientRect().top;
+    return (
+      top < 60 ||
+      top > window.innerHeight ||
+      this.time - this.actedAt < Math.min(3, this.habit.first[0]) ||
+      Boolean(document.activeElement?.matches("input, textarea"))
+    );
+  }
+
+  /** 走進來撥一下紙團，紙團滾開又滾回來。 */
+  private *playBall(): Script {
+    const spot = this.find("home");
+    const el = this.root.querySelector<SVGElement>('[data-cat="home"] svg');
+    if (!spot || !el) {
+      return;
+    }
+    this.ball = { el, x: new Spring(0, 24, 3) };
+    this.place("home", -spot.left - 44, 1);
+    yield* this.walkTo(-25, 150);
+    this.to(CROUCH);
+    this.look = [spot.left + 50, spot.y - 40];
+    yield* this.wait(0.5);
+    yield* this.wait(0.42, (t) => {
+      this.wiggle = Math.sin(t * 40) * 2;
+    });
+    this.wiggle = 0;
+    const rolling = this.ball.x;
+    const follow = () => {
+      this.look = [spot.left + 50 + rolling.x * 5, spot.y - 40];
+    };
+    for (const force of [75, 165]) {
+      this.swat.target = 1;
+      yield* this.wait(0.09);
+      rolling.v += force;
+      yield* this.wait(0.08);
+      this.swat.target = 0;
+      yield* this.wait(0.8, follow);
+    }
+    // 紙團滾回來，往後縮一下
+    this.to({ ...CROUCH, headX: 7 });
+    yield* this.wait(0.7);
+    this.look = null;
+    this.to(STAND);
+    yield* this.wait(0.2);
+  }
+
+  /** 代碼不對：從輸入框後面探頭，搖搖頭。 */
+  private *nope(): Script {
+    if (this.present) {
+      yield* this.vanish();
+    }
+    const spot = this.find("home");
+    if (!spot) {
+      return;
+    }
+    yield* this.rise((spot.right - spot.left) * 0.8, -1, 0.42);
+    this.lids.target = 0.45;
+    yield* this.wait(0.95, (t) => {
+      this.look = [this.world[0] + Math.sin(t * 17) * 90, this.world[1] - 20];
+    });
+    this.look = null;
+    yield* this.wait(0.35);
+  }
+
+  /**
+   * 投完票：從題目後面冒出來，接住選票吞掉，嘴巴拉上。
+   * 位置、方向、節奏都不看投了什麼，旁人從牠身上看不出答案。
+   */
+  private *gulp(): Script {
+    this.discreet = true;
+    if (this.present) {
+      yield* this.vanish();
+    }
+    const spot = this.find("home");
+    if (!spot) {
+      return;
+    }
+    const width = spot.right - spot.left;
+    const x = [0.78, 0.5, 0.2].map((part) => width * part).find((at) => !this.coversTitle(spot, at));
+    yield* this.rise(x ?? width * 0.78, -1, 0.4, 5);
+    this.mouth.target = 1;
+    const from: Point = [-74, 44];
+    yield* this.wait(0.55, (t) => {
+      const p = clamp(t / 0.5, 0, 1);
+      const [headX, headY] = this.headAt();
+      const to: Point = [headX - this.world[0], headY - this.world[1] + 6];
+      this.ballot = {
+        x: mix(from[0], to[0], p),
+        y: mix(from[1], to[1], p) - Math.sin(p * Math.PI) * 34,
+        turn: p * 5,
+        size: 1 - Math.max(0, p - 0.75) * 2.4,
+      };
+      this.look = [this.world[0] + this.ballot.x, this.world[1] + this.ballot.y];
+    });
+    this.ballot = null;
+    this.look = null;
+    // 嚼兩下，吞下去
+    this.lids.target = 0.1;
+    yield* this.wait(0.55, (t) => {
+      this.mouth.target = Math.max(0, Math.sin(t * 24)) * 0.4;
+    });
+    this.mouth.target = 0;
+    this.pose.shoulder.v -= 90;
+    yield* this.wait(0.22);
+    this.lids.target = 1.1;
+    yield* this.wait(0.42, (t) => {
+      this.zip = clamp(t / 0.34, 0, 1);
+    });
+    // 裝沒事
+    for (const direction of [1, -1]) {
+      this.look = [this.world[0] + direction * 130, this.world[1] - 50];
+      yield* this.wait(0.42);
+    }
+    const zipped = this.zip;
+    const going = this.leave();
+    going.next();
+    this.zip = zipped;
+    yield* going;
+  }
+
+  /** 可以揭曉了：走到按鈕上面，低頭拍兩下。 */
+  private *tapButton(): Script {
+    const button = this.root.querySelector('[data-cat-look="reveal"]')?.getBoundingClientRect();
+    const spot = this.find("home");
+    if (this.present || !button || !spot) {
+      return;
+    }
+    const stage = this.stage.getBoundingClientRect();
+    const target: Point = [button.left + button.width / 2 - stage.left, button.top - stage.top];
+    yield* this.enter("home", 1);
+    yield* this.walkTo(target[0] - spot.left + 18, 130);
+    yield* this.face(-1);
+    this.to(PEER);
+    this.look = target;
+    yield* this.wait(0.5);
+    for (let i = 0; i < 2; i += 1) {
+      this.swat.target = 1;
+      yield* this.wait(0.13);
+      this.swat.target = 0;
+      yield* this.wait(0.22);
+    }
+    yield* this.wait(0.7);
+  }
+
   /** 只探出頭和前腳，左右看看就縮回去。 */
   private *peek(): Script {
     const spot = this.find("home");
     if (!spot) {
       return;
     }
-    const side = Math.random() < 0.5 ? -1 : 1;
-    this.place("home", (spot.right - spot.left) * (side < 0 ? rand(0.12, 0.25) : rand(0.75, 0.88)), -side);
+    const first = Math.random() < 0.5 ? -1 : 1;
+    const at = (side: number) =>
+      (spot.right - spot.left) * (side < 0 ? rand(0.12, 0.25) : rand(0.75, 0.88));
+    const choice = [first, -first]
+      .map((side) => ({ side, x: at(side) }))
+      .find(({ x }) => !this.coversTitle(spot, x));
+    if (!choice) {
+      return;
+    }
+    const { side, x } = choice;
+    yield* this.rise(x, -side, 0.9);
+    for (const direction of [side, -side]) {
+      this.look = [this.world[0] + direction * 120, this.world[1] - 40];
+      yield* this.wait(rand(0.6, 1));
+    }
+    this.look = null;
+  }
+
+  /** 在這裡探頭會不會蓋到標題的字。 */
+  private coversTitle(spot: Spot, x: number) {
+    const stage = this.stage.getBoundingClientRect();
+    const centre = stage.left + spot.left + x;
+    const edge = stage.top + spot.y;
+    return [...this.root.querySelectorAll("h1")].some((title) => {
+      const text = document.createRange();
+      text.selectNodeContents(title);
+      return [...text.getClientRects()].some(
+        (line) =>
+          line.right > centre - 34 &&
+          line.left < centre + 34 &&
+          line.bottom > edge - 42 &&
+          line.top < edge,
+      );
+    });
+  }
+
+  /** 從邊緣後面慢慢升起來，depth 是停下來時還藏在後面的高度。 */
+  private *rise(x: number, direction: number, seconds: number, depth = 17): Script {
+    this.place("home", x, direction);
     this.behind = true;
     this.sink = HIDDEN;
     this.to(SIT);
@@ -572,17 +813,11 @@ export class LiveCat {
     this.pose.tailCurl.target = 0;
     this.tail.fill(-1.3);
     const rise = new Spring(HIDDEN, 90, 15);
-    rise.target = 17;
-    const follow = () => {
+    rise.target = depth;
+    yield* this.wait(seconds, () => {
       rise.step(this.dt);
       this.sink = rise.x;
-    };
-    yield* this.wait(0.9, follow);
-    for (const direction of [side, -side]) {
-      this.look = [this.world[0] + direction * 120, this.world[1] - 40];
-      yield* this.wait(rand(0.6, 1), follow);
-    }
-    this.look = null;
+    });
   }
 
   /** 路過，半路停下來看一眼。 */
@@ -634,9 +869,9 @@ export class LiveCat {
     this.puff.target = 0.5;
     yield* this.face(side);
     for (let i = 0; i < 2; i += 1) {
-      this.paw.target = 1.25;
+      this.swat.target = 1;
       yield* this.wait(0.12);
-      this.paw.target = 0;
+      this.swat.target = 0;
       yield* this.wait(0.1);
     }
     this.puff.target = 0;
@@ -832,6 +1067,18 @@ export class LiveCat {
         this.script = this.fallTo(next, this.world);
       }
     }
+    if (this.present && !this.find("home") && !this.find(this.spot)) {
+      // 換到別的步驟了，連站的地方都沒有
+      this.air = null;
+      this.behind = false;
+      this.sink = 0;
+      this.script = this.away();
+    }
+    if (this.ball) {
+      const { el, x } = this.ball;
+      x.step(this.dt);
+      el.style.transform = `translateX(${x.x}px) rotate(${x.x * 0.9}deg)`;
+    }
     if (this.script.next().done) {
       this.script = this.present ? this.leave() : this.away();
     }
@@ -897,7 +1144,7 @@ export class LiveCat {
     this.gait = (this.gait + (pace * dt) / (stride * 1.7)) % 1;
 
     this.aim();
-    for (const spring of [this.turn, this.yaw, this.pitch, this.tilt, this.lean, this.lids, this.paw, this.walk, this.puff]) {
+    for (const spring of [this.turn, this.yaw, this.pitch, this.tilt, this.lean, this.lids, this.paw, this.swat, this.mouth, this.walk, this.puff]) {
       spring.step(dt);
     }
 
@@ -935,7 +1182,7 @@ export class LiveCat {
   /** 眼睛要看哪：劇本指定的、剛動過的游標、正在打字的欄位，都沒有就看前面。 */
   private aim() {
     let at = this.look;
-    if (!at && this.pointer && this.time - this.pointerAt < 1.6) {
+    if (!at && !this.discreet && this.pointer && this.time - this.pointerAt < 1.6) {
       at = this.pointer;
     }
     const focused = document.activeElement;
@@ -968,6 +1215,22 @@ export class LiveCat {
     }
     this.paint(ctx);
     ctx.restore();
+    if (this.ballot) {
+      // 選票從題目前面飛過來，不能被邊緣切掉
+      const { x, y, turn, size } = this.ballot;
+      ctx.save();
+      ctx.translate(OX + x, OY + y);
+      ctx.rotate(turn);
+      ctx.scale(size, size);
+      ctx.beginPath();
+      ctx.rect(-7, -5, 14, 10);
+      ctx.fillStyle = this.colors.fill;
+      ctx.strokeStyle = this.colors.ink;
+      ctx.lineWidth = LINE * 0.85;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private paint(ctx: CanvasRenderingContext2D) {
@@ -1120,6 +1383,12 @@ export class LiveCat {
         mix(nearFront[1], head[1] + 9 + lick, clamp(this.paw.x, 0, 1.3)),
       ];
     }
+    if (this.swat.x > 0.01) {
+      nearFront = [
+        mix(nearFront[0], shoulder[0] + t * 21, this.swat.x),
+        mix(nearFront[1], shoulder[1] + 7, this.swat.x),
+      ];
+    }
     const press = (side: number) => Math.max(0, Math.sin(this.kneadPhase + side * Math.PI)) * 7 * this.knead;
 
     // 中間那一節往外彎，後腿膝蓋朝前、前腿手肘朝後
@@ -1219,7 +1488,7 @@ export class LiveCat {
       this.drawNote(ctx, head, t, line);
     }
     this.drawHead(ctx, head, line, pixel, wobble);
-    if (this.paw.x > 0.35) {
+    if (this.paw.x > 0.35 || this.swat.x > 0.2) {
       limbs([leg(shoulder, nearFront, -1, -1, 0)], 6.8);
     }
     ctx.restore();
@@ -1348,6 +1617,25 @@ export class LiveCat {
     ctx.lineTo(fx * 1.25 + 1.7, 5 + fy);
     ctx.lineTo(fx * 1.25, 7 + fy);
     ctx.fill();
+    if (this.mouth.x > 0.06) {
+      ctx.beginPath();
+      ctx.ellipse(fx * 1.25, 8.4 + fy, 2.6 + this.mouth.x, 3.4 * this.mouth.x, 0, 0, Math.PI * 2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.stroke();
+    }
+    if (this.zip > 0) {
+      const start = fx * 1.25 - 5.5;
+      const end = start + 11 * this.zip;
+      ctx.beginPath();
+      ctx.moveTo(start, 8.6 + fy);
+      ctx.lineTo(end, 8.6 + fy);
+      for (let tooth = start + 1.2; tooth < end; tooth += 2.2) {
+        ctx.moveTo(tooth, 7.3 + fy);
+        ctx.lineTo(tooth, 9.9 + fy);
+      }
+      ctx.stroke();
+    }
     if (!pixel) {
       ctx.lineWidth = line * 0.6;
       ctx.beginPath();
