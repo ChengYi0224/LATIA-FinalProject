@@ -330,6 +330,34 @@ def run_pending_item_flow(browser) -> None:
     print("PASS: pending item flow")
 
 
+def run_entry_retry_flow(browser) -> None:
+    """代碼打錯後，直接打就能重打。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    page.route("**/api/rooms/**", lambda route: route.fulfill(
+        status=404, json={"error": {"code": "not_found", "message": "找不到"}}))
+    page.goto(BASE_URL)
+    code = page.get_by_label("房間代碼")
+    code.click()
+    for wrong in ("ZZZZZZ", "YYYYYY"):
+        page.keyboard.type(wrong)
+        expect(page.get_by_text("找不到這個房間")).to_be_visible()
+        expect(code).to_have_value(wrong)
+        expect(code).to_be_focused()
+
+    # 最近的房間已經不在了，清空後清單還要在
+    page.evaluate("localStorage.setItem('signal:recent-rooms', JSON.stringify(['ZZZZZZ']))")
+    page.reload()
+    code.click()
+    recent = page.get_by_role("button", name="ZZZZZZ")
+    recent.click()
+    expect(page.get_by_text("找不到這個房間")).to_be_visible()
+    code.fill("")
+    expect(recent).to_be_visible()
+    context.close()
+    print("PASS: entry retry flow")
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -347,6 +375,7 @@ def main() -> int:
                 run_599_flow(browser)
                 run_100_flow(browser)
                 run_pending_item_flow(browser)
+                run_entry_retry_flow(browser)
             finally:
                 browser.close()
         return 0
