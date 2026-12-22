@@ -116,7 +116,7 @@ begin
   v_res := public.reveal_question(v_q_edge);
   if v_res ->> 'outcome' <> 'failed' then raise exception 'FAIL 10: 2 個要、門檻 3 應該不成立'; end if;
   -- 自訂題目沒有專屬台詞，要抽到預設的通用台詞
-  if v_res ->> 'closing_text' is distinct from '手機算好了：不成立' then
+  if v_res ->> 'closing_text' is distinct from '這次先不要' then
     raise exception 'FAIL 10: 自訂題目應該抽到通用台詞，實際 %', v_res;
   end if; n := n + 1;
 
