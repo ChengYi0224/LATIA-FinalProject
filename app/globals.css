@@ -382,6 +382,65 @@ button {
   border-radius: 18px;
 }
 
+/* 建立房間：撕下來的收據是分帳，揉成一團的是匿名投票 */
+.slip {
+  --tooth: 14px;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 28px 32px;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  outline: 0;
+  rotate: -0.8deg;
+  /* 紙被裁成鋸齒，陰影要下在外層才不會一起被裁掉 */
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.2))
+    drop-shadow(0 14px 18px rgba(0, 0, 0, 0.5));
+  -webkit-tap-highlight-color: transparent;
+}
+
+.slip > span {
+  position: relative;
+}
+
+.slip::before {
+  content: "";
+  position: absolute;
+  /* 往上超出畫面，看起來像從上緣出來 */
+  inset: -120px 0 0;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .5 -.2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E"),
+    linear-gradient(155deg, #3b3b41, #2a2a2e);
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth) / 2) no-repeat,
+    conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) bottom left /
+      var(--tooth) calc(var(--tooth) / 2) round no-repeat;
+}
+
+.crumple {
+  border: 0;
+  background: none;
+  outline: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.crumple > svg {
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.16))
+    drop-shadow(0 14px 14px rgba(0, 0, 0, 0.5));
+}
+
+.slip:focus-visible > span,
+.crumple:focus-visible > span {
+  outline: 2px solid var(--accent);
+  outline-offset: 8px;
+  border-radius: 4px;
+}
+
 /* Interactive controls */
 .btn-base {
   display: inline-flex;
