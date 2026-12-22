@@ -376,6 +376,93 @@ def run_modal_scrim_flow(browser) -> None:
     print("PASS: modal scrim flow")
 
 
+RECEIPT_JSON = json.dumps(
+    {"items": [{"name": "牛五花", "price": 320}, {"name": "可樂", "price": 60}], "total": 380},
+    ensure_ascii=False,
+)
+
+
+def open_receipt_page(browser, **context_options):
+    context = browser.new_context(viewport={"width": 360, "height": 640}, **context_options)
+    context.route("**/api/templates**", lambda route: route.fulfill(json={"templates": []}))
+    page = context.new_page()
+    page.goto(f"{BASE_URL}/new?step=bill-items", wait_until="networkidle")
+    page.get_by_role("button", name="AI 讀收據", exact=True).click()
+    return context, page
+
+
+def run_receipt_cat_flow(browser) -> None:
+    """讀收據的貓：只能延後顯示，不能擋住操作或把過期的結果顯示出來。"""
+    context, page = open_receipt_page(browser)
+    text = page.get_by_label("收據內容")
+    preview = page.get_by_role("button", name="預覽")
+    apply = page.get_by_role("button", name="套用")
+    cat = page.locator(".receipt-cat")
+    expect(page.locator(".receipt-cat canvas")).to_be_hidden()
+
+    # 複製 prompt：貓站在那顆按鈕上，而且在按下去的位置附近
+    context.grant_permissions(["clipboard-read", "clipboard-write"], origin=BASE_URL)
+    page.get_by_role("button", name="複製 AI 讀收據 prompt").click(position={"x": 300, "y": 24})
+    page.wait_for_function(
+        """() => {
+            const canvas = document.querySelector('.receipt-cat canvas');
+            const cat = canvas.getBoundingClientRect();
+            const button = document.querySelector('[data-cat="prompt"]').getBoundingClientRect();
+            return getComputedStyle(canvas).visibility === 'visible'
+                && Math.abs(cat.top + 130 - button.top) < 1
+                && Math.abs(cat.left + 130 - (button.left + 300)) < 30;
+        }""",
+        timeout=3000,
+    )
+    expect(page.locator(".receipt-cat canvas")).to_be_hidden(timeout=4000)
+
+    # 讀到一半改內容，舊的結果不能跑出來
+    text.fill(RECEIPT_JSON)
+    preview.click()
+    expect(cat).to_have_attribute("data-phase", "boot")
+    text.press("End")
+    text.press_sequentially(" ")
+    expect(cat).to_have_attribute("data-phase", "idle")
+    page.wait_for_timeout(1600)
+    expect(apply).to_have_count(0)
+
+    # 讀的時候點一下，馬上看到結果
+    preview.click()
+    expect(cat).to_have_attribute("data-phase", "boot")
+    text.click()
+    expect(apply).to_be_visible(timeout=700)
+    assert page.locator('[data-cat="preview"]').evaluate("el => el.style.clipPath") == ""
+
+    # 讀不懂：顯示錯誤，貓會自己恢復
+    text.fill('{"items":[')
+    preview.click()
+    expect(page.get_by_text("JSON 格式錯誤")).to_be_visible()
+    expect(apply).to_have_count(0)
+    expect(cat).to_have_attribute("data-phase", "idle", timeout=4000)
+
+    # 正常讀完並套用
+    text.fill(RECEIPT_JSON)
+    preview.click()
+    expect(cat).to_have_attribute("data-phase", "print", timeout=4000)
+    page.mouse.click(10, 10)
+    apply.click(timeout=1500)
+    expect(page.get_by_role("button", name="移除 牛五花")).to_be_visible()
+
+    # 貓是彩蛋，事情做完就離開畫面
+    expect(page.locator(".receipt-cat canvas")).to_be_hidden(timeout=5000)
+    overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+    assert overflow <= 0, f"讀收據頁有橫向捲軸：{overflow}"
+    context.close()
+
+    # 關閉動態效果時不等動畫
+    context, page = open_receipt_page(browser, reduced_motion="reduce")
+    page.get_by_label("收據內容").fill(RECEIPT_JSON)
+    page.get_by_role("button", name="預覽").click()
+    expect(page.get_by_role("button", name="套用")).to_be_visible(timeout=700)
+    context.close()
+    print("PASS: receipt cat flow")
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -395,6 +482,7 @@ def main() -> int:
                 run_pending_item_flow(browser)
                 run_entry_retry_flow(browser)
                 run_modal_scrim_flow(browser)
+                run_receipt_cat_flow(browser)
             finally:
                 browser.close()
         return 0

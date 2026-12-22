@@ -70,7 +70,7 @@
 - 規則：
   - 只有匿名投票相關的地方才披收據，其他地方不披。
   - 投票後、揭曉前不放在題目旁邊，避免看起來像在暗示答案。
-- 目前使用：入口代碼框、分享頁 QR code、揭曉確認視窗、揭曉結果卡片、EmptyState。
+- 目前使用：入口代碼框、分享頁 QR code、揭曉確認視窗、揭曉結果卡片。
 
 ## 導覽與視覺輔助元件
 
@@ -89,4 +89,6 @@
 | AdminStatsPanel | [components/admin-stats-panel.tsx](../../components/admin-stats-panel.tsx) | 房間總數與各題目使用次數、成立率、平均揭曉時間統計 |
 | QrCode | [components/qr-code.tsx](../../components/qr-code.tsx) | 依據 [components/client/qr.ts](../../components/client/qr.ts) 繪製可掃描的 SVG QR code |
 | CrumpledPaper | [components/crumpled-paper.tsx](../../components/crumpled-paper.tsx) | 揉成一團的收據，建立房間頁的「匿名投票」 |
+| ReceiptCat | [components/receipt-cat.tsx](../../components/receipt-cat.tsx) | 分帳品項頁的彩蛋貓。平常在畫面外，偶爾冒出來，讀收據時變機器貓，點一下可以跳過 |
+| LiveCat | [components/live-cat-engine.ts](../../components/live-cat-engine.ts) | 活貓的骨架與行為。用 `data-cat` 標出牠可以站的元素 |
 | Icons | [components/icons.tsx](../../components/icons.tsx) | 統一線寬的 SVG 圖示集合（含平分與按比例切換圖示） |
