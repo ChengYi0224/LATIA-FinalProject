@@ -336,11 +336,11 @@ export function NewRoomFlow() {
           <BackButton href="/" preferHistoryBack />
         </div>
 
-        <div className="flex flex-1 flex-col justify-between pl-12">
+        <div className="flex flex-1 flex-col gap-[min(24dvh,160px)] pl-12">
           <button
             type="button"
             onClick={handleBillClick}
-            className="slip stagger-item mr-4 h-[40dvh] transition-transform duration-200 active:scale-[0.985]"
+            className="slip stagger-item mr-4 max-h-[440px] flex-1 transition-transform duration-200 active:scale-[0.985]"
             style={{ ["--i" as string]: 0 }}
           >
             <span className="text-[52px]">分帳</span>
