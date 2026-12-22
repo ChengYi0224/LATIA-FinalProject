@@ -350,11 +350,12 @@ export function BillRoomFlow({
     setItemInputError(null);
   };
 
-  const handleAddMember = () => {
+  /** 回傳有沒有加成功。 */
+  const handleAddMember = (): boolean => {
     const check = validateBillMemberInput(memberInput, draft.members);
     if (!check.ok) {
       setMemberInputError(check.message);
-      return;
+      return false;
     }
     const currentDraft = ensureBillDraftLoaded();
     const id = `bm-${getNextDraftSeq(currentDraft.members, "bm-", 1)}`;
@@ -367,6 +368,7 @@ export function BillRoomFlow({
       payer: undefined,
       signal: undefined,
     }));
+    return true;
   };
 
   const handleRemoveMember = (id: string) => {
@@ -412,7 +414,12 @@ export function BillRoomFlow({
   };
 
   const handleNextFromMembers = () => {
-    if (draft.members.length < MIN_BILL_MEMBERS) {
+    // 打了名字但還沒按新增，下一步要一起算進去
+    const hasPendingName = memberInput.trim().length > 0;
+    if (hasPendingName && !handleAddMember()) {
+      return;
+    }
+    if (draft.members.length + (hasPendingName ? 1 : 0) < MIN_BILL_MEMBERS) {
       setFieldErrors((prev) => ({
         ...prev,
         members: `至少 ${MIN_BILL_MEMBERS} 人`,

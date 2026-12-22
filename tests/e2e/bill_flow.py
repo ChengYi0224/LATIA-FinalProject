@@ -576,6 +576,46 @@ def run_egg_cat_flow(browser) -> None:
     print("PASS: egg cat flow")
 
 
+def run_first_visit_flow(browser) -> None:
+    """第一次用的人會卡住的地方。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    page = context.new_page()
+    templates = [
+        {"id": "00000000-0000-4000-8000-000000000001", "text": "該散了嗎", "defaultThresholdPct": 50},
+        {"id": "00000000-0000-4000-8000-000000000002", "text": "要續攤嗎", "defaultThresholdPct": 50},
+    ]
+    room = {"code": "TSTNEW", "name": "週五聚餐", "type": "signal", "status": "open"}
+    question = {"id": "q-1", "text": "該散了嗎", "status": "voting", "myAnswer": None, "turnout": 2}
+
+    def handle(route) -> None:
+        if "/templates" in route.request.url:
+            route.fulfill(json={"templates": templates})
+        else:
+            route.fulfill(json={"room": room, "questions": [question]})
+
+    page.route("**/api/**", handle)
+
+    # 打了名字沒按新增，下一步也要算進去
+    page.goto(f"{BASE_URL}/new?step=bill-items")
+    page.get_by_label("房間名稱").fill("週五聚餐")
+    page.get_by_role("button", name="下一步").tap()
+    name = page.get_by_label("新增名字")
+    for member in ("阿明", "小美"):
+        name.fill(member)
+        name.press("Enter")
+    name.fill("小美")
+    page.get_by_role("button", name="下一步").tap()
+    expect(name).to_be_visible()  # 名字重複，留在原本的步驟
+    name.fill("阿珠")
+    page.get_by_role("button", name="下一步").tap()
+    expect(name).to_have_count(0)
+    page.get_by_role("button", name="下一步").tap()
+    expect(page.get_by_text("阿珠")).to_be_visible()
+
+    context.close()
+    print("PASS: first visit flow")
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -597,6 +637,7 @@ def main() -> int:
                 run_modal_scrim_flow(browser)
                 run_receipt_cat_flow(browser)
                 run_egg_cat_flow(browser)
+                run_first_visit_flow(browser)
             finally:
                 browser.close()
         return 0
