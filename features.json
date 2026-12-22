@@ -15,7 +15,7 @@
     {"id":"E04","category":"入口","priority":"must","description":"直接打開不存在的房間網址，顯示找不到這個房間頁面，API 回 404","steps":["打開 /r/不存在的代碼","看到錯誤頁","GET /api/rooms/不存在的代碼 回 404"],"test":"auto","passes":true},
     {"id":"E05","category":"入口","priority":"must","description":"代碼自動轉大寫並去掉空白","steps":["輸入小寫加空白的代碼","自動變成大寫、沒有空白"],"test":"auto","passes":true},
     {"id":"E06","category":"入口","priority":"could","description":"輸入框下面列出最近的房間，有清除按鈕","steps":["進過兩個房間","回到首頁看到兩個代碼","按清除後清空"],"test":"manual","passes":true},
-    {"id":"C01","category":"建房","priority":"must","description":"建立房間是兩個大方塊：分帳、匿名投票，方塊上只有文字","steps":["點首頁的建立房間","看到兩個方塊"],"test":"manual","passes":true},
+    {"id":"C01","category":"建房","priority":"must","description":"建立房間是一張收據和一個紙團：收據是分帳，紙團是匿名投票，上面只有文字","steps":["點首頁的建立房間","看到收據和紙團"],"test":"manual","passes":true},
     {"id":"C02","category":"建房","priority":"must","description":"房間名稱空白被前後端擋下","steps":["名稱留空送出","前端提示","直接呼叫 API 回 400"],"test":"auto","passes":true},
     {"id":"C03","category":"建房","priority":"must","description":"預計人數小於 3 或大於 200 被前後端擋下","steps":["填 2、201","前端提示","API 回 400"],"test":"auto","passes":true},
     {"id":"C04","category":"建房","priority":"must","description":"成立門檻小於 1 或大於預計人數被擋下，百分比換算為進位的人數","steps":["填 0、超過人數","被擋下","預計 6 人填 60% 得到 4 人"],"test":"auto","passes":true},
