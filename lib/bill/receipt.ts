@@ -301,8 +301,36 @@ function parseReceiptCsv(text: string): ParseReceiptResult {
 const CURLY_DOUBLE_QUOTE = /[\u201C\u201D\u201E\u201F\u2033\uFF02]/;
 const CURLY_DOUBLE_QUOTES = new RegExp(CURLY_DOUBLE_QUOTE.source, "g");
 
+const CODE_FENCE = /```[^\n]*\n([\s\S]*?)```/;
+const JSON_START = /[{[]\s*["{\u201C\u201D\uFF02]/;
+
+/** 取出 AI 回覆裡的收據內容，去掉反引號和前後的說明文字。沒有可取的就回傳 null。 */
+function extractFromReply(raw: string): string | null {
+  const fence = CODE_FENCE.exec(raw);
+  if (fence) {
+    const start = fence.index + fence[0].indexOf("\n") + 1;
+    // 前面補空行，錯誤訊息的行號才會跟貼上的內容一致
+    return "\n".repeat(raw.slice(0, start).split("\n").length - 1) + fence[1];
+  }
+  const start = raw.search(JSON_START);
+  const end = Math.max(raw.lastIndexOf("}"), raw.lastIndexOf("]"));
+  return start >= 0 && end > start ? raw.slice(start, end + 1) : null;
+}
+
 /** 解析貼上或上傳的 JSON／CSV 收據文字，僅回傳預覽結果與加總是否不符。 */
 export function parseReceiptInput(
+  raw: string,
+  format?: "json" | "csv",
+): ParseReceiptResult {
+  const result = parseWithStraightQuotes(raw, format);
+  if (result.ok) {
+    return result;
+  }
+  const extracted = extractFromReply(raw);
+  return extracted === null ? result : parseWithStraightQuotes(extracted, format);
+}
+
+function parseWithStraightQuotes(
   raw: string,
   format?: "json" | "csv",
 ): ParseReceiptResult {

@@ -173,6 +173,36 @@ describe("收據匯入解析與驗證", () => {
     });
   });
 
+  describe("直接貼上 AI 的整段回覆", () => {
+    const json = '{"items":[{"name":"滷味","price":250},{"name":"啤酒","price":360}],"total":610}';
+
+    it.each([
+      ["包在三個反引號裡", "```json\n" + json + "\n```"],
+      ["前後有說明文字", "好的，這是整理結果：\n\n```json\n" + json + "\n```\n需要再調整嗎？"],
+      ["有說明文字但沒有反引號", "好的，這是整理結果：\n" + json + "\n以上。"],
+      ["反引號加彎引號", "```\n" + json.replace(/"/g, "\u201C") + "\n```"],
+    ])("%s", (_name, text) => {
+      const result = parseReceiptInput(text);
+      expect(result.ok && result.items.map((item) => item.price)).toEqual([250, 360]);
+      expect(result.ok && result.receiptTotal).toBe(610);
+    });
+
+    it("反引號裡的 CSV 也讀得懂", () => {
+      const result = parseReceiptInput("這是結果\n```csv\nname,price\n滷味,250\n```");
+      expect(result.ok && result.items).toEqual([{ name: "滷味", price: 250 }]);
+    });
+
+    it("JSON 有錯時不會說成 CSV 錯誤", () => {
+      const result = parseReceiptInput('```json\n{"items":[{"name":"滷味",}]}\n```');
+      expect(result).toMatchObject({ ok: false, message: "JSON 格式錯誤" });
+    });
+
+    it("CSV 有錯時，行號跟貼上的內容一致", () => {
+      const result = parseReceiptInput("這是結果\n```csv\n滷味,250\n啤酒,abc\n```");
+      expect(result).toMatchObject({ ok: false, line: 4 });
+    });
+  });
+
   describe("彎引號", () => {
     it("整段用彎引號的 JSON 換成直引號後解析", () => {
       const res = parseReceiptInput('{”items“:[{”name“:”白蝦“,”price“:599},{”name“:”奶茶“,”price“:155}],”total“:754}');
