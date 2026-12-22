@@ -89,7 +89,7 @@
 
 | 元件 | 檔案 | 用途 |
 |---|---|---|
-| QuestionRevealCard | [components/question-reveal-card.tsx](../../components/question-reveal-card.tsx) | 揭曉結果卡片，只顯示成立或不成立與台詞，共用在房間頁與房主頁 |
+| QuestionRevealCard | [components/question-reveal-card.tsx](../../components/question-reveal-card.tsx) | 揭曉結果卡片，只顯示題目、成立或不成立與台詞，共用在房間頁與房主頁 |
 | QuestionDraftList | [components/question-draft-list.tsx](../../components/question-draft-list.tsx) | 題目草稿與模板篩選選單，共用在匿名投票建房與分帳確認明細 |
 | BillItemsTable / BillPaymentInfo | [components/bill-view.tsx](../../components/bill-view.tsx) | 帳單明細表（兩欄房主版與三欄付錢的人版）與分開複製的付款資訊，共用在房間頁與房主頁 |
 | BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（站內導覽優先 `router.back()`，直接開網址則回退並搭配 `nav-back` 轉場動畫） |

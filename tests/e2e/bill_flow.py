@@ -636,6 +636,11 @@ def run_first_visit_flow(browser) -> None:
     page.wait_for_timeout(300)
     assert page.get_by_role("tooltip").evaluate("el => getComputedStyle(el).opacity") == "1"
 
+    # 只有一題時，結果卡也要寫題目
+    question.update(status="revealed", outcome="failed", closingText="這次先不要")
+    page.goto(f"{BASE_URL}/r/TSTNEW")
+    expect(page.get_by_text("不成立")).to_be_visible()
+    expect(page.get_by_text("該散了嗎")).to_be_visible()
     context.close()
     print("PASS: first visit flow")
 

@@ -476,7 +476,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
                 <QuestionRevealCard
                   key={question.id}
                   question={question}
-                  showQuestionText={multipleQuestions}
+                  compact={multipleQuestions}
                   index={index}
                 />
               );
