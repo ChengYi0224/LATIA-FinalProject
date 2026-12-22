@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 interface ModalProps {
   open: boolean;
@@ -41,7 +42,8 @@ export function Modal({ open, title, onClose, children, actions }: ModalProps) {
     return null;
   }
 
-  return (
+  // 頁面外框有進場動畫，放在裡面的話 fixed 只會蓋住外框
+  return createPortal(
     <div
       className="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-[2px]"
       onClick={(event) => {
@@ -67,6 +69,7 @@ export function Modal({ open, title, onClose, children, actions }: ModalProps) {
         {children ? <div className="mt-3 text-[15px] text-[var(--muted)]">{children}</div> : null}
         {actions ? <div className="mt-6 flex gap-2.5">{actions}</div> : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

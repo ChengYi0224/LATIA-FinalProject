@@ -20,8 +20,9 @@
 
 - 檔案：[components/modal.tsx](../../components/modal.tsx)
 - 用途：底部滑出的確認視窗（支援 Escape 與點遮罩關閉）。
+- 規則：掛在 `document.body` 底下，遮罩才會蓋滿整個畫面，不受頁面外框限制。
 - 取代：瀏覽器內建 `alert`、`confirm`。
-- 目前使用：房主頁揭曉確認、關閉房間確認。
+- 目前使用：房主頁揭曉確認、關閉房間確認、後台的題目與房間管理。
 
 ## Collapsible
 

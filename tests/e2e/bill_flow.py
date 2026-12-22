@@ -358,6 +358,24 @@ def run_entry_retry_flow(browser) -> None:
     print("PASS: entry retry flow")
 
 
+def run_modal_scrim_flow(browser) -> None:
+    """視窗後面的遮罩要蓋滿畫面。"""
+    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = context.new_page()
+    room = {"code": "TSTCAT", "name": "週五聚餐", "type": "signal", "status": "open"}
+    question = {"id": "q-1", "text": "該散了嗎", "status": "voting", "turnout": 3}
+    page.route("**/api/**", lambda route: route.fulfill(json={"room": room, "questions": [question]}))
+    page.goto(f"{BASE_URL}/manage/TSTCAT?k=owner")
+    page.get_by_role("button", name="揭曉").click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    page.wait_for_timeout(500)
+    assert page.locator(".modal-scrim").bounding_box() == {"x": 0, "y": 0, "width": 1280, "height": 800}
+    page.mouse.click(20, 20)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    context.close()
+    print("PASS: modal scrim flow")
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -376,6 +394,7 @@ def main() -> int:
                 run_100_flow(browser)
                 run_pending_item_flow(browser)
                 run_entry_retry_flow(browser)
+                run_modal_scrim_flow(browser)
             finally:
                 browser.close()
         return 0
