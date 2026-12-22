@@ -333,7 +333,7 @@ export function NewRoomFlow() {
   if (step === "type") {
     return (
       <div className="relative flex flex-1 flex-col">
-        <EggCat kind="ball" first={[6, 11]} />
+        <EggCat kind="paper" first={[6, 11]} />
         <div className="relative z-10 flex items-center">
           <BackButton href="/" preferHistoryBack />
         </div>
@@ -342,6 +342,8 @@ export function NewRoomFlow() {
           <button
             type="button"
             onClick={handleBillClick}
+            data-cat="slip"
+            data-cat-edge="bottom"
             className="slip stagger-item mr-4 max-h-[440px] flex-1 transition-transform duration-200 active:scale-[0.985]"
             style={{ ["--i" as string]: 0 }}
           >

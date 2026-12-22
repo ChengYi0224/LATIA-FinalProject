@@ -15,6 +15,8 @@ interface EggCatProps {
   kind?: CatHabit["kind"];
   /** 第一次自己出現前等幾秒。 */
   first?: CatHabit["first"];
+  /** 結果吐到卡片上的那一刻。 */
+  onLand?: () => void;
 }
 
 const DEFAULT_FIRST = [12, 20] as const;
@@ -28,12 +30,18 @@ export function EggCat({
   cueKey = 0,
   kind = "ledge",
   first = DEFAULT_FIRST,
+  onLand,
 }: EggCatProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const catRef = useRef<LiveCat | null>(null);
   const seen = useRef({ cue, cueKey });
+  const onLandRef = useRef(onLand);
   const [firstMin, firstMax] = first;
+
+  useEffect(() => {
+    onLandRef.current = onLand;
+  }, [onLand]);
 
   useEffect(() => {
     const { current: stage } = stageRef;
@@ -42,8 +50,16 @@ export function EggCat({
     if (!stage || !canvas || !root || prefersReducedMotion()) {
       return;
     }
-    const cat = new LiveCat(canvas, stage, root, { kind, first: [firstMin, firstMax] });
+    const cat = new LiveCat(canvas, stage, root, {
+      kind,
+      first: [firstMin, firstMax],
+      onLand: () => onLandRef.current?.(),
+    });
     catRef.current = cat;
+    if (kind === "none") {
+      // 不會自己出現的，放上去就是要牠馬上演
+      cat.cue(seen.current.cue);
+    }
     return () => {
       cat.destroy();
       catRef.current = null;

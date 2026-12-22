@@ -67,6 +67,7 @@
 
 - 檔案：[components/mascot.tsx](../../components/mascot.tsx)
 - 用途：揭曉結果卡片上披著收據的塗鴉貓。純裝飾，不配說明文字。
+  - 打開已經揭曉的房間時才用。開著頁面時揭曉的，由 EggCat 演。
 - 規則：
   - 只有揭曉結果才披收據，其他地方不披。
 - 目前使用：揭曉結果卡片。
@@ -79,17 +80,20 @@
   - 放在 `relative` 容器的第一層。
   - 容器裡用 `data-cat="home"` 標出牠可以站的邊。
   - `cue` 是要牠現在做的事，同一件事要再做一次就把 `cueKey` 加大。
+  - `kind="none"` 不會自己出現，放上去就馬上演 `cue`。
+  - `onLand` 在結果吐到卡片上時呼叫。
 - 規則：
   - 純裝飾，不接收點擊，不佔版面，關閉動態效果時不出現。
   - 選「要」和「不要」的動作、位置、節奏必須完全相同。
+  - 揭曉的結果最多等 5 秒，點一下就直接顯示，不能只靠貓演完。
   - 投票的人那一頁，別人投票時牠不能有反應。人數夠了只在房主頁提示。
-- 目前使用：入口、建立房間、分帳各步驟、匿名投票建房、分享頁、房間頁、房主頁、揭曉確認視窗。
+- 目前使用：入口、建立房間、分帳各步驟、匿名投票建房、分享頁、房間頁、房主頁、揭曉確認視窗、揭曉結果卡片。
 
 ## 導覽與視覺輔助元件
 
 | 元件 | 檔案 | 用途 |
 |---|---|---|
-| QuestionRevealCard | [components/question-reveal-card.tsx](../../components/question-reveal-card.tsx) | 揭曉結果卡片，只顯示題目、成立或不成立與台詞，共用在房間頁與房主頁 |
+| QuestionRevealCard | [components/question-reveal-card.tsx](../../components/question-reveal-card.tsx) | 揭曉結果卡片，只顯示題目、成立或不成立與台詞，共用在房間頁與房主頁。開著頁面時揭曉的題目加 `live`，由貓把結果吐出來 |
 | QuestionDraftList | [components/question-draft-list.tsx](../../components/question-draft-list.tsx) | 題目草稿與模板篩選選單，共用在匿名投票建房與分帳確認明細 |
 | BillItemsTable / BillPaymentInfo | [components/bill-view.tsx](../../components/bill-view.tsx) | 帳單明細表（兩欄房主版與三欄付錢的人版）與分開複製的付款資訊，共用在房間頁與房主頁 |
 | BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（站內導覽優先 `router.back()`，直接開網址則回退並搭配 `nav-back` 轉場動畫） |

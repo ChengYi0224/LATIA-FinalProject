@@ -20,7 +20,7 @@ import {
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { CheckIcon } from "@/components/icons";
-import { QuestionRevealCard } from "@/components/question-reveal-card";
+import { QuestionRevealCard, useWatchedQuestions } from "@/components/question-reveal-card";
 import { useToast } from "@/components/toast";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
 import type { VoteAnswer } from "@/lib/validation/vote";
@@ -55,6 +55,10 @@ export function RoomScreen({ code }: RoomScreenProps) {
   useEffect(() => {
     selectedMemberIdRef.current = selectedMemberId;
   }, [selectedMemberId]);
+
+  const watchedQuestions = useWatchedQuestions(
+    state.kind === "ready" ? state.data.questions : [],
+  );
 
   const loadRoom = useCallback(
     async (token: string | null) => {
@@ -477,6 +481,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
                   key={question.id}
                   question={question}
                   compact={multipleQuestions}
+                  live={watchedQuestions.includes(question.id)}
                   index={index}
                 />
               );

@@ -26,7 +26,7 @@ import { CheckIcon, MoreIcon } from "@/components/icons";
 import { ManageForbiddenScreen } from "@/components/manage-forbidden-screen";
 import { Modal } from "@/components/modal";
 import { Popover } from "@/components/popover";
-import { QuestionRevealCard } from "@/components/question-reveal-card";
+import { QuestionRevealCard, useWatchedQuestions } from "@/components/question-reveal-card";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
@@ -66,6 +66,10 @@ export function ManageScreen({ code }: ManageScreenProps) {
   const [closeModalOpen, setCloseModalOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [busyMemberIds, setBusyMemberIds] = useState<Record<string, boolean>>({});
+
+  const watchedQuestions = useWatchedQuestions(
+    state.kind === "ready" ? state.data.questions : [],
+  );
 
   const loadRoom = useCallback(async () => {
     if (!ownerKey) {
@@ -465,6 +469,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
                   key={question.id}
                   question={question}
                   compact={multipleQuestions}
+                  live={watchedQuestions.includes(question.id)}
                   index={index}
                 />
               );

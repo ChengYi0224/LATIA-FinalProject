@@ -576,6 +576,98 @@ def run_egg_cat_flow(browser) -> None:
     print("PASS: egg cat flow")
 
 
+def run_paper_cat_flow(browser) -> None:
+    """建立房間的貓會扯收據，扯完收據要回到原位，扯的時候也按得到。"""
+    slip = "document.querySelector('.slip').style.translate"
+    context, page = open_cat_page(browser, "/new")
+    bill = page.get_by_role("button", name="分帳")
+    bill.wait_for()
+    assert wait_for_cat(page, 20000), "建立房間的貓沒有出來"
+
+    def pulled() -> float:
+        page.clock.run_for(160)
+        return float((page.evaluate(slip) or "0 0").split(" ")[-1].replace("px", ""))
+
+    assert max(pulled() for _ in range(30)) > 5, "貓沒有扯到收據"
+    page.clock.run_for(8000)
+    assert not page.evaluate(CAT_VISIBLE), "扯完沒有離開"
+    assert abs(pulled()) < 0.5, "收據沒有回到原位"
+    context.close()
+
+    context, page = open_cat_page(browser, "/new")
+    bill = page.get_by_role("button", name="分帳")
+    bill.wait_for()
+    assert wait_for_cat(page, 20000)
+    while pulled() < 5:
+        pass
+    bill.click()
+    expect(page.get_by_label("房間名稱")).to_be_visible()
+    context.close()
+    print("PASS: paper cat flow")
+
+
+def run_reveal_cat_flow(browser) -> None:
+    """開著頁面時揭曉，由貓把結果吐出來；怎樣都要看得到結果。"""
+    for outcome, label in (("passed", "成立"), ("failed", "不成立")):
+        question = {"id": f"q-{outcome}", "text": "該散了嗎", "status": "voting", "myAnswer": "yes"}
+        room = {"code": "TSTCAT", "name": "週五聚餐", "type": "signal", "status": "open"}
+
+        def reveal_while_open(**options):
+            question.update(status="voting")
+            context = browser.new_context(viewport={"width": 360, "height": 780}, **options)
+            page = context.new_page()
+            page.route("**/api/**", lambda route: route.fulfill(json={"room": room, "questions": [question]}))
+            page.clock.install(time=0)
+            page.goto(f"{BASE_URL}/r/TSTCAT")
+            page.get_by_role("img", name="已投票").wait_for()
+            question.update(status="revealed", outcome=outcome, closingText="收一收")
+            card = page.locator(".reveal-card")
+            for _ in range(200):
+                page.clock.run_for(160)
+                page.wait_for_timeout(5)
+                if card.count():
+                    break
+            return context, page, card.get_by_text(label, exact=True)
+
+        context, page, result = reveal_while_open()
+        assert not result.is_visible(), "貓還沒吐，結果就出來了"
+        assert wait_for_cat(page, 1500), "揭曉時貓沒有出來"
+        page.clock.run_for(4000)
+        expect(result).to_be_visible()
+        expect(page.get_by_text("收一收")).to_be_visible()
+        page.clock.run_for(8000)
+        assert page.locator(".reveal-card").evaluate("""(card) => {
+            const box = card.getBoundingClientRect();
+            const cats = [...document.querySelectorAll('.egg-cat canvas')]
+                .filter((el) => getComputedStyle(el).visibility === 'visible')
+                .map((el) => el.getBoundingClientRect());
+            const [x, y] = [cats[0]?.x + 130, cats[0]?.y + 130];
+            return cats.length === 1 && x > box.x && x < box.right && y > box.y && y < box.bottom;
+        }"""), "貓沒有留在卡片裡"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "頁面可以橫向捲動"
+
+        # 重新整理後直接看到結果，不再演一次
+        page.reload()
+        page.get_by_text("收一收").wait_for()
+        expect(page.locator(".reveal-card").get_by_text(label, exact=True)).to_be_visible()
+        expect(page.locator(".reveal-card .mascot")).to_have_count(1)
+        context.close()
+
+        # 點一下就不用等
+        context, page, result = reveal_while_open()
+        assert not result.is_visible()
+        page.mouse.click(180, 700)
+        expect(result).to_be_visible()
+        context.close()
+
+        # 關閉動態效果時直接顯示
+        context, page, result = reveal_while_open(reduced_motion="reduce")
+        expect(result).to_be_visible()
+        expect(page.locator(".reveal-card .mascot")).to_have_count(1)
+        context.close()
+    print("PASS: reveal cat flow")
+
+
 def run_first_visit_flow(browser) -> None:
     """第一次用的人會卡住的地方。"""
     context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
@@ -666,6 +758,8 @@ def main() -> int:
                 run_modal_scrim_flow(browser)
                 run_receipt_cat_flow(browser)
                 run_egg_cat_flow(browser)
+                run_paper_cat_flow(browser)
+                run_reveal_cat_flow(browser)
                 run_first_visit_flow(browser)
             finally:
                 browser.close()
