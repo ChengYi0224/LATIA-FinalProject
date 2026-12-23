@@ -13,6 +13,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { BackButton, markInternalNav } from "@/components/back-button";
 import { Banner } from "@/components/banner";
 import { CrumpledPaper } from "@/components/crumpled-paper";
+import { EggCat } from "@/components/egg-cat";
 import { BillRoomFlow, type BillStep } from "@/components/bill-room-flow";
 import {
   isBillStep,
@@ -331,7 +332,8 @@ export function NewRoomFlow() {
 
   if (step === "type") {
     return (
-      <div className="flex flex-1 flex-col">
+      <div className="relative flex flex-1 flex-col">
+        <EggCat kind="paper" first={[6, 11]} />
         <div className="relative z-10 flex items-center">
           <BackButton href="/" preferHistoryBack />
         </div>
@@ -340,6 +342,8 @@ export function NewRoomFlow() {
           <button
             type="button"
             onClick={handleBillClick}
+            data-cat="slip"
+            data-cat-edge="bottom"
             className="slip stagger-item mr-4 max-h-[440px] flex-1 transition-transform duration-200 active:scale-[0.985]"
             style={{ ["--i" as string]: 0 }}
           >
@@ -349,6 +353,9 @@ export function NewRoomFlow() {
           <button
             type="button"
             onClick={handleGoToSignal}
+            data-cat="home"
+            data-cat-edge="bottom"
+            data-cat-lift="18"
             className="crumple stagger-item mb-4 flex items-center gap-5 self-start py-4 pr-2 text-left transition-transform duration-200 active:scale-[0.97]"
             style={{ ["--i" as string]: 1 }}
           >
@@ -410,7 +417,8 @@ export function NewRoomFlow() {
     const ownerUrl = ownerPath && origin ? `${origin}${ownerPath}` : ownerPath;
 
     return (
-      <div className="flex flex-1 flex-col page-enter">
+      <div className="relative flex flex-1 flex-col page-enter">
+        <EggCat kind="peek" first={[4, 8]} />
         <div className="mb-3 flex items-center">
           <BackButton href="/new" preferHistoryBack />
         </div>
@@ -426,7 +434,9 @@ export function NewRoomFlow() {
           className="stagger-item mb-7 flex justify-center"
           style={{ ["--i" as string]: 1 }}
         >
-          <QrCode value={roomUrl} ariaLabel="房間 QR code" />
+          <div data-cat="home">
+            <QrCode value={roomUrl} ariaLabel="房間 QR code" />
+          </div>
         </div>
 
         <div
@@ -479,7 +489,8 @@ export function NewRoomFlow() {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="flex flex-1 flex-col page-enter">
+    <form onSubmit={handleSubmit} noValidate className="relative flex flex-1 flex-col page-enter">
+      <EggCat />
       <div className="mb-2 flex items-center justify-between">
         <BackButton onClick={handleBackFromSignal} />
         <div className="flex items-center gap-1.5" aria-hidden="true">
@@ -573,7 +584,7 @@ export function NewRoomFlow() {
 
       <div className="flex-1" />
 
-      <div className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
+      <div data-cat="home" className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
         {submitError ? (
           <Banner tone="error" className="mb-3">
             {submitError}

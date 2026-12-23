@@ -20,12 +20,13 @@ import {
 } from "@/components/client/api";
 import { useRoomRevealSync } from "@/components/client/realtime";
 import { copyText } from "@/components/copyable";
+import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { CheckIcon, MoreIcon } from "@/components/icons";
 import { ManageForbiddenScreen } from "@/components/manage-forbidden-screen";
 import { Modal } from "@/components/modal";
 import { Popover } from "@/components/popover";
-import { QuestionRevealCard } from "@/components/question-reveal-card";
+import { QuestionRevealCard, useWatchedQuestions } from "@/components/question-reveal-card";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
@@ -65,6 +66,10 @@ export function ManageScreen({ code }: ManageScreenProps) {
   const [closeModalOpen, setCloseModalOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [busyMemberIds, setBusyMemberIds] = useState<Record<string, boolean>>({});
+
+  const watchedQuestions = useWatchedQuestions(
+    state.kind === "ready" ? state.data.questions : [],
+  );
 
   const loadRoom = useCallback(async () => {
     if (!ownerKey) {
@@ -303,9 +308,15 @@ export function ManageScreen({ code }: ManageScreenProps) {
   const multipleQuestions = questions.length > 1;
   const allRevealed =
     questions.length > 0 && questions.every((q) => q.status === "revealed");
+  const isReady = (question: (typeof questions)[number]) =>
+    !closed && question.status === "voting" && question.turnout >= MIN_VOTES_TO_REVEAL;
+  const readyCount = questions.filter(isReady).length;
+  // 貓站在可以揭曉的那一題上，都還不行就站第一題
+  const catQuestionId = (questions.find(isReady) ?? questions.find((q) => q.status === "voting"))?.id;
 
   return (
-    <div className="flex flex-1 flex-col page-enter">
+    <div className="relative flex flex-1 flex-col page-enter">
+      <EggCat kind="peek" cue="ready" cueKey={readyCount} />
       <div className="mb-3 flex items-center justify-between gap-2">
         <BackButton href="/" preferHistoryBack />
         <Popover trigger={<MoreIcon />} triggerAriaLabel="更多">
@@ -457,7 +468,8 @@ export function ManageScreen({ code }: ManageScreenProps) {
                 <QuestionRevealCard
                   key={question.id}
                   question={question}
-                  showQuestionText={multipleQuestions}
+                  compact={multipleQuestions}
+                  live={watchedQuestions.includes(question.id)}
                   index={index}
                 />
               );
@@ -473,6 +485,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
             return (
               <article
                 key={question.id}
+                data-cat={question.id === catQuestionId ? "home" : undefined}
                 className="glow-frame stagger-item rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-5"
                 style={{ ["--i" as string]: index + 1 }}
               >
@@ -494,6 +507,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
                     <button
                       type="button"
                       disabled={!canReveal}
+                      data-cat-look={question.id === catQuestionId ? "reveal" : undefined}
                       onClick={() => setRevealTarget(question)}
                       className="btn-base btn-primary btn-sm shrink-0"
                     >
@@ -510,6 +524,12 @@ export function ManageScreen({ code }: ManageScreenProps) {
       <Modal
         open={Boolean(revealTarget)}
         title="揭曉後不能再投票"
+        ornament={
+          <>
+            <EggCat kind="peek" first={[1.2, 2.4]} />
+            <span data-cat="home" className="absolute inset-x-0 top-0" />
+          </>
+        }
         onClose={() => {
           if (!revealing) {
             setRevealTarget(null);

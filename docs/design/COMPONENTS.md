@@ -63,11 +63,37 @@
 - 用途：沒有資料或尚未開放時的空狀態區塊，避免整塊空白。
 - 目前使用：找不到房間、沒有權限、沒有品項、沒有名單、題目清單為空。
 
+## Mascot
+
+- 檔案：[components/mascot.tsx](../../components/mascot.tsx)
+- 用途：揭曉結果卡片上披著收據的塗鴉貓。純裝飾，不配說明文字。
+  - 打開已經揭曉的房間時才用。開著頁面時揭曉的，由 EggCat 演。
+- 規則：
+  - 只有揭曉結果才披收據，其他地方不披。
+- 目前使用：揭曉結果卡片。
+
+## EggCat
+
+- 檔案：[components/egg-cat.tsx](../../components/egg-cat.tsx)
+- 用途：會自己走動的彩蛋貓。平常在畫面外，沒人操作時才偶爾出現。
+- 用法：
+  - 放在 `relative` 容器的第一層。
+  - 容器裡用 `data-cat="home"` 標出牠可以站的邊。
+  - `cue` 是要牠現在做的事，同一件事要再做一次就把 `cueKey` 加大。
+  - `kind="none"` 不會自己出現，放上去就馬上演 `cue`。
+  - `onLand` 在結果吐到卡片上時呼叫。
+- 規則：
+  - 純裝飾，不接收點擊，不佔版面，關閉動態效果時不出現。
+  - 選「要」和「不要」的動作、位置、節奏必須完全相同。
+  - 揭曉的結果最多等 5 秒，點一下就直接顯示，不能只靠貓演完。
+  - 投票的人那一頁，別人投票時牠不能有反應。人數夠了只在房主頁提示。
+- 目前使用：入口、建立房間、分帳各步驟、匿名投票建房、分享頁、房間頁、房主頁、揭曉確認視窗、揭曉結果卡片。
+
 ## 導覽與視覺輔助元件
 
 | 元件 | 檔案 | 用途 |
 |---|---|---|
-| QuestionRevealCard | [components/question-reveal-card.tsx](../../components/question-reveal-card.tsx) | 揭曉結果卡片，只顯示成立或不成立與台詞，共用在房間頁與房主頁 |
+| QuestionRevealCard | [components/question-reveal-card.tsx](../../components/question-reveal-card.tsx) | 揭曉結果卡片，只顯示題目、成立或不成立與台詞，共用在房間頁與房主頁。開著頁面時揭曉的題目加 `live`，由貓把結果吐出來 |
 | QuestionDraftList | [components/question-draft-list.tsx](../../components/question-draft-list.tsx) | 題目草稿與模板篩選選單，共用在匿名投票建房與分帳確認明細 |
 | BillItemsTable / BillPaymentInfo | [components/bill-view.tsx](../../components/bill-view.tsx) | 帳單明細表（兩欄房主版與三欄付錢的人版）與分開複製的付款資訊，共用在房間頁與房主頁 |
 | BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（站內導覽優先 `router.back()`，直接開網址則回退並搭配 `nav-back` 轉場動畫） |
@@ -80,4 +106,6 @@
 | AdminStatsPanel | [components/admin-stats-panel.tsx](../../components/admin-stats-panel.tsx) | 房間總數與各題目使用次數、成立率、平均揭曉時間統計 |
 | QrCode | [components/qr-code.tsx](../../components/qr-code.tsx) | 依據 [components/client/qr.ts](../../components/client/qr.ts) 繪製可掃描的 SVG QR code |
 | CrumpledPaper | [components/crumpled-paper.tsx](../../components/crumpled-paper.tsx) | 揉成一團的收據，建立房間頁的「匿名投票」 |
+| useReceiptCat | [components/receipt-cat.tsx](../../components/receipt-cat.tsx) | 分帳品項頁讀收據的演出順序。貓變成機器貓，點一下可以跳過 |
+| LiveCat | [components/live-cat-engine.ts](../../components/live-cat-engine.ts) | 活貓的骨架與行為。用 `data-cat` 標出牠可以站的元素 |
 | Icons | [components/icons.tsx](../../components/icons.tsx) | 統一線寬的 SVG 圖示集合（含平分與按比例切換圖示） |

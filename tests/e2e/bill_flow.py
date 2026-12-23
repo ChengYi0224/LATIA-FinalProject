@@ -376,6 +376,367 @@ def run_modal_scrim_flow(browser) -> None:
     print("PASS: modal scrim flow")
 
 
+RECEIPT_JSON = json.dumps(
+    {"items": [{"name": "牛五花", "price": 320}, {"name": "可樂", "price": 60}], "total": 380},
+    ensure_ascii=False,
+)
+
+
+def open_receipt_page(browser, **context_options):
+    context = browser.new_context(viewport={"width": 360, "height": 640}, **context_options)
+    context.route("**/api/templates**", lambda route: route.fulfill(json={"templates": []}))
+    page = context.new_page()
+    page.goto(f"{BASE_URL}/new?step=bill-items", wait_until="networkidle")
+    page.get_by_role("button", name="AI 讀收據", exact=True).click()
+    return context, page
+
+
+def run_receipt_cat_flow(browser) -> None:
+    """讀收據的貓：只能延後顯示，不能擋住操作或把過期的結果顯示出來。"""
+    context, page = open_receipt_page(browser)
+    text = page.get_by_label("收據內容")
+    preview = page.get_by_role("button", name="預覽")
+    apply = page.get_by_role("button", name="套用")
+    cat = page.locator(".egg-cat")
+    expect(page.locator(".egg-cat canvas")).to_be_hidden()
+
+    # 複製 prompt：貓站在那顆按鈕上，而且在按下去的位置附近
+    context.grant_permissions(["clipboard-read", "clipboard-write"], origin=BASE_URL)
+    page.get_by_role("button", name="複製 AI 讀收據 prompt").click(position={"x": 300, "y": 24})
+    page.wait_for_function(
+        """() => {
+            const canvas = document.querySelector('.egg-cat canvas');
+            const cat = canvas.getBoundingClientRect();
+            const button = document.querySelector('[data-cat="prompt"]').getBoundingClientRect();
+            return getComputedStyle(canvas).visibility === 'visible'
+                && Math.abs(cat.top + 130 - button.top) < 1
+                && Math.abs(cat.left + 130 - (button.left + 300)) < 30;
+        }""",
+        timeout=3000,
+    )
+    expect(page.locator(".egg-cat canvas")).to_be_hidden(timeout=4000)
+
+    # 讀到一半改內容，舊的結果不能跑出來
+    text.fill(RECEIPT_JSON)
+    preview.click()
+    expect(cat).to_have_attribute("data-phase", "boot")
+    text.press("End")
+    text.press_sequentially(" ")
+    expect(cat).to_have_attribute("data-phase", "idle")
+    page.wait_for_timeout(1600)
+    expect(apply).to_have_count(0)
+
+    # 讀的時候點一下，馬上看到結果
+    preview.click()
+    expect(cat).to_have_attribute("data-phase", "boot")
+    text.click()
+    expect(apply).to_be_visible(timeout=700)
+    assert page.locator('[data-cat="preview"]').evaluate("el => el.style.clipPath") == ""
+
+    # 讀不懂：顯示錯誤，貓會自己恢復
+    text.fill('{"items":[')
+    preview.click()
+    expect(page.get_by_text("JSON 格式錯誤")).to_be_visible()
+    expect(apply).to_have_count(0)
+    expect(cat).to_have_attribute("data-phase", "idle", timeout=4000)
+
+    # 正常讀完並套用
+    text.fill(RECEIPT_JSON)
+    preview.click()
+    expect(cat).to_have_attribute("data-phase", "print", timeout=4000)
+    page.mouse.click(10, 10)
+    apply.click(timeout=1500)
+    expect(page.get_by_role("button", name="移除 牛五花")).to_be_visible()
+
+    # 貓是彩蛋，事情做完就離開畫面
+    expect(page.locator(".egg-cat canvas")).to_be_hidden(timeout=5000)
+    overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+    assert overflow <= 0, f"讀收據頁有橫向捲軸：{overflow}"
+    context.close()
+
+    # 關閉動態效果時不等動畫
+    context, page = open_receipt_page(browser, reduced_motion="reduce")
+    page.get_by_label("收據內容").fill(RECEIPT_JSON)
+    page.get_by_role("button", name="預覽").click()
+    expect(page.get_by_role("button", name="套用")).to_be_visible(timeout=700)
+    context.close()
+    print("PASS: receipt cat flow")
+
+
+CAT_VISIBLE = """[...document.querySelectorAll('.egg-cat canvas')]
+    .some((el) => getComputedStyle(el).visibility === 'visible')"""
+
+
+def open_cat_page(browser, path: str, turnout: list[int] | None = None, frozen: bool = False):
+    """假資料的房間，題目還在投票。
+
+    turnout 放在 list 裡，測試中途可以改。frozen 讓時間從開頁就停住，只有測試能往前撥。
+    """
+    context = browser.new_context(viewport={"width": 375, "height": 812})
+    page = context.new_page()
+    question = {"id": "q-1", "text": "該散了嗎", "status": "voting", "myAnswer": None}
+    room = {"code": "TSTCAT", "name": "週五聚餐", "type": "signal", "status": "open"}
+
+    def handle(route) -> None:
+        request = route.request
+        if "ZZZZZZ" in request.url:
+            route.fulfill(status=404, json={"error": {"code": "not_found", "message": "找不到"}})
+        elif request.method != "GET":
+            route.fulfill(json={"status": "ok", "myAnswer": request.post_data_json["answer"]})
+        elif turnout is not None:
+            route.fulfill(json={"room": room, "questions": [{**question, "turnout": turnout[0]}]})
+        else:
+            route.fulfill(json={"room": room, "questions": [question]})
+
+    page.route("**/api/**", handle)
+    page.clock.install(time=0)
+    if frozen:
+        page.clock.pause_at(1600)
+    page.goto(f"{BASE_URL}{path}")
+    return context, page
+
+
+def wait_for_cat(page, limit_ms: int) -> bool:
+    for _ in range(limit_ms // 160):
+        page.clock.run_for(160)
+        if page.evaluate(CAT_VISIBLE):
+            return True
+        page.wait_for_timeout(5)
+    return False
+
+
+def run_egg_cat_flow(browser) -> None:
+    """其他頁面的彩蛋貓：該出來才出來，而且不能洩漏投了什麼。"""
+    # 代碼打錯，貓探頭搖頭，演完離開
+    context, page = open_cat_page(browser, "/")
+    page.get_by_label("房間代碼").fill("ZZZZZZ")
+    expect(page.get_by_text("找不到這個房間")).to_be_visible()
+    assert wait_for_cat(page, 2000), "代碼打錯時貓沒有出來"
+    page.clock.run_for(5000)
+    assert not page.evaluate(CAT_VISIBLE), "搖完頭沒有離開"
+    context.close()
+
+    # 站在底部按鈕列上面時，不能把頁面撐高
+    context, page = open_cat_page(browser, "/new?step=bill-members")
+    page.get_by_role("button", name="下一步").wait_for()
+    height = "document.documentElement.scrollHeight"
+    before = page.evaluate(height)
+    assert wait_for_cat(page, 40000), "放著不動時貓沒有出來"
+    page.clock.run_for(1000)
+    assert page.evaluate(height) == before, "貓把頁面撐高了"
+    page.clock.run_for(9000)
+    assert page.evaluate(height) == before, "貓離開後頁面沒有恢復"
+    context.close()
+
+    # 投「要」和「不要」，每一格畫面都要一樣
+    def film(choice: str) -> list[str]:
+        context, page = open_cat_page(browser, "/r/TSTCAT", frozen=True)
+        button = page.get_by_role("button", name=choice, exact=True)
+        # 每次撥 160 毫秒，剛好是整數格畫面，兩次拍攝才會對齊
+        for _ in range(40):
+            page.wait_for_timeout(100)
+            if button.is_visible():
+                break
+            page.clock.run_for(160)
+        page.evaluate("Math.random = () => 0.4")
+        page.wait_for_timeout(900)  # 進場的 CSS 動畫不受測試的時間控制，等它停
+        page.clock.run_for(1600)
+        with page.expect_response("**/vote"):
+            button.click()
+        expect(page.get_by_role("img", name="已投票")).to_be_visible()
+        page.wait_for_timeout(200)
+        assert wait_for_cat(page, 2000), f"投「{choice}」後貓沒有出來"
+        frames = []
+        for _ in range(48):
+            page.clock.run_for(96)
+            frames.append(page.evaluate("""() => {
+                const canvas = document.querySelector('.egg-cat canvas');
+                return getComputedStyle(canvas).visibility + canvas.style.transform + canvas.toDataURL();
+            }"""))
+        assert not page.evaluate(CAT_VISIBLE), "吞完票沒有離開"
+        context.close()
+        return frames
+
+    assert film("要") == film("不要"), "貓的動作洩漏了投票內容"
+
+    # 人數剛好夠了，貓才走到「揭曉」按鈕上面
+    turnout = [2]
+    context, page = open_cat_page(browser, "/manage/TSTCAT?k=owner", turnout)
+    reveal = page.get_by_role("button", name="揭曉")
+    expect(reveal).to_be_disabled()
+    turnout[0] = 3
+    for _ in range(60):
+        page.clock.run_for(500)
+        page.wait_for_timeout(20)
+        if reveal.is_enabled():
+            break
+    expect(reveal).to_be_enabled()
+    assert wait_for_cat(page, 3000), "可以揭曉時貓沒有出來"
+    context.close()
+    print("PASS: egg cat flow")
+
+
+def run_paper_cat_flow(browser) -> None:
+    """建立房間的貓會扯收據，扯完收據要回到原位，扯的時候也按得到。"""
+    slip = "document.querySelector('.slip').style.translate"
+    context, page = open_cat_page(browser, "/new")
+    bill = page.get_by_role("button", name="分帳")
+    bill.wait_for()
+    assert wait_for_cat(page, 20000), "建立房間的貓沒有出來"
+
+    def pulled() -> float:
+        page.clock.run_for(160)
+        return float((page.evaluate(slip) or "0 0").split(" ")[-1].replace("px", ""))
+
+    assert max(pulled() for _ in range(30)) > 5, "貓沒有扯到收據"
+    page.clock.run_for(8000)
+    assert not page.evaluate(CAT_VISIBLE), "扯完沒有離開"
+    assert abs(pulled()) < 0.5, "收據沒有回到原位"
+    context.close()
+
+    context, page = open_cat_page(browser, "/new")
+    bill = page.get_by_role("button", name="分帳")
+    bill.wait_for()
+    assert wait_for_cat(page, 20000)
+    while pulled() < 5:
+        pass
+    bill.click()
+    expect(page.get_by_label("房間名稱")).to_be_visible()
+    context.close()
+    print("PASS: paper cat flow")
+
+
+def run_reveal_cat_flow(browser) -> None:
+    """開著頁面時揭曉，由貓把結果吐出來；怎樣都要看得到結果。"""
+    for outcome, label in (("passed", "成立"), ("failed", "不成立")):
+        question = {"id": f"q-{outcome}", "text": "該散了嗎", "status": "voting", "myAnswer": "yes"}
+        room = {"code": "TSTCAT", "name": "週五聚餐", "type": "signal", "status": "open"}
+
+        def reveal_while_open(**options):
+            question.update(status="voting")
+            context = browser.new_context(viewport={"width": 360, "height": 780}, **options)
+            page = context.new_page()
+            page.route("**/api/**", lambda route: route.fulfill(json={"room": room, "questions": [question]}))
+            page.clock.install(time=0)
+            page.goto(f"{BASE_URL}/r/TSTCAT")
+            page.get_by_role("img", name="已投票").wait_for()
+            question.update(status="revealed", outcome=outcome, closingText="收一收")
+            card = page.locator(".reveal-card")
+            for _ in range(200):
+                page.clock.run_for(160)
+                page.wait_for_timeout(5)
+                if card.count():
+                    break
+            return context, page, card.get_by_text(label, exact=True)
+
+        context, page, result = reveal_while_open()
+        assert not result.is_visible(), "貓還沒吐，結果就出來了"
+        assert wait_for_cat(page, 1500), "揭曉時貓沒有出來"
+        page.clock.run_for(4000)
+        expect(result).to_be_visible()
+        expect(page.get_by_text("收一收")).to_be_visible()
+        page.clock.run_for(8000)
+        assert page.locator(".reveal-card").evaluate("""(card) => {
+            const box = card.getBoundingClientRect();
+            const cats = [...document.querySelectorAll('.egg-cat canvas')]
+                .filter((el) => getComputedStyle(el).visibility === 'visible')
+                .map((el) => el.getBoundingClientRect());
+            const [x, y] = [cats[0]?.x + 130, cats[0]?.y + 130];
+            return cats.length === 1 && x > box.x && x < box.right && y > box.y && y < box.bottom;
+        }"""), "貓沒有留在卡片裡"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "頁面可以橫向捲動"
+
+        # 重新整理後直接看到結果，不再演一次
+        page.reload()
+        page.get_by_text("收一收").wait_for()
+        expect(page.locator(".reveal-card").get_by_text(label, exact=True)).to_be_visible()
+        expect(page.locator(".reveal-card .mascot")).to_have_count(1)
+        context.close()
+
+        # 點一下就不用等
+        context, page, result = reveal_while_open()
+        assert not result.is_visible()
+        page.mouse.click(180, 700)
+        expect(result).to_be_visible()
+        context.close()
+
+        # 關閉動態效果時直接顯示
+        context, page, result = reveal_while_open(reduced_motion="reduce")
+        expect(result).to_be_visible()
+        expect(page.locator(".reveal-card .mascot")).to_have_count(1)
+        context.close()
+    print("PASS: reveal cat flow")
+
+
+def run_first_visit_flow(browser) -> None:
+    """第一次用的人會卡住的地方。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    page = context.new_page()
+    templates = [
+        {"id": "00000000-0000-4000-8000-000000000001", "text": "該散了嗎", "defaultThresholdPct": 50},
+        {"id": "00000000-0000-4000-8000-000000000002", "text": "要續攤嗎", "defaultThresholdPct": 50},
+    ]
+    room = {"code": "TSTNEW", "name": "週五聚餐", "type": "signal", "status": "open"}
+    question = {"id": "q-1", "text": "該散了嗎", "status": "voting", "myAnswer": None, "turnout": 2}
+
+    def handle(route) -> None:
+        if "/templates" in route.request.url:
+            route.fulfill(json={"templates": templates})
+        else:
+            route.fulfill(json={"room": room, "questions": [question]})
+
+    page.route("**/api/**", handle)
+
+    # 打了名字沒按新增，下一步也要算進去
+    page.goto(f"{BASE_URL}/new?step=bill-items")
+    page.get_by_label("房間名稱").fill("週五聚餐")
+    page.get_by_role("button", name="下一步").tap()
+    name = page.get_by_label("新增名字")
+    for member in ("阿明", "小美"):
+        name.fill(member)
+        name.press("Enter")
+    name.fill("小美")
+    page.get_by_role("button", name="下一步").tap()
+    expect(name).to_be_visible()  # 名字重複，留在原本的步驟
+    name.fill("阿珠")
+    page.get_by_role("button", name="下一步").tap()
+    expect(name).to_have_count(0)
+    page.get_by_role("button", name="下一步").tap()
+    expect(page.get_by_text("阿珠")).to_be_visible()
+
+    # 題目選單每一項都點得到
+    page.get_by_role("switch", name="匿名投票").tap()
+    page.wait_for_timeout(400)
+    page.get_by_role("button", name="選擇題目 1 模板").tap()
+    page.wait_for_timeout(400)
+    # 不能先用 tap 試，它會自己捲動，把被切掉的問題蓋住
+    for item in ("該散了嗎", "要續攤嗎", "自訂"):
+        assert page.get_by_role("menuitem", name=item).evaluate("""(el) => {
+            const box = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            return el.contains(hit);
+        }"""), f"選單的「{item}」被擋住了"
+    page.get_by_role("menuitem", name="要續攤嗎").tap()
+    expect(page.get_by_label("題目 1", exact=True)).to_have_value("要續攤嗎")
+
+    # 手機點停用的揭曉，看得到原因
+    page.goto(f"{BASE_URL}/manage/TSTNEW?k=owner")
+    reveal = page.get_by_role("button", name="揭曉")
+    expect(reveal).to_be_disabled()
+    box = reveal.bounding_box()
+    page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.wait_for_timeout(300)
+    assert page.get_by_role("tooltip").evaluate("el => getComputedStyle(el).opacity") == "1"
+
+    # 只有一題時，結果卡也要寫題目
+    question.update(status="revealed", outcome="failed", closingText="這次先不要")
+    page.goto(f"{BASE_URL}/r/TSTNEW")
+    expect(page.get_by_text("不成立")).to_be_visible()
+    expect(page.get_by_text("該散了嗎")).to_be_visible()
+    context.close()
+    print("PASS: first visit flow")
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -395,6 +756,11 @@ def main() -> int:
                 run_pending_item_flow(browser)
                 run_entry_retry_flow(browser)
                 run_modal_scrim_flow(browser)
+                run_receipt_cat_flow(browser)
+                run_egg_cat_flow(browser)
+                run_paper_cat_flow(browser)
+                run_reveal_cat_flow(browser)
+                run_first_visit_flow(browser)
             finally:
                 browser.close()
         return 0

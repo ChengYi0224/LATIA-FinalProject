@@ -50,9 +50,11 @@ import {
 } from "@/components/client/storage";
 import { Collapsible } from "@/components/collapsible";
 import { Copyable } from "@/components/copyable";
+import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { CloseIcon, EqualIcon, RatioIcon } from "@/components/icons";
 import { QuestionDraftList } from "@/components/question-draft-list";
+import { useReceiptCat } from "@/components/receipt-cat";
 import { Stepper } from "@/components/stepper";
 import { Tooltip } from "@/components/tooltip";
 import { parseReceiptInput, type ParseReceiptResult } from "@/lib/bill/receipt";
@@ -165,6 +167,7 @@ export function BillRoomFlow({
   > | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const receiptTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const receiptCat = useReceiptCat();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Step 2: 名單
@@ -293,13 +296,13 @@ export function BillRoomFlow({
 
   const parseReceipt = (raw: string, format?: "json" | "csv") => {
     const res = parseReceiptInput(raw, format);
+    setReceiptError(null);
+    setReceiptPreview(null);
     if (!res.ok) {
-      setReceiptPreview(null);
-      setReceiptError(res.message);
+      receiptCat.read("error", () => setReceiptError(res.message));
       return;
     }
-    setReceiptError(null);
-    setReceiptPreview(res);
+    receiptCat.read(res.totalMismatch ? "mismatch" : "ok", () => setReceiptPreview(res));
   };
 
   const handleReceiptFileChange = async (
@@ -343,14 +346,16 @@ export function BillRoomFlow({
     setReceiptPreview(null);
     setReceiptError(null);
     setReceiptOpen(false);
+    receiptCat.rest();
     setItemInputError(null);
   };
 
-  const handleAddMember = () => {
+  /** 回傳有沒有加成功。 */
+  const handleAddMember = (): boolean => {
     const check = validateBillMemberInput(memberInput, draft.members);
     if (!check.ok) {
       setMemberInputError(check.message);
-      return;
+      return false;
     }
     const currentDraft = ensureBillDraftLoaded();
     const id = `bm-${getNextDraftSeq(currentDraft.members, "bm-", 1)}`;
@@ -363,6 +368,7 @@ export function BillRoomFlow({
       payer: undefined,
       signal: undefined,
     }));
+    return true;
   };
 
   const handleRemoveMember = (id: string) => {
@@ -408,7 +414,12 @@ export function BillRoomFlow({
   };
 
   const handleNextFromMembers = () => {
-    if (draft.members.length < MIN_BILL_MEMBERS) {
+    // 打了名字但還沒按新增，下一步要一起算進去
+    const hasPendingName = memberInput.trim().length > 0;
+    if (hasPendingName && !handleAddMember()) {
+      return;
+    }
+    if (draft.members.length + (hasPendingName ? 1 : 0) < MIN_BILL_MEMBERS) {
       setFieldErrors((prev) => ({
         ...prev,
         members: `至少 ${MIN_BILL_MEMBERS} 人`,
@@ -552,7 +563,11 @@ export function BillRoomFlow({
           品項
         </h1>
 
-        <div className="stagger-item space-y-5 pb-24" style={{ ["--i" as string]: 1 }}>
+        <div
+          className="stagger-item relative space-y-5 pb-24"
+          style={{ ["--i" as string]: 1 }}
+        >
+          <EggCat cue={receiptCat.phase} />
           <div>
             <label
               htmlFor="bill-room-name"
@@ -675,145 +690,172 @@ export function BillRoomFlow({
             </div>
           )}
 
-          <Collapsible
-            label="AI 讀收據"
-            variant="chevron"
-            open={receiptOpen}
-            onOpenChange={setReceiptOpen}
-            className="border-t border-[var(--line)] pt-1"
-          >
-            <div className="space-y-3 pt-1">
-              <Copyable
-                value={RECEIPT_PROMPT}
-                label="Prompt"
-                ariaLabel="複製 AI 讀收據 prompt"
-              />
-
-              <textarea
-                ref={receiptTextareaRef}
-                value={receiptText}
-                onChange={(event) => {
-                  setReceiptText(event.target.value);
-                  if (receiptError) {
-                    setReceiptError(null);
+          <div data-cat="home">
+            <Collapsible
+              label="AI 讀收據"
+              variant="chevron"
+              open={receiptOpen}
+              onOpenChange={setReceiptOpen}
+              className="border-t border-[var(--line)] pt-1"
+            >
+              <div
+                className="space-y-3 pt-1"
+                onClickCapture={(event) => {
+                  if (receiptCat.busy) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    receiptCat.skip();
                   }
                 }}
-                onPaste={() => {
-                  window.setTimeout(() => {
-                    const value = receiptTextareaRef.current?.value ?? "";
-                    if (value.trim().length > 0) {
-                      parseReceipt(value);
-                    }
-                  }, 0);
-                }}
-                rows={4}
-                placeholder="貼上 JSON 或 CSV"
-                aria-label="收據內容"
-                className="w-full resize-y rounded-[var(--r-control)] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5 text-[14px] text-[var(--text)] outline-none transition-colors placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
-              />
+              >
+                <div data-cat="prompt">
+                  <Copyable
+                    onCopied={receiptCat.fetchPrompt}
+                    value={RECEIPT_PROMPT}
+                    label="Prompt"
+                    ariaLabel="複製 AI 讀收據 prompt"
+                  />
+                </div>
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".json,.csv,application/json,text/csv,text/plain"
-                onChange={(event) => void handleReceiptFileChange(event)}
-                className="sr-only"
-                aria-label="選擇收據檔案"
-              />
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="btn-base btn-sm flex-1"
-                >
-                  選檔案
-                </button>
-                <button
-                  type="button"
-                  onClick={() => parseReceipt(receiptText)}
-                  className="btn-base btn-sm flex-1"
-                >
-                  預覽
-                </button>
-              </div>
-
-              {receiptError ? (
-                <Banner tone="error">{receiptError}</Banner>
-              ) : null}
-
-              {receiptPreview ? (
-                <div className="rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-4">
-                  {receiptPreview.totalMismatch ? (
-                    <Banner tone="warning" className="mb-3">
-                      品項加總 {formatAmount(receiptPreview.itemsTotal)}，收據{" "}
-                      {formatAmount(receiptPreview.receiptTotal ?? 0)}
-                    </Banner>
-                  ) : null}
-
-                  <div className="max-h-[180px] divide-y divide-[var(--line)] overflow-y-auto">
-                    {receiptPreview.items.map((item, idx) => (
-                      <div
-                        key={`${item.name}-${idx}`}
-                        className="flex items-center justify-between gap-3 py-2 text-[14px]"
-                      >
-                        <span className="min-w-0 flex-1 text-[var(--text)] wrap-anywhere">
-                          {item.name}
-                        </span>
-                        <span className="shrink-0 text-[var(--muted)]">
-                          {formatAmount(item.price)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="mt-2 flex items-center justify-between border-t border-[var(--line)] pt-2.5 text-[14px] font-semibold">
-                    <span>加總</span>
-                    <span>{formatAmount(receiptPreview.itemsTotal)}</span>
-                  </div>
-
-                  <div className="mt-3 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReceiptPreview(null);
+                <div data-cat="text">
+                  <textarea
+                    ref={receiptTextareaRef}
+                    value={receiptText}
+                    onChange={(event) => {
+                      setReceiptText(event.target.value);
+                      if (receiptCat.busy) {
+                        receiptCat.rest();
+                      }
+                      if (receiptError) {
                         setReceiptError(null);
-                      }}
-                      className="btn-base btn-sm flex-1"
-                    >
-                      取消
-                    </button>
-                    {draft.items.length > 0 ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleApplyReceipt("append")}
-                          className="btn-base btn-sm flex-1"
+                      }
+                    }}
+                    onPaste={() => {
+                      window.setTimeout(() => {
+                        const value = receiptTextareaRef.current?.value ?? "";
+                        if (value.trim().length > 0) {
+                          parseReceipt(value);
+                        }
+                      }, 0);
+                    }}
+                    rows={4}
+                    placeholder="貼上 JSON 或 CSV"
+                    aria-label="收據內容"
+                    className="block w-full resize-y rounded-[var(--r-control)] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5 text-[14px] text-[var(--text)] outline-none transition-colors placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
+                  />
+                  </div>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json,.csv,application/json,text/csv,text/plain"
+                  onChange={(event) => void handleReceiptFileChange(event)}
+                  className="sr-only"
+                  aria-label="選擇收據檔案"
+                />
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="btn-base btn-sm flex-1"
+                  >
+                    選檔案
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => parseReceipt(receiptText)}
+                    className="btn-base btn-sm flex-1"
+                  >
+                    預覽
+                  </button>
+                </div>
+
+                {receiptError ? (
+                  <div data-cat-look="error">
+                    <Banner tone="error">{receiptError}</Banner>
+                  </div>
+                ) : null}
+
+                {receiptPreview ? (
+                  <div
+                    data-cat="preview"
+                    className="rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-4"
+                  >
+                    {receiptPreview.totalMismatch ? (
+                      <div data-cat-look="mismatch">
+                        <Banner tone="warning" className="mb-3">
+                          品項加總 {formatAmount(receiptPreview.itemsTotal)}，收據{" "}
+                          {formatAmount(receiptPreview.receiptTotal ?? 0)}
+                        </Banner>
+                      </div>
+                    ) : null}
+
+                    <div className="max-h-[180px] divide-y divide-[var(--line)] overflow-y-auto">
+                      {receiptPreview.items.map((item, idx) => (
+                        <div
+                          key={`${item.name}-${idx}`}
+                          className="flex items-center justify-between gap-3 py-2 text-[14px]"
                         >
-                          加入
-                        </button>
+                          <span className="min-w-0 flex-1 text-[var(--text)] wrap-anywhere">
+                            {item.name}
+                          </span>
+                          <span className="shrink-0 text-[var(--muted)]">
+                            {formatAmount(item.price)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="mt-2 flex items-center justify-between border-t border-[var(--line)] pt-2.5 text-[14px] font-semibold">
+                      <span>加總</span>
+                      <span>{formatAmount(receiptPreview.itemsTotal)}</span>
+                    </div>
+
+                    <div className="mt-3 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReceiptPreview(null);
+                          setReceiptError(null);
+                          receiptCat.rest();
+                        }}
+                        className="btn-base btn-sm flex-1"
+                      >
+                        取消
+                      </button>
+                      {draft.items.length > 0 ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleApplyReceipt("append")}
+                            className="btn-base btn-sm flex-1"
+                          >
+                            加入
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleApplyReceipt("replace")}
+                            className="btn-base btn-primary btn-sm flex-1"
+                          >
+                            取代
+                          </button>
+                        </>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => handleApplyReceipt("replace")}
                           className="btn-base btn-primary btn-sm flex-1"
                         >
-                          取代
+                          套用
                         </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleApplyReceipt("replace")}
-                        className="btn-base btn-primary btn-sm flex-1"
-                      >
-                        套用
-                      </button>
-                    )}
+                      )}
+                    </div>
                   </div>
-                </div>
-              ) : null}
-            </div>
-          </Collapsible>
+                ) : null}
+              </div>
+            </Collapsible>
+          </div>
         </div>
 
         <div className="flex-1" />
@@ -833,7 +875,8 @@ export function BillRoomFlow({
 
   if (step === "bill-members") {
     return (
-      <div key="bill-members" className="flex flex-1 flex-col page-enter">
+      <div key="bill-members" className="relative flex flex-1 flex-col page-enter">
+        <EggCat />
         {header}
 
         <h1
@@ -950,7 +993,7 @@ export function BillRoomFlow({
 
         <div className="flex-1" />
 
-        <div className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
+        <div data-cat="home" className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
           <button
             type="button"
             onClick={handleNextFromMembers}
@@ -965,7 +1008,8 @@ export function BillRoomFlow({
 
   if (step === "bill-split") {
     return (
-      <div key="bill-split" className="flex flex-1 flex-col page-enter">
+      <div key="bill-split" className="relative flex flex-1 flex-col page-enter">
+        <EggCat />
         {header}
 
         <h1
@@ -1141,7 +1185,7 @@ export function BillRoomFlow({
 
         <div className="flex-1" />
 
-        <div className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
+        <div data-cat="home" className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
           <button
             type="button"
             onClick={handleNextFromSplit}
@@ -1173,8 +1217,9 @@ export function BillRoomFlow({
       key="bill-options"
       onSubmit={handleSubmit}
       noValidate
-      className="flex flex-1 flex-col page-enter"
+      className="relative flex flex-1 flex-col page-enter"
     >
+      <EggCat />
       {header}
 
       <h1
@@ -1563,7 +1608,7 @@ export function BillRoomFlow({
 
       <div className="min-h-6 flex-1" />
 
-      <div className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
+      <div data-cat="home" className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
         {previousStepIssue ? (
           <Banner
             tone="error"

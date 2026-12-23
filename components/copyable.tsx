@@ -13,6 +13,8 @@ interface CopyableProps {
   ariaLabel?: string;
   /** 複製成功時的 Toast 文字。 */
   toastMessage?: string;
+  /** 複製成功後通知外面。 */
+  onCopied?: () => void;
   /** 顯示方式：預設整列按鈕，mono 適合代碼與網址。 */
   mono?: boolean;
   /** 是否以置中代碼條樣式顯示。 */
@@ -53,6 +55,7 @@ export function Copyable({
   label,
   ariaLabel,
   toastMessage = "已複製",
+  onCopied,
   mono = false,
   variant = "default",
   className = "",
@@ -77,6 +80,7 @@ export function Copyable({
     }
     setCopied(true);
     showToast(toastMessage);
+    onCopied?.();
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
     }

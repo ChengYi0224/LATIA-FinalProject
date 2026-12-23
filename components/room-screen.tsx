@@ -17,9 +17,10 @@ import {
   readSelectedMember,
   saveSelectedMember,
 } from "@/components/client/storage";
+import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { CheckIcon } from "@/components/icons";
-import { QuestionRevealCard } from "@/components/question-reveal-card";
+import { QuestionRevealCard, useWatchedQuestions } from "@/components/question-reveal-card";
 import { useToast } from "@/components/toast";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
 import type { VoteAnswer } from "@/lib/validation/vote";
@@ -46,12 +47,18 @@ export function RoomScreen({ code }: RoomScreenProps) {
   const [busyQuestionIds, setBusyQuestionIds] = useState<Record<string, boolean>>({});
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [showingPicker, setShowingPicker] = useState(false);
+  // 貓只需要知道投了哪一題，不給牠答案
+  const [lastVote, setLastVote] = useState({ questionId: "", count: 0 });
   const selectedMemberIdRef = useRef<string | null>(null);
   const roleInitializedRef = useRef(false);
 
   useEffect(() => {
     selectedMemberIdRef.current = selectedMemberId;
   }, [selectedMemberId]);
+
+  const watchedQuestions = useWatchedQuestions(
+    state.kind === "ready" ? state.data.questions : [],
+  );
 
   const loadRoom = useCallback(
     async (token: string | null) => {
@@ -231,6 +238,8 @@ export function RoomScreen({ code }: RoomScreenProps) {
       return;
     }
 
+    setLastVote((prev) => ({ questionId, count: prev.count + 1 }));
+
     setState((prev) => {
       if (prev.kind !== "ready") {
         return prev;
@@ -318,7 +327,8 @@ export function RoomScreen({ code }: RoomScreenProps) {
 
   if (hasBill && bill && (showingPicker || !selectedMember)) {
     return (
-      <div className="flex flex-1 flex-col page-enter">
+      <div className="relative flex flex-1 flex-col page-enter">
+        <EggCat kind="peek" />
         <div className="mb-3 flex items-center justify-between">
           <BackButton href="/" preferHistoryBack />
         </div>
@@ -342,6 +352,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
           <div
             className="stagger-item divide-y divide-[var(--line)] border-t border-b border-[var(--line)]"
             style={{ ["--i" as string]: 1 }}
+            data-cat="home"
             role="radiogroup"
             aria-label="選擇身分"
           >
@@ -394,12 +405,17 @@ export function RoomScreen({ code }: RoomScreenProps) {
     );
   }
 
+  const catQuestionId = (
+    questions.find((q) => q.status === "voting" && q.id === lastVote.questionId) ??
+    questions.find((q) => q.status === "voting")
+  )?.id;
   const paidMembers = bill
     ? bill.members.filter((member) => member.paidAt !== null)
     : [];
 
   return (
-    <div className="flex flex-1 flex-col page-enter">
+    <div className="relative flex flex-1 flex-col page-enter">
+      <EggCat kind="peek" cue="gulp" cueKey={lastVote.count} />
       <div className="mb-3 flex items-center justify-between">
         {hasBill ? (
           <BackButton onClick={handleBackToPicker} />
@@ -464,7 +480,8 @@ export function RoomScreen({ code }: RoomScreenProps) {
                 <QuestionRevealCard
                   key={question.id}
                   question={question}
-                  showQuestionText={multipleQuestions}
+                  compact={multipleQuestions}
+                  live={watchedQuestions.includes(question.id)}
                   index={index}
                 />
               );
@@ -476,6 +493,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
             return (
               <article
                 key={question.id}
+                data-cat={question.id === catQuestionId ? "home" : undefined}
                 className="glow-frame stagger-item rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-5"
                 style={{ ["--i" as string]: index + 1 }}
               >

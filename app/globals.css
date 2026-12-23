@@ -654,6 +654,19 @@ button {
   min-height: 0;
 }
 
+/* 展開後不再裁切，裡面的下拉選單才看得完整。展開途中仍要裁切。 */
+.collapse-grid[data-open="true"] > .collapse-inner {
+  overflow: visible;
+  animation: collapse-clip 280ms;
+}
+
+@keyframes collapse-clip {
+  from,
+  to {
+    overflow: hidden;
+  }
+}
+
 /* Reveal presentation */
 .reveal-card {
   position: relative;
@@ -671,6 +684,109 @@ button {
 
 .reveal-phrase {
   animation: stagger-in 520ms var(--ease-out-expo) 180ms both;
+}
+
+/* 紙團落地，答案彈出來 */
+.reveal-word--landing {
+  transform-origin: 20% 60%;
+  animation: reveal-word 420ms var(--ease-spring) both;
+}
+
+@keyframes reveal-word {
+  from {
+    opacity: 0;
+    transform: scale(0.2) rotate(-10deg);
+  }
+  30% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 吉祥物 */
+@keyframes mascot-blink {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  97% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes mascot-breathe {
+  50% {
+    transform: scaleY(1.035);
+  }
+}
+
+@keyframes mascot-dash {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(-4px);
+  }
+}
+
+@keyframes mascot-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  18% {
+    transform: translateY(0) scale(1.05, 0.93);
+  }
+  52% {
+    transform: translateY(-13px) scale(0.98, 1.03);
+  }
+  84% {
+    transform: translateY(0) scale(1.03, 0.96);
+  }
+}
+
+@keyframes mascot-doze {
+  from,
+  to {
+    transform: none;
+  }
+}
+
+.mascot {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mascot g {
+  transform-box: fill-box;
+}
+
+.mascot-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascot-blink 4.6s ease-in-out 1.4s infinite;
+}
+
+.mascot-breathe {
+  transform-origin: 50% 100%;
+  animation: mascot-breathe 3.8s ease-in-out infinite;
+}
+
+.mascot-dash {
+  animation: mascot-dash 900ms ease-in-out infinite;
+}
+
+.mascot-hop {
+  transform-origin: 50% 100%;
+  animation: mascot-hop 520ms ease-out;
+}
+
+.mascot-doze {
+  animation: mascot-doze 1300ms linear;
 }
 
 /* Popover / Modal animations */
