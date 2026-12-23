@@ -11,6 +11,7 @@ import {
   type RoomResponseDto,
 } from "@/components/client/api";
 import { useRoomRevealSync } from "@/components/client/realtime";
+import { keepLocalVotes } from "@/components/client/room-votes";
 import {
   getOrCreateVoteToken,
   pushRecentRoom,
@@ -51,6 +52,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
   const [lastVote, setLastVote] = useState({ questionId: "", count: 0 });
   const selectedMemberIdRef = useRef<string | null>(null);
   const roleInitializedRef = useRef(false);
+  const localVotesRef = useRef(new Map<string, VoteAnswer>());
 
   useEffect(() => {
     selectedMemberIdRef.current = selectedMemberId;
@@ -102,7 +104,13 @@ export function RoomScreen({ code }: RoomScreenProps) {
           setShowingPicker(true);
         }
       }
-      setState({ kind: "ready", data: res.data });
+      setState({
+        kind: "ready",
+        data: {
+          ...res.data,
+          questions: keepLocalVotes(res.data.questions, localVotesRef.current),
+        },
+      });
     },
     [normalizedCode, validCode],
   );
@@ -206,6 +214,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
       }
     }
 
+    localVotesRef.current.set(questionId, target);
     setBusyQuestionIds((prev) => ({ ...prev, [questionId]: true }));
     setState((prev) => {
       if (prev.kind !== "ready") {
@@ -233,6 +242,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
     });
 
     if (!res.ok) {
+      localVotesRef.current.delete(questionId);
       showToast(res.message);
       await loadRoom(token);
       return;
