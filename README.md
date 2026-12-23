@@ -1,5 +1,7 @@
 # 聚會分帳加雙盲暗號
 
+<img src="docs/images/hero.webp" alt="一隻貓掛在寫著分帳的收據上，另一隻在旁邊睡著" width="100%">
+
 飯吃完了，帳還沒算，而且每個人都想回家，但沒有人要先講。
 
 這個網頁兩件事一起解決：傳一條分帳連結，大家點開看自己要付多少，順便偷偷投一票「該散了嗎」。沒有人知道是誰想走，所以沒有人是壞人。
@@ -12,14 +14,28 @@
 
 牠平常躲著。你不理牠，牠才跑出來。
 
-- 複製讀收據的 Prompt，牠會來把紙條叼走。
-- 貼上收據，牠變成機器貓走進來，假裝很認真地讀。
-- 在建立房間頁，牠會跳上去扯收據，扯膩了就去撥紙團。
-- 打錯房間代碼，牠探頭出來對你搖頭。
-- 投完票，牠把選票吞掉。投「要」還是「不要」，牠的動作都一模一樣，想從牠身上套話是沒用的。
-- 揭曉的時候，牠憋不住，把結果吐出來。成立就背起包袱準備走人，不成立就直接睡著。
+<table>
+<tr>
+<td width="33%" align="center"><img src="docs/images/cat-pull.webp" alt="貓抓著收據往下扯" width="100%"><br>跳上去扯收據，<br>扯膩了就去撥紙團</td>
+<td width="33%" align="center"><img src="docs/images/cat-scan.webp" alt="機器貓用藍光掃描" width="100%"><br>貼上收據就變成機器貓，<br>假裝很認真地讀</td>
+<td width="33%" align="center"><img src="docs/images/cat-nope.webp" alt="貓探頭搖頭" width="100%"><br>打錯房間代碼，<br>牠探頭出來搖頭</td>
+</tr>
+<tr>
+<td width="33%" align="center"><img src="docs/images/cat-gulp.webp" alt="貓把選票吞掉" width="100%"><br>投完票，選票被牠吞掉。<br>嘴很緊，套不出話</td>
+<td width="33%" align="center"><img src="docs/images/cat-bye.webp" alt="貓背著包袱" width="100%"><br>投票成立，<br>背起包袱準備走人</td>
+<td width="33%" align="center"><img src="docs/images/cat-sleep.webp" alt="貓趴著睡著" width="100%"><br>投票不成立，<br>直接睡著</td>
+</tr>
+</table>
+
+複製讀收據的 Prompt 時，牠會來把紙條叼走。揭曉的時候牠憋不住，會把結果吐出來。
+
+投「要」還是「不要」，牠的動作都一模一樣，想從牠身上看出答案是沒用的。
 
 趕時間的話，讀收據和揭曉時點一下就能跳過。裝置開了「減少動態效果」，牠就會乖乖不出來。
+
+## 長這樣
+
+<img src="docs/images/screens.webp" alt="四個手機畫面：建立房間、讓貓讀收據、看自己要付多少、揭曉" width="100%">
 
 ## 主要功能
 
@@ -161,7 +177,7 @@ lib/rooms/        房間代碼與共用邏輯
 lib/admin/        後台輔助邏輯
 supabase/         資料表、RLS 權限、函式 migration 與 SQL 測試
 tests/            Vitest 自動測試（unit、api、db）與瀏覽器流程測試（e2e）
-docs/             使用說明、API 規格、設計交接與 ADR
+docs/             使用說明、API 規格、設計交接、ADR 與 README 圖片
 README.md         專案說明與本機執行方式
 PLANS.md          產品設計、系統規格與分工
 CONTRIBUTING.md   開 PR 與寫 commit 的規範
