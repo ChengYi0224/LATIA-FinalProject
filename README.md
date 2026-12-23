@@ -177,7 +177,7 @@ lib/rooms/        房間代碼與共用邏輯
 lib/admin/        後台輔助邏輯
 supabase/         資料表、RLS 權限、函式 migration 與 SQL 測試
 tests/            Vitest 自動測試（unit、api、db）與瀏覽器流程測試（e2e）
-docs/             使用說明、API 規格、設計交接、ADR 與 README 圖片
+docs/             使用說明、API 規格、設計交接、ADR、README 圖片與簡報素材
 README.md         專案說明與本機執行方式
 PLANS.md          產品設計、系統規格與分工
 CONTRIBUTING.md   開 PR 與寫 commit 的規範
@@ -198,6 +198,7 @@ features.json     功能與邊界情況驗收清單
 - [使用說明](docs/使用說明.md)
 - [上線前手動驗證清單](VERIFY.md)
 - [功能清單](features.json)
+- [簡報素材與給 AI 的說明](docs/slides/README.md)
 - [開 PR 與寫 commit 的規範](CONTRIBUTING.md)
 
 ## 組員
