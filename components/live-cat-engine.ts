@@ -629,8 +629,10 @@ export class LiveCat {
     const pick = Math.random();
     if (pick < 0.5 || this.habit.kind === "peek") {
       yield* this.peek();
-    } else if (pick < 0.8) {
+    } else if (pick < 0.7) {
       yield* this.passBy();
+    } else if (pick < 0.85) {
+      yield* this.pounce();
     } else {
       yield* this.visit();
     }
@@ -884,9 +886,16 @@ export class LiveCat {
       yield* this.wait(0.7);
       this.lids.target = 0.08;
       this.tilt.target = 0.1 * this.turnSide();
-      while (true) {
+      const nap = () => {
         this.look = [this.world[0] + this.turnSide() * 40, this.world[1] + 20];
-        yield;
+      };
+      while (true) {
+        yield* this.wait(rand(10, 16), nap);
+        // 耳朵動一下，微微睜眼，沒事就繼續睡
+        this.earFlick = 1;
+        this.lids.target = 0.5;
+        yield* this.wait(0.9, nap);
+        this.lids.target = 0.08;
       }
     }
     if (!this.bundle) {
@@ -1101,6 +1110,20 @@ export class LiveCat {
     yield* this.wait(rand(0.7, 1.2));
     this.look = null;
     yield* this.walkTo(width * (side < 0 ? 0.92 : 0.08), 110);
+  }
+
+  /** 路過時看到什麼，壓低身體撲過去，撲了個空。 */
+  private *pounce(): Script {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    yield* this.enter("home", side);
+    const width = this.width();
+    yield* this.walkTo(width * (side < 0 ? rand(0.25, 0.45) : rand(0.55, 0.75)), 85);
+    const goal = clamp(this.x - side * 56, 20, width - 20);
+    this.to(CROUCH);
+    this.look = [this.world[0] - side * 90, this.world[1] - 8];
+    yield* this.wait(0.5);
+    yield* this.jump("home", goal / width);
+    yield* this.wait(rand(0.5, 0.9));
   }
 
   /** 進來坐一下，舔舔手。 */
