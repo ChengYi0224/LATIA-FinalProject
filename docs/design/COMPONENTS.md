@@ -22,7 +22,7 @@
 - 用途：底部滑出的確認視窗（支援 Escape 與點遮罩關閉）。
 - 規則：掛在 `document.body` 底下，遮罩才會蓋滿整個畫面，不受頁面外框限制。
 - 取代：瀏覽器內建 `alert`、`confirm`。
-- 目前使用：房主頁揭曉確認、關閉房間確認、後台的題目與房間管理。
+- 目前使用：房主頁揭曉確認、關閉房間確認、後台的題目與房間管理、首頁的 QR code 掃描。
 
 ## Collapsible
 
@@ -61,7 +61,7 @@
 
 - 檔案：[components/empty-state.tsx](../../components/empty-state.tsx)
 - 用途：沒有資料或尚未開放時的空狀態區塊，避免整塊空白。
-- 目前使用：找不到房間、沒有權限、沒有品項、沒有名單、題目清單為空。
+- 目前使用：找不到房間、沒有權限、沒有品項、沒有名單、題目清單為空、相機無法使用。
 
 ## Mascot
 
@@ -105,6 +105,7 @@
 | AdminRoomsPanel | [components/admin-rooms-panel.tsx](../../components/admin-rooms-panel.tsx) | 房間清單、狀態篩選、關閉與刪除面板（不含票數） |
 | AdminStatsPanel | [components/admin-stats-panel.tsx](../../components/admin-stats-panel.tsx) | 房間總數與各題目使用次數、成立率、平均揭曉時間統計 |
 | QrCode | [components/qr-code.tsx](../../components/qr-code.tsx) | 依據 [components/client/qr.ts](../../components/client/qr.ts) 繪製可掃描的 SVG QR code |
+| QrScanner | [components/qr-scanner.tsx](../../components/qr-scanner.tsx) | 首頁的 QR code 掃描視窗，用相機讀房間連結，畫面只在裝置上辨識 |
 | CrumpledPaper | [components/crumpled-paper.tsx](../../components/crumpled-paper.tsx) | 揉成一團的收據，建立房間頁的「匿名投票」 |
 | useReceiptCat | [components/receipt-cat.tsx](../../components/receipt-cat.tsx) | 分帳品項頁讀收據的演出順序。貓變成機器貓，點一下可以跳過 |
 | LiveCat | [components/live-cat-engine.ts](../../components/live-cat-engine.ts) | 活貓的骨架與行為。用 `data-cat` 標出牠可以站的元素 |

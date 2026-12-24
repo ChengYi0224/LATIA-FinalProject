@@ -11,13 +11,17 @@ import {
   readRecentRooms,
 } from "@/components/client/storage";
 import { EggCat } from "@/components/egg-cat";
+import { ScanIcon } from "@/components/icons";
+import { QrScanner } from "@/components/qr-scanner";
 import { isValidRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "@/lib/rooms/code";
+import { managePath, type RoomLink } from "@/lib/rooms/link";
 
 export function EntryScreen() {
   const router = useRouter();
   const [code, setCode] = useState("");
   const [focused, setFocused] = useState(false);
   const [recentRooms, setRecentRooms] = useState<string[]>([]);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shaking, setShaking] = useState(false);
   /** 每打錯一次加一，貓才會再搖一次頭。 */
@@ -71,6 +75,20 @@ export function EntryScreen() {
     },
     [router, triggerError],
   );
+
+  const openLink = (link: RoomLink) => {
+    if (link.ownerKey) {
+      setFocused(false);
+      setError(null);
+      markInternalNav();
+      router.push(managePath(link.code, link.ownerKey), {
+        transitionTypes: ["nav-forward"],
+      });
+      return;
+    }
+    setCode(link.code);
+    void enterRoom(link.code);
+  };
 
   const handleChange = (value: string) => {
     // 查詢中不收字，但不停用輸入框，停用會失去游標
@@ -145,8 +163,21 @@ export function EntryScreen() {
                 inputMode="text"
                 maxLength={12}
                 aria-busy={checking}
-                className="relative z-[1] h-16 w-full rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-4 text-center text-[26px] font-semibold tracking-[0.28em] text-[var(--text)] outline-none placeholder:font-medium placeholder:tracking-[0.14em] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:bg-[var(--surface-raised)] aria-busy:opacity-60"
+                className="relative z-[1] h-16 w-full rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-14 text-center text-[26px] font-semibold tracking-[0.28em] text-[var(--text)] outline-none placeholder:font-medium placeholder:tracking-[0.14em] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:bg-[var(--surface-raised)] aria-busy:opacity-60"
               />
+              <button
+                type="button"
+                disabled={checking}
+                onClick={() => {
+                  setFocused(false);
+                  setError(null);
+                  setScanning(true);
+                }}
+                aria-label="掃描 QR code"
+                className="absolute top-2 right-2 z-[2] flex h-12 w-12 items-center justify-center rounded-[12px] transition-colors hover:bg-[var(--control)] disabled:opacity-40"
+              >
+                <ScanIcon className="text-[var(--faint)]" />
+              </button>
             </div>
           </div>
 
@@ -199,6 +230,15 @@ export function EntryScreen() {
           ) : null}
         </form>
       </div>
+
+      <QrScanner
+        open={scanning}
+        onClose={() => setScanning(false)}
+        onScan={(link) => {
+          setScanning(false);
+          openLink(link);
+        }}
+      />
 
       <footer
         className="stagger-item pb-2 text-center"
