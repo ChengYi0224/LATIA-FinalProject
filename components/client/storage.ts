@@ -8,6 +8,8 @@ const SELECTED_MEMBER_PREFIX = "signal:member:";
 const RECENT_ROOMS_KEY = "signal:recent-rooms";
 const BILL_DRAFT_KEY = "signal:bill-draft";
 const MAX_RECENT_ROOMS = 5;
+/** 自己開的房間另外計算，不會被逛過的房間擠掉。 */
+const MAX_OWNED_ROOMS = 10;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -193,7 +195,7 @@ export function clearSelectedMember(
   }
 }
 
-/** 讀取最近造訪過的房間代碼（最新在前，最多 5 筆）。 */
+/** 讀取最近的房間代碼（最新在前，造訪過的最多 5 筆，自己開的最多 10 筆）。 */
 export function readRecentRooms(customStorage?: StorageLike): string[] {
   const storage = resolveStorage(customStorage);
   if (!storage) {
@@ -210,6 +212,8 @@ export function readRecentRooms(customStorage?: StorageLike): string[] {
     }
     const seen = new Set<string>();
     const result: string[] = [];
+    let ownedCount = 0;
+    let visitedCount = 0;
     for (const item of parsed) {
       if (typeof item !== "string") {
         continue;
@@ -219,10 +223,18 @@ export function readRecentRooms(customStorage?: StorageLike): string[] {
         continue;
       }
       seen.add(code);
-      result.push(code);
-      if (result.length >= MAX_RECENT_ROOMS) {
-        break;
+      if (readOwnerKey(code, customStorage)) {
+        ownedCount += 1;
+        if (ownedCount > MAX_OWNED_ROOMS) {
+          continue;
+        }
+      } else {
+        visitedCount += 1;
+        if (visitedCount > MAX_RECENT_ROOMS) {
+          continue;
+        }
       }
+      result.push(code);
     }
     return result;
   } catch {
@@ -241,15 +253,38 @@ export function pushRecentRoom(
     return readRecentRooms(customStorage);
   }
   const current = readRecentRooms(customStorage).filter((item) => item !== code);
-  const next = [code, ...current].slice(0, MAX_RECENT_ROOMS);
-  if (storage) {
-    try {
-      storage.setItem(RECENT_ROOMS_KEY, JSON.stringify(next));
-    } catch {
-      // 忽略寫入失敗
-    }
+  const next = [code, ...current];
+  if (!storage) {
+    return next;
   }
-  return next;
+  try {
+    storage.setItem(RECENT_ROOMS_KEY, JSON.stringify(next));
+    // 筆數上限由讀取時套用，再寫回一次避免越存越多
+    const trimmed = readRecentRooms(customStorage);
+    storage.setItem(RECENT_ROOMS_KEY, JSON.stringify(trimmed));
+    return trimmed;
+  } catch {
+    // 忽略寫入失敗
+    return next;
+  }
+}
+
+/** 從最近的房間移除一筆，用在房間已經不存在時。 */
+export function removeRecentRoom(
+  rawCode: string,
+  customStorage?: StorageLike,
+): void {
+  const storage = resolveStorage(customStorage);
+  const code = normalizeRoomCode(rawCode);
+  if (!storage) {
+    return;
+  }
+  const next = readRecentRooms(customStorage).filter((item) => item !== code);
+  try {
+    storage.setItem(RECENT_ROOMS_KEY, JSON.stringify(next));
+  } catch {
+    // 忽略寫入失敗
+  }
 }
 
 /** 清除全部最近造訪的房間紀錄。 */

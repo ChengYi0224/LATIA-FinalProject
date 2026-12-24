@@ -386,8 +386,8 @@ FAKE_CAMERA = """
 """
 
 
-def run_scan_flow(browser) -> None:
-    """掃房間 QR code 進房間。"""
+def run_scan_and_owner_flow(browser) -> None:
+    """掃房間 QR code 進房間，自己開過的房間可以從首頁回到房主頁面。"""
     context = browser.new_context(viewport={"width": 390, "height": 844})
     page = context.new_page()
     install_mock_routes(page, [])
@@ -418,8 +418,36 @@ def run_scan_flow(browser) -> None:
     maybe_shot(page, "entry-scan-denied.png")
     page.get_by_role("button", name="取消").click()
 
+    # 只逛過的房間沒有房主頁面，用房主連結進去過才有
+    code = page.get_by_label("房間代碼")
+    code.click()
+    expect(page.get_by_role("button", name="TSTXYZ", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="TSTXYZ 房主頁面")).to_have_count(0)
+    code.evaluate("""(el, text) => {
+      const data = new DataTransfer();
+      data.setData('text', text);
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }""", "https://split.cyic.top/manage/TSTXYZ?k=owner")
+    page.wait_for_url("**/manage/TSTXYZ?k=owner")
+    expect(page.get_by_role("heading", name="火鍋聚餐")).to_be_visible()
+    page.goto(BASE_URL)
+    page.get_by_label("房間代碼").click()
+    maybe_shot(page, "entry-recent-owner.png")
+    page.get_by_role("button", name="TSTXYZ 房主頁面").click()
+    page.wait_for_url("**/manage/TSTXYZ?k=owner")
+    expect(page.get_by_role("heading", name="火鍋聚餐")).to_be_visible()
+
+    # 首頁清除後，房主頁面重新查詢時不能把房間加回去
+    page.evaluate("localStorage.removeItem('signal:recent-rooms')")
+    with page.expect_response("**/api/rooms/TSTXYZ/manage*", timeout=15000):
+        pass
+    page.wait_for_timeout(200)
+    assert page.evaluate("localStorage.getItem('signal:recent-rooms')") is None, "清除後又出現"
+    page.go_back()
+    expect(page.get_by_label("房間代碼")).to_be_visible()
+    expect(page.get_by_role("button", name="TSTXYZ 房主頁面")).to_have_count(0)
     context.close()
-    print("PASS: scan flow")
+    print("PASS: scan and owner flow")
 
 
 def run_modal_scrim_flow(browser) -> None:
@@ -819,7 +847,7 @@ def main() -> int:
                 run_100_flow(browser)
                 run_pending_item_flow(browser)
                 run_entry_retry_flow(browser)
-                run_scan_flow(browser)
+                run_scan_and_owner_flow(browser)
                 run_modal_scrim_flow(browser)
                 run_receipt_cat_flow(browser)
                 run_egg_cat_flow(browser)

@@ -8,19 +8,20 @@ import { fetchRoom } from "@/components/client/api";
 import {
   clearRecentRooms,
   pushRecentRoom,
+  readOwnerKey,
   readRecentRooms,
 } from "@/components/client/storage";
 import { EggCat } from "@/components/egg-cat";
 import { ScanIcon } from "@/components/icons";
 import { QrScanner } from "@/components/qr-scanner";
 import { isValidRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "@/lib/rooms/code";
-import { managePath, type RoomLink } from "@/lib/rooms/link";
+import { managePath, parseRoomLink, type RoomLink } from "@/lib/rooms/link";
 
 export function EntryScreen() {
   const router = useRouter();
   const [code, setCode] = useState("");
   const [focused, setFocused] = useState(false);
-  const [recentRooms, setRecentRooms] = useState<string[]>([]);
+  const [recentRooms, setRecentRooms] = useState<RoomLink[]>([]);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shaking, setShaking] = useState(false);
@@ -149,8 +150,23 @@ export function EntryScreen() {
                 type="text"
                 value={code}
                 onChange={(event) => handleChange(event.target.value)}
+                onPaste={(event) => {
+                  const link = parseRoomLink(
+                    event.clipboardData.getData("text"),
+                    window.location.host,
+                  );
+                  if (link && !checkingRef.current) {
+                    event.preventDefault();
+                    openLink(link);
+                  }
+                }}
                 onFocus={() => {
-                  setRecentRooms(readRecentRooms());
+                  setRecentRooms(
+                    readRecentRooms().map((item) => ({
+                      code: item,
+                      ownerKey: readOwnerKey(item),
+                    })),
+                  );
                   setFocused(true);
                 }}
                 placeholder="代碼"
@@ -196,22 +212,37 @@ export function EntryScreen() {
 
           {showRecent ? (
             <div className="popover-panel absolute top-[74px] right-0 left-0 z-10 overflow-hidden rounded-[16px] border border-[var(--line-bright)] bg-[var(--surface)] shadow-[0_18px_44px_rgba(0,0,0,0.48)]">
-              <div className="divide-y divide-[var(--line)]">
+              <div className="max-h-[min(40dvh,288px)] divide-y divide-[var(--line)] overflow-y-auto">
                 {recentRooms.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                    }}
-                    onClick={() => {
-                      setCode(item);
-                      void enterRoom(item);
-                    }}
-                    className="flex h-12 w-full items-center justify-between px-4 text-[16px] font-medium tracking-[0.2em] text-[var(--text)] transition-colors hover:bg-[var(--surface-raised)]"
-                  >
-                    <span>{item}</span>
-                  </button>
+                  <div key={item.code} className="flex h-12 items-stretch">
+                    <button
+                      type="button"
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                      }}
+                      onClick={() => {
+                        setCode(item.code);
+                        void enterRoom(item.code);
+                      }}
+                      className="flex min-w-0 flex-1 items-center px-4 text-[16px] font-medium tracking-[0.2em] text-[var(--text)] transition-colors hover:bg-[var(--surface-raised)]"
+                    >
+                      {item.code}
+                    </button>
+                    {item.ownerKey ? (
+                      <button
+                        type="button"
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                        }}
+                        onClick={() => openLink(item)}
+                        aria-label={`${item.code} 房主頁面`}
+                        className="flex shrink-0 items-center px-4 transition-colors hover:bg-[var(--surface-raised)]"
+                      >
+                        {/* 全域 button 樣式會蓋掉按鈕自己的顏色和字級，設在裡面的字上 */}
+                        <span className="text-[14px] text-[var(--muted)]">房主頁面</span>
+                      </button>
+                    ) : null}
+                  </div>
                 ))}
               </div>
               <div className="border-t border-[var(--line)] px-4 py-2 text-right">
@@ -221,9 +252,10 @@ export function EntryScreen() {
                     event.preventDefault();
                   }}
                   onClick={handleClearRecent}
-                  className="text-[13px] text-[var(--faint)] transition-colors hover:text-[var(--text)]"
                 >
-                  清除
+                  <span className="text-[13px] text-[var(--faint)] transition-colors hover:text-[var(--text)]">
+                    清除
+                  </span>
                 </button>
               </div>
             </div>

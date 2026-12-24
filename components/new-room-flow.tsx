@@ -47,6 +47,7 @@ import { QuestionDraftList } from "@/components/question-draft-list";
 import { Stepper } from "@/components/stepper";
 import { useToast } from "@/components/toast";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
+import { managePath } from "@/lib/rooms/link";
 import {
   EXPECTED_TOTAL_MAX,
   MAX_ROOM_QUESTIONS,
@@ -411,9 +412,7 @@ export function NewRoomFlow() {
 
     const roomPath = `/r/${shareCode}`;
     const roomUrl = origin ? `${origin}${roomPath}` : roomPath;
-    const ownerPath = ownerKey
-      ? `/manage/${shareCode}?k=${encodeURIComponent(ownerKey)}`
-      : null;
+    const ownerPath = ownerKey ? managePath(shareCode, ownerKey) : null;
     const ownerUrl = ownerPath && origin ? `${origin}${ownerPath}` : ownerPath;
 
     return (

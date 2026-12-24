@@ -16,6 +16,7 @@ import {
   readRecentRooms,
   readSelectedMember,
   readVoteToken,
+  removeRecentRoom,
   saveBillDraft,
   saveOwnerKey,
   saveSelectedMember,
@@ -72,6 +73,20 @@ describe("前端 localStorage 工具", () => {
     expect(readVoteToken("K7M2QX", storage)).toBeNull();
     const regenerated = getOrCreateVoteToken("K7M2QX", storage);
     expect(isValidVoteToken(regenerated)).toBe(true);
+  });
+
+  it("自己開的房間不會被之後逛過的房間擠掉", () => {
+    const storage = createMemoryStorage();
+    saveOwnerKey("K7M2QX", "owner-secret-1", storage);
+    for (const code of ["K7M2QX", "A2B3C4", "B2C3D4", "C2D3E4", "D2E3F4", "E2F3G4", "F2G3H4"]) {
+      pushRecentRoom(code, storage);
+    }
+    expect(readRecentRooms(storage)).toEqual([
+      "F2G3H4", "E2F3G4", "D2E3F4", "C2D3E4", "B2C3D4", "K7M2QX",
+    ]);
+
+    removeRecentRoom("k7m2qx", storage);
+    expect(readRecentRooms(storage)).not.toContain("K7M2QX");
   });
 
   it("可儲存與讀取房主金鑰，並忽略不合法代碼或空白金鑰", () => {
