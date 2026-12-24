@@ -300,6 +300,82 @@ def run_100_flow(browser) -> None:
     print("PASS: 100/3 flow")
 
 
+def open_payment_step(page) -> None:
+    page.goto(f"{BASE_URL}/new?step=bill-items")
+    page.locator("#bill-room-name").fill("火鍋聚餐")
+    page.get_by_label("品項名稱").fill("鍋底")
+    page.get_by_label("品項價格").fill("100")
+    page.get_by_role("button", name="下一步").click()
+    for name in ("甲", "乙"):
+        page.get_by_label("新增名字").fill(name)
+        page.get_by_role("button", name="新增").click()
+    page.get_by_role("button", name="下一步").click()
+    page.get_by_role("button", name="下一步").click()
+    page.get_by_role("switch", name="付款資訊").click()
+
+
+def run_payment_history_flow(browser) -> None:
+    """用過的收款帳號會記住，可以選，也可以逐筆刪除。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    captured = []
+    install_mock_routes(page, captured)
+    bank = page.get_by_label("銀行代碼", exact=True)
+    account = page.get_by_label("帳號", exact=True)
+    history = page.get_by_role("list", name="用過的帳號")
+
+    # 第一次沒有紀錄，不出現清單
+    for number in ("11112222", "33334444"):
+        open_payment_step(page)
+        bank.fill("822")
+        account.fill(number)
+        expect(history).to_have_count(0)
+        page.get_by_role("button", name="儲存").click()
+        page.wait_for_url("**step=share**")
+
+    # 自動帶入上次用的，從清單換成另一筆
+    open_payment_step(page)
+    expect(account).to_have_value("33334444")
+    switch = page.get_by_role("switch", name="付款資訊")
+    switch.click()
+    page.keyboard.press("Tab")
+    expect(history).to_have_count(0)
+    switch.click()
+    account.click()
+    expect(history.get_by_role("listitem")).to_have_count(2)
+    maybe_shot(page, "payment-history.png")
+    history.get_by_role("button", name="822 11112222", exact=True).click()
+    expect(account).to_have_value("11112222")
+    expect(history).to_have_count(0)
+
+    # 選完再點一次還會出現，Esc 關閉後游標留在帳號欄
+    account.click()
+    expect(history).to_be_visible()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Escape")
+    expect(history).to_have_count(0)
+    expect(account).to_be_focused()
+
+    # 刪除其他筆，欄位不變；刪除欄位裡這筆，欄位清空
+    account.click()
+    history.get_by_role("button", name="移除 822 33334444").click()
+    expect(account).to_have_value("11112222")
+    expect(account).to_be_focused()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    expect(account).to_be_focused()
+    expect(account).to_have_value("")
+    expect(bank).to_have_value("")
+    expect(history).to_have_count(0)
+    page.get_by_role("button", name="儲存").click()
+    page.wait_for_url("**step=share**")
+    assert page.evaluate("localStorage.getItem('signal:payments')") == "[]", "刪掉的帳號又記回來"
+    assert captured[1]["payment"] == {"bankCode": "822", "account": "33334444"}, captured[1]
+    context.close()
+    print("PASS: payment history flow")
+
+
 def run_pending_item_flow(browser) -> None:
     """品項打好沒按新增就按下一步，不能漏掉。"""
     context = browser.new_context(viewport={"width": 390, "height": 844})
@@ -845,6 +921,7 @@ def main() -> int:
             try:
                 run_599_flow(browser)
                 run_100_flow(browser)
+                run_payment_history_flow(browser)
                 run_pending_item_flow(browser)
                 run_entry_retry_flow(browser)
                 run_scan_and_owner_flow(browser)

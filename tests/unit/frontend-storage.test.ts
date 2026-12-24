@@ -14,11 +14,14 @@ import {
   readBillDraft,
   readOwnerKey,
   readRecentRooms,
+  readSavedPayments,
   readSelectedMember,
   readVoteToken,
   removeRecentRoom,
+  removeSavedPayment,
   saveBillDraft,
   saveOwnerKey,
+  savePayment,
   saveSelectedMember,
   type StorageLike,
 } from "@/components/client/storage";
@@ -87,6 +90,34 @@ describe("前端 localStorage 工具", () => {
 
     removeRecentRoom("k7m2qx", storage);
     expect(readRecentRooms(storage)).not.toContain("K7M2QX");
+  });
+
+  it("收款帳號最近用的在前、最多 3 筆、重複的不多記，可以逐筆刪除", () => {
+    const storage = createMemoryStorage();
+    const [a, b, c, d] = ["1111", "2222", "3333", "4444"].map((account) => ({
+      bankCode: "822",
+      account,
+    }));
+    for (const item of [a, b, c, a, d]) {
+      savePayment(item, storage);
+    }
+    expect(readSavedPayments(storage)).toEqual([d, a, c]);
+    expect(removeSavedPayment(a, storage)).toEqual([d, c]);
+    expect(readSavedPayments(storage)).toEqual([d, c]);
+  });
+
+  it("收款帳號的紀錄壞掉或無法存取時當作沒有", () => {
+    const storage = createMemoryStorage();
+    storage.setItem(
+      "signal:payments",
+      JSON.stringify([null, { bankCode: 822, account: "1234" }, { bankCode: "82", account: "1234" }]),
+    );
+    expect(readSavedPayments(storage)).toEqual([]);
+    storage.setItem("signal:payments", "{");
+    expect(readSavedPayments(storage)).toEqual([]);
+    const denied = createThrowingStorage();
+    expect(() => savePayment({ bankCode: "822", account: "1234" }, denied)).not.toThrow();
+    expect(readSavedPayments(denied)).toEqual([]);
   });
 
   it("可儲存與讀取房主金鑰，並忽略不合法代碼或空白金鑰", () => {

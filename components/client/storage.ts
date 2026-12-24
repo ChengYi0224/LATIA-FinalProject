@@ -1,4 +1,9 @@
-import { parseBillDraft, type BillDraft } from "@/components/client/bill-form";
+import {
+  parseBillDraft,
+  validatePaymentFields,
+  type BillDraft,
+  type PaymentInfo,
+} from "@/components/client/bill-form";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
 import { isValidVoteToken } from "@/lib/validation/vote";
 
@@ -7,6 +12,8 @@ const OWNER_KEY_PREFIX = "signal:owner-key:";
 const SELECTED_MEMBER_PREFIX = "signal:member:";
 const RECENT_ROOMS_KEY = "signal:recent-rooms";
 const BILL_DRAFT_KEY = "signal:bill-draft";
+const SAVED_PAYMENTS_KEY = "signal:payments";
+const MAX_SAVED_PAYMENTS = 3;
 const MAX_RECENT_ROOMS = 5;
 /** 自己開的房間另外計算，不會被逛過的房間擠掉。 */
 const MAX_OWNED_ROOMS = 10;
@@ -298,6 +305,65 @@ export function clearRecentRooms(customStorage?: StorageLike): void {
   } catch {
     // 忽略清除失敗
   }
+}
+
+function isSamePayment(a: PaymentInfo, b: PaymentInfo): boolean {
+  return a.bankCode === b.bankCode && a.account === b.account;
+}
+
+function writeSavedPayments(
+  payments: PaymentInfo[],
+  customStorage?: StorageLike,
+): void {
+  try {
+    resolveStorage(customStorage)?.setItem(SAVED_PAYMENTS_KEY, JSON.stringify(payments));
+  } catch {
+    // 忽略寫入失敗
+  }
+}
+
+/** 讀取這台裝置用過的收款帳號（最近用的在前，最多 3 筆）。 */
+export function readSavedPayments(customStorage?: StorageLike): PaymentInfo[] {
+  try {
+    const raw = resolveStorage(customStorage)?.getItem(SAVED_PAYMENTS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const result: PaymentInfo[] = [];
+    for (const item of parsed as (Partial<Record<keyof PaymentInfo, unknown>> | null)[]) {
+      if (typeof item?.bankCode !== "string" || typeof item.account !== "string") {
+        continue;
+      }
+      const checked = validatePaymentFields(true, item.bankCode, item.account);
+      if (checked.ok && checked.payment) {
+        result.push(checked.payment);
+      }
+    }
+    return result.slice(0, MAX_SAVED_PAYMENTS);
+  } catch {
+    return [];
+  }
+}
+
+/** 記住這次用的收款帳號，放到最前面。 */
+export function savePayment(payment: PaymentInfo, customStorage?: StorageLike): void {
+  const others = readSavedPayments(customStorage).filter(
+    (item) => !isSamePayment(item, payment),
+  );
+  writeSavedPayments([payment, ...others].slice(0, MAX_SAVED_PAYMENTS), customStorage);
+}
+
+/** 刪除一筆收款帳號，回傳剩下的。 */
+export function removeSavedPayment(
+  payment: PaymentInfo,
+  customStorage?: StorageLike,
+): PaymentInfo[] {
+  const next = readSavedPayments(customStorage).filter(
+    (item) => !isSamePayment(item, payment),
+  );
+  writeSavedPayments(next, customStorage);
+  return next;
 }
 
 /** 將分帳建房草稿寫入 sessionStorage，避免步驟返回、切換或重新整理後遺失。 */
