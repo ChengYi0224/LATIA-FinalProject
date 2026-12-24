@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 interface ModalProps {
@@ -20,6 +20,13 @@ export function Modal({ open, title, onClose, children, actions, ornament }: Mod
   const titleId = useId();
   const sheetRef = useRef<HTMLDivElement>(null);
 
+  // onClose 每次重畫都是新的；放進相依會讓下面的 focus 重跑，搶走輸入框焦點
+  const handleKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      onClose();
+    }
+  });
+
   useEffect(() => {
     if (!open) {
       return;
@@ -28,17 +35,13 @@ export function Modal({ open, title, onClose, children, actions, ornament }: Mod
     document.body.style.overflow = "hidden";
     sheetRef.current?.focus();
 
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", handleKey);
+    const onKeyDown = (event: KeyboardEvent) => handleKey(event);
+    document.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
-      document.removeEventListener("keydown", handleKey);
+      document.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) {
     return null;
