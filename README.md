@@ -8,7 +8,7 @@
 
 然後，裡面住了一隻很皮的貓。
 
-線上版：https://latia-final-project.vercel.app
+線上版：https://split.cyic.top 或 https://latia-final-project.vercel.app
 
 ## 那隻貓
 
@@ -146,7 +146,7 @@ npm run lint
 使用假 API 回應，不連真實資料庫，需先安裝 Python Playwright。測試範圍：
 
 - 分帳建房：每一步的前進與返回、差額處理、沒按「新增」的品項和名字
-- 首頁：打錯代碼後重打
+- 首頁：打錯代碼後重打、掃描 QR code、回到自己開過的房間
 - 房主頁：揭曉確認視窗、手機上看得到不能揭曉的原因
 - 吉祥物：讀收據、揭曉結果，以及不會洩漏投了什麼
 

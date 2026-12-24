@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { BackButton } from "@/components/back-button";
@@ -19,6 +19,7 @@ import {
   type ManageVotingQuestionDto,
 } from "@/components/client/api";
 import { useRoomRevealSync } from "@/components/client/realtime";
+import { pushRecentRoom, removeRecentRoom, saveOwnerKey } from "@/components/client/storage";
 import { copyText } from "@/components/copyable";
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
@@ -71,6 +72,9 @@ export function ManageScreen({ code }: ManageScreenProps) {
     state.kind === "ready" ? state.data.questions : [],
   );
 
+  /** 已記住的房間代碼；重新查詢時不再寫入，否則首頁按「清除」後又會出現。 */
+  const rememberedRef = useRef<string | null>(null);
+
   const loadRoom = useCallback(async () => {
     if (!ownerKey) {
       setState({ kind: "forbidden" });
@@ -88,6 +92,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
         return;
       }
       if (res.status === 404) {
+        removeRecentRoom(normalizedCode);
         setState({ kind: "not_found" });
         return;
       }
@@ -97,6 +102,12 @@ export function ManageScreen({ code }: ManageScreenProps) {
       return;
     }
 
+    // 從房主連結進來的裝置，下次也能從首頁回到房主頁面
+    if (rememberedRef.current !== normalizedCode) {
+      rememberedRef.current = normalizedCode;
+      saveOwnerKey(normalizedCode, ownerKey);
+      pushRecentRoom(normalizedCode);
+    }
     setState({ kind: "ready", data: res.data });
   }, [normalizedCode, ownerKey, validCode]);
 

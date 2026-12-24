@@ -33,6 +33,15 @@ export function CheckIcon(props: IconProps) {
   );
 }
 
+export function ScanIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props)}>
+      <path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2" />
+      <path d="M8 12h8" />
+    </svg>
+  );
+}
+
 export function CopyIcon(props: IconProps) {
   return (
     <svg {...baseProps(props)}>
