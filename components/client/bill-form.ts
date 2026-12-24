@@ -688,13 +688,18 @@ export function parseServiceFeePct(
   return { ok: true, value: parsed };
 }
 
+export interface PaymentInfo {
+  bankCode: string;
+  account: string;
+}
+
 /** 驗證付款資訊：兩欄一起填寫或一起空白，格式須符合 3 碼代碼與 4 到 20 碼帳號。 */
 export function validatePaymentFields(
   enabled: boolean,
   rawBankCode: string,
   rawAccount: string,
 ):
-  | { ok: true; payment: { bankCode: string; account: string } | null }
+  | { ok: true; payment: PaymentInfo | null }
   | { ok: false; errors: { bankCode?: string; account?: string; form?: string } } {
   if (!enabled) {
     return { ok: true, payment: null };

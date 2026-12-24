@@ -46,13 +46,16 @@ import { createDraftQuestion, type SignalFieldErrors } from "@/components/client
 import {
   clearBillDraft,
   readBillDraft,
+  readSavedPayments,
   saveBillDraft,
+  savePayment,
 } from "@/components/client/storage";
 import { Collapsible } from "@/components/collapsible";
 import { Copyable } from "@/components/copyable";
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { CloseIcon, EqualIcon, RatioIcon } from "@/components/icons";
+import { PaymentFields } from "@/components/payment-fields";
 import { QuestionDraftList } from "@/components/question-draft-list";
 import { useReceiptCat } from "@/components/receipt-cat";
 import { Stepper } from "@/components/stepper";
@@ -493,7 +496,8 @@ export function BillRoomFlow({
     setSubmitError(null);
     setSubmitting(true);
 
-    const res = await createBillRoom(buildCreateBillRoomPayload(draft));
+    const payload = buildCreateBillRoomPayload(draft);
+    const res = await createBillRoom(payload);
     setSubmitting(false);
 
     if (!res.ok) {
@@ -502,6 +506,9 @@ export function BillRoomFlow({
     }
 
     const { room, ownerKey } = res.data;
+    if (payload.payment) {
+      savePayment(payload.payment);
+    }
     resetAllDraft();
     onCreated(room, ownerKey);
   };
@@ -1519,89 +1526,31 @@ export function BillRoomFlow({
             variant="switch"
             open={draft.paymentEnabled}
             onOpenChange={(nextOpen) => {
-              setDraft((prev) => ({ ...prev, paymentEnabled: nextOpen }));
+              const blank = !draft.bankCode.trim() && !draft.account.trim();
+              const lastUsed = nextOpen && blank ? readSavedPayments()[0] : undefined;
+              setDraft((prev) => ({ ...prev, ...lastUsed, paymentEnabled: nextOpen }));
               if (!nextOpen && fieldErrors.payment) {
                 setFieldErrors((prev) => ({ ...prev, payment: undefined }));
               }
             }}
           >
-            <div className="grid grid-cols-[100px_1fr] gap-2.5 pb-2">
-              <div>
-                <label
-                  htmlFor="payment-bank-code"
-                  className="mb-1 block text-[12px] text-[var(--faint)]"
-                >
-                  銀行代碼
-                </label>
-                <input
-                  id="payment-bank-code"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={3}
-                  value={draft.bankCode}
-                  onChange={(event) => {
-                    setDraft((prev) => ({
-                      ...prev,
-                      bankCode: event.target.value,
-                    }));
-                    if (fieldErrors.payment?.bankCode) {
-                      setFieldErrors((prev) => ({
-                        ...prev,
-                        payment: prev.payment
-                          ? { ...prev.payment, bankCode: undefined }
-                          : undefined,
-                      }));
-                    }
-                  }}
-                  placeholder="822"
-                  aria-invalid={fieldErrors.payment?.bankCode ? true : undefined}
-                  className="input-field h-11"
-                />
-                {fieldErrors.payment?.bankCode ? (
-                  <p className="mt-1 text-[12px] text-[var(--bad)]" role="alert">
-                    {fieldErrors.payment.bankCode}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="min-w-0">
-                <label
-                  htmlFor="payment-account"
-                  className="mb-1 block text-[12px] text-[var(--faint)]"
-                >
-                  帳號
-                </label>
-                <input
-                  id="payment-account"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={20}
-                  value={draft.account}
-                  onChange={(event) => {
-                    setDraft((prev) => ({
-                      ...prev,
-                      account: event.target.value,
-                    }));
-                    if (fieldErrors.payment?.account) {
-                      setFieldErrors((prev) => ({
-                        ...prev,
-                        payment: prev.payment
-                          ? { ...prev.payment, account: undefined }
-                          : undefined,
-                      }));
-                    }
-                  }}
-                  placeholder="0123456789"
-                  aria-invalid={fieldErrors.payment?.account ? true : undefined}
-                  className="input-field h-11"
-                />
-                {fieldErrors.payment?.account ? (
-                  <p className="mt-1 text-[12px] text-[var(--bad)]" role="alert">
-                    {fieldErrors.payment.account}
-                  </p>
-                ) : null}
-              </div>
-            </div>
+            <PaymentFields
+              value={{ bankCode: draft.bankCode, account: draft.account }}
+              errors={fieldErrors.payment}
+              onChange={(patch) => {
+                setDraft((prev) => ({ ...prev, ...patch }));
+                setFieldErrors((prev) => {
+                  if (!prev.payment) {
+                    return prev;
+                  }
+                  const payment = { ...prev.payment };
+                  for (const key of Object.keys(patch) as (keyof typeof patch)[]) {
+                    delete payment[key];
+                  }
+                  return { ...prev, payment };
+                });
+              }}
+            />
           </Collapsible>
         </div>
       </div>

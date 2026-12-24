@@ -96,6 +96,7 @@
 | QuestionRevealCard | [components/question-reveal-card.tsx](../../components/question-reveal-card.tsx) | 揭曉結果卡片，只顯示題目、成立或不成立與台詞，共用在房間頁與房主頁。開著頁面時揭曉的題目加 `live`，由貓把結果吐出來 |
 | QuestionDraftList | [components/question-draft-list.tsx](../../components/question-draft-list.tsx) | 題目草稿與模板篩選選單，共用在匿名投票建房與分帳確認明細 |
 | BillItemsTable / BillPaymentInfo | [components/bill-view.tsx](../../components/bill-view.tsx) | 帳單明細表（兩欄房主版與三欄付錢的人版）與分開複製的付款資訊，共用在房間頁與房主頁 |
+| PaymentFields | [components/payment-fields.tsx](../../components/payment-fields.tsx) | 確認明細的銀行代碼和帳號，點帳號會列出用過的，可以選或逐筆刪除 |
 | BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（站內導覽優先 `router.back()`，直接開網址則回退並搭配 `nav-back` 轉場動畫） |
 | PageTransition | [components/page-transition.tsx](../../components/page-transition.tsx) | 頁面外框，整合 React `ViewTransition` 與載入進場動畫，支援 `wide` 寬版容器給後台使用 |
 | AdminLoginScreen | [components/admin-login-screen.tsx](../../components/admin-login-screen.tsx) | 後台 Email 加密碼登入畫面 |

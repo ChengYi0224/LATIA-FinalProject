@@ -92,6 +92,7 @@ export function Collapsible({
         id={contentId}
         data-open={isOpen ? "true" : "false"}
         aria-hidden={!isOpen}
+        inert={!isOpen}
         className="collapse-grid"
       >
         <div className="collapse-inner">
