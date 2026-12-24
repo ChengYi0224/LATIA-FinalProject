@@ -8,7 +8,7 @@
 
 然後，裡面住了一隻很皮的貓。
 
-線上版：https://latia-final-project.vercel.app
+線上版：https://split.cyic.top 或 https://latia-final-project.vercel.app
 
 ## 那隻貓
 
