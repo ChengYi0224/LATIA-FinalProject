@@ -10,9 +10,15 @@ const state = vi.hoisted(() => ({
   calls: [] as CreateRoomInput[],
   conflictsRemaining: 0,
   forceInvalid: false,
+  quotaLeft: true,
+  quotaCalls: [] as Array<{ clientHash: string; rows: number }>,
 }));
 
 vi.mock("@/lib/db/bill", () => ({
+  takeRoomQuota: vi.fn(async (clientHash: string, rows: number) => {
+    state.quotaCalls.push({ clientHash, rows });
+    return state.quotaLeft;
+  }),
   createRoom: vi.fn(async (input: CreateRoomInput): Promise<CreateRoomResult> => {
     state.calls.push(input);
     if (state.forceInvalid) {
@@ -41,12 +47,15 @@ beforeEach(() => {
   state.calls.length = 0;
   state.conflictsRemaining = 0;
   state.forceInvalid = false;
+  state.quotaLeft = true;
+  state.quotaCalls.length = 0;
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key");
 });
 
-function makeRequest(body: unknown) {
+function makeRequest(body: unknown, headers: Record<string, string> = {}) {
   return new Request("http://localhost/api/rooms", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
 }
@@ -249,5 +258,61 @@ describe("POST /api/rooms", () => {
       }),
     );
     expect(badRes.status).toBe(400);
+  });
+
+  const FROM_VERCEL = { "x-vercel-forwarded-for": "203.0.113.7" };
+  const SIGNAL_ROOM = {
+    type: "signal",
+    name: "投票",
+    expectedTotal: 5,
+    questions: [{ text: "要續攤嗎", requiredVotes: 3 }],
+  };
+
+  it("這個網路的額度用完時回 429，不建房間", async () => {
+    state.quotaLeft = false;
+    const res = await postCreateRoom(makeRequest(SIGNAL_ROOM, FROM_VERCEL));
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: "too_many_rooms" });
+    expect(state.calls).toHaveLength(0);
+  });
+
+  it("額度算的是寫入筆數，傳出去的是雜湊不是 IP", async () => {
+    const res = await postCreateRoom(
+      makeRequest(
+        {
+          type: "bill",
+          name: "聚餐",
+          members: [{ name: "甲" }, { name: "乙" }, { name: "丙" }],
+          payerIndex: 0,
+          items: Array.from({ length: 10 }, (_, index) => ({
+            name: `品項${index}`,
+            price: 100,
+            splitMode: "equal",
+            weights: [1, 1, 1],
+          })),
+          questions: [{ templateId: TEMPLATE_ACTIVE }],
+        },
+        FROM_VERCEL,
+      ),
+    );
+    expect(res.status).toBe(201);
+    // 房間 1、名單 3、品項 10、份數 30、題目 1
+    expect(state.quotaCalls).toEqual([
+      { clientHash: expect.stringMatching(/^[0-9a-f]{64}$/), rows: 45 },
+    ]);
+  });
+
+  it("只有一題的投票也扣最低額度", async () => {
+    await postCreateRoom(makeRequest(SIGNAL_ROOM, FROM_VERCEL));
+    expect(state.quotaCalls[0].rows).toBe(30);
+  });
+
+  it("不在 Vercel 上執行時不限制", async () => {
+    state.quotaLeft = false;
+    const res = await postCreateRoom(
+      makeRequest(SIGNAL_ROOM, { "x-forwarded-for": "203.0.113.7" }),
+    );
+    expect(res.status).toBe(201);
+    expect(state.quotaCalls).toHaveLength(0);
   });
 });

@@ -165,6 +165,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   room_closed: "房間已關閉",
   full: "投票人數已滿",
   not_enough: "至少 3 人投票才能揭曉",
+  too_many_rooms: "這個網路建太多房間了，一小時後再試",
   internal_error: "暫時連不上，晚點再試",
   network_error: "連不上網路",
 };

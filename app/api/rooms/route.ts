@@ -1,5 +1,6 @@
-import { createRoom } from "@/lib/db/bill";
+import { createRoom, takeRoomQuota } from "@/lib/db/bill";
 import { generateOwnerKey, generateRoomCode } from "@/lib/rooms/generate";
+import { countRoomRows, hashClientNetwork } from "@/lib/rooms/quota";
 import { createRoomBodySchema } from "@/lib/validation/room";
 import { hashOwnerKey } from "@/lib/vote/crypto";
 import { dbErrorResponse, jsonResponse } from "@/lib/vote/http";
@@ -54,6 +55,11 @@ export async function POST(request: Request) {
           items: data.items,
           questions: data.questions,
         };
+
+  const clientHash = hashClientNetwork(request);
+  if (clientHash && !(await takeRoomQuota(clientHash, countRoomRows(baseInput)))) {
+    return jsonResponse({ error: "too_many_rooms" }, 429);
+  }
 
   for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt += 1) {
     const code = generateRoomCode();
