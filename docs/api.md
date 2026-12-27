@@ -87,7 +87,8 @@ Request Body 範例（`signal`）：
 }
 ```
 
-- 常見錯誤：`400`（`invalid_input`，含停用或不存在的題目模板、欄位違規）、`429`（`too_many_rooms`）、`500`（`internal_error`，含代碼重試用盡）
+- 只接受從本站頁面送出的請求，別的網站代送回 `403`（`forbidden`）。
+- 常見錯誤：`400`（`invalid_input`，含停用或不存在的題目模板、欄位違規）、`403`（`forbidden`）、`429`（`too_many_rooms`）、`500`（`internal_error`，含代碼重試用盡）
 
 ### `GET /api/templates`
 

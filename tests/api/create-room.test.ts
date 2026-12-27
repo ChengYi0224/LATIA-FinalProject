@@ -315,4 +315,25 @@ describe("POST /api/rooms", () => {
     expect(res.status).toBe(201);
     expect(state.quotaCalls).toHaveLength(0);
   });
+
+  it("別的網站代送回 403，不扣額度也不建房間", async () => {
+    const foreignHeaders: Array<Record<string, string>> = [
+      { "sec-fetch-site": "cross-site" },
+      { "sec-fetch-site": "same-site" },
+      { origin: "https://evil.example" },
+    ];
+    for (const headers of foreignHeaders) {
+      const res = await postCreateRoom(makeRequest(SIGNAL_ROOM, { ...FROM_VERCEL, ...headers }));
+      expect(res.status).toBe(403);
+    }
+    expect(state.quotaCalls).toHaveLength(0);
+    expect(state.calls).toHaveLength(0);
+  });
+
+  it("從本站頁面送出照常建房間", async () => {
+    const res = await postCreateRoom(
+      makeRequest(SIGNAL_ROOM, { ...FROM_VERCEL, "sec-fetch-site": "same-origin" }),
+    );
+    expect(res.status).toBe(201);
+  });
 });

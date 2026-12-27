@@ -3,11 +3,16 @@ import { generateOwnerKey, generateRoomCode } from "@/lib/rooms/generate";
 import { countRoomRows, hashClientNetwork } from "@/lib/rooms/quota";
 import { createRoomBodySchema } from "@/lib/validation/room";
 import { hashOwnerKey } from "@/lib/vote/crypto";
-import { dbErrorResponse, jsonResponse } from "@/lib/vote/http";
+import { dbErrorResponse, isForeignWrite, jsonResponse } from "@/lib/vote/http";
 
 const MAX_CODE_ATTEMPTS = 5;
 
 export async function POST(request: Request) {
+  // 別的網站代送會用掉訪客自己的建房額度
+  if (isForeignWrite(request)) {
+    return dbErrorResponse("forbidden");
+  }
+
   let body: unknown;
   try {
     body = await request.json();
