@@ -280,7 +280,7 @@ Request Body 範例（`signal`）：
 
 ## 後台端點（`/api/admin/*`）
 
-後台端點皆透過 `@supabase/ssr` 讀取登入 cookie，以管理員自己的登入狀態呼叫資料庫。未登入回 `401`（`unauthorized`），已登入但非管理員回 `403`（`forbidden`）。若 session token 於請求中刷新，回應會附帶更新後的 `Set-Cookie` 與防快取標頭。
+後台端點皆透過 `@supabase/ssr` 讀取登入 cookie，以管理員自己的登入狀態呼叫資料庫。未登入回 `401`（`unauthorized`），已登入但非管理員回 `403`（`forbidden`）。新增、修改、刪除只接受從本站頁面送出的請求，別的網站代送回 `403`（`forbidden`）。若 session token 於請求中刷新，回應會附帶更新後的 `Set-Cookie` 與防快取標頭。
 
 - 額外錯誤碼：`401 unauthorized`（未登入）、`409 conflict`（資料庫唯一鍵衝突，例如題目模板 `key` 重複）
 
