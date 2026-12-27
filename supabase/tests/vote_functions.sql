@@ -41,10 +41,10 @@ begin
   if public.cast_vote(v_q, t1, 'yes') <> 'ok' then raise exception 'FAIL 1: 第一票應該成功'; end if;
   if public.question_turnout(v_q) <> 1 then raise exception 'FAIL 1: 已投應該是 1'; end if; n := n + 1;
 
-  -- 2 同一台裝置再投是改答案，不多算
-  if public.cast_vote(v_q, t1, 'no') <> 'ok' then raise exception 'FAIL 2: 改答案應該成功'; end if;
-  if public.question_turnout(v_q) <> 1 then raise exception 'FAIL 2: 改答案不該多算一票'; end if;
-  if public.my_vote(v_q, t1) <> 'no' then raise exception 'FAIL 2: 自己的答案應該是 no'; end if; n := n + 1;
+  -- 2 同一台裝置再投會被擋，原本的答案不變，也不多算
+  if public.cast_vote(v_q, t1, 'no') <> 'already_voted' then raise exception 'FAIL 2: 投過再投應該是 already_voted'; end if;
+  if public.question_turnout(v_q) <> 1 then raise exception 'FAIL 2: 投過再投不該多算一票'; end if;
+  if public.my_vote(v_q, t1) <> 'yes' then raise exception 'FAIL 2: 自己的答案應該還是 yes'; end if; n := n + 1;
 
   -- 3 取消，重送結果一樣
   if public.withdraw_vote(v_q, t1) <> 'ok' then raise exception 'FAIL 3: 取消應該成功'; end if;
@@ -52,15 +52,14 @@ begin
   if public.question_turnout(v_q) <> 0 then raise exception 'FAIL 3: 取消後已投應該是 0'; end if;
   if public.my_vote(v_q, t1) is not null then raise exception 'FAIL 3: 取消後不該有答案'; end if; n := n + 1;
 
-  -- 4 人數上限：預計 5 人，第 6 個人投不進去，但已投的人還能改答案
+  -- 4 人數上限：預計 5 人，第 6 個人投不進去，已投的人也不能改答案
   perform public.cast_vote(v_q, t1, 'yes');
   perform public.cast_vote(v_q, t2, 'yes');
   perform public.cast_vote(v_q, t3, 'no');
   perform public.cast_vote(v_q, t4, 'no');
   perform public.cast_vote(v_q, t5, 'no');
   if public.cast_vote(v_q, t6, 'yes') <> 'full' then raise exception 'FAIL 4: 第 6 票應該被擋'; end if;
-  if public.cast_vote(v_q, t1, 'no') <> 'ok' then raise exception 'FAIL 4: 滿了以後已投的人還能改答案'; end if;
-  perform public.cast_vote(v_q, t1, 'yes');
+  if public.cast_vote(v_q, t1, 'no') <> 'already_voted' then raise exception 'FAIL 4: 滿了以後已投的人不能改答案'; end if;
   if public.question_turnout(v_q) <> 5 then raise exception 'FAIL 4: 已投應該是 5'; end if; n := n + 1;
 
   -- 5 不存在的題目

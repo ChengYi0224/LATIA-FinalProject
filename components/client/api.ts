@@ -160,6 +160,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   invalid_input: "內容有誤",
   forbidden: "沒有權限",
   not_found: "找不到這個房間",
+  already_voted: "這題投過了",
   revealed: "這題已揭曉",
   room_closed: "房間已關閉",
   full: "投票人數已滿",
