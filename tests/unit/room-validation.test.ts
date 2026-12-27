@@ -304,6 +304,24 @@ describe("建房與付款勾選驗證規則", () => {
     ).toBe(false);
   });
 
+  it("品項數乘以人數最多 1000", () => {
+    const parse = (memberCount: number, itemCount: number) =>
+      createRoomBodySchema.safeParse({
+        type: "bill",
+        name: "大團",
+        members: Array.from({ length: memberCount }, (_, i) => ({ name: `人${i}` })),
+        payerIndex: 0,
+        items: Array.from({ length: itemCount }, (_, i) => ({
+          name: `品${i}`,
+          price: 10,
+          splitMode: "equal",
+          weights: Array(memberCount).fill(1),
+        })),
+      }).success;
+    expect(parse(20, 50)).toBe(true);
+    expect(parse(20, 51)).toBe(false);
+  });
+
   it("成員付款狀態更新僅接受布林 paid", () => {
     expect(updateMemberPaidBodySchema.safeParse({ paid: true }).success).toBe(true);
     expect(updateMemberPaidBodySchema.safeParse({ paid: false }).success).toBe(true);

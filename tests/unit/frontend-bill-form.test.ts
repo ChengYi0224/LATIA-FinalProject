@@ -179,6 +179,21 @@ describe("分帳建房表單邏輯", () => {
     expect(checked.success).toBe(true);
   });
 
+  it("品項數乘以人數超過 1000 時，提示這個人數最多幾筆", () => {
+    let draft = { ...createDefaultBillDraft(), name: "大團" };
+    for (let i = 0; i < 20; i += 1) {
+      draft = addBillMemberDraft(draft, `m-${i}`, `人${i}`);
+    }
+    const withItems = (count: number) => ({
+      ...draft,
+      items: Array.from({ length: count }, (_, i) =>
+        createBillItemDraft(`i-${i}`, `品${i}`, 10, draft.members),
+      ),
+    });
+    expect(validateBillDraft(withItems(50))).toBeNull();
+    expect(validateBillDraft(withItems(51))?.items).toBe("20 人最多 50 筆品項");
+  });
+
   it("步驟前進與返回維持堆疊一致，跨步驟跳回使用 replace 避免退錯頁", () => {
     const stack = resolveBillNavigation(["type", "bill-items"], "bill-items", "bill-members", "forward");
     expect(stack).toEqual({
