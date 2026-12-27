@@ -88,6 +88,7 @@ export type CreateRoomResult =
 
 export interface BillDb {
   createRoom(input: CreateRoomInput): Promise<CreateRoomResult>;
+  takeRoomQuota(clientHash: string, rows: number): Promise<boolean>;
   getBillByRoom(roomId: string): Promise<BillQueryResult>;
   closeRoom(roomId: string): Promise<CloseRoomResult>;
   setMemberPaid(
@@ -213,6 +214,19 @@ export function createBillDb(client?: SupabaseClient): BillDb {
     }
 
     return { ok: true, id: payload.id, code: payload.code };
+  }
+
+  /** 扣掉這個網路這小時的建房額度，超過回傳 false。查不到額度時照常建房。 */
+  async function takeRoomQuota(clientHash: string, rows: number): Promise<boolean> {
+    const { data, error } = await resolveClient().rpc("take_room_quota", {
+      p_client_hash: clientHash,
+      p_rows: rows,
+    });
+    if (error) {
+      logDbError("takeRoomQuota", error.code);
+      return true;
+    }
+    return data !== false;
   }
 
   async function getBillByRoom(roomId: string): Promise<BillQueryResult> {
@@ -380,6 +394,7 @@ export function createBillDb(client?: SupabaseClient): BillDb {
 
   return {
     createRoom,
+    takeRoomQuota,
     getBillByRoom,
     closeRoom,
     setMemberPaid,
@@ -389,6 +404,7 @@ export function createBillDb(client?: SupabaseClient): BillDb {
 const defaultBillDb = createBillDb();
 
 export const createRoom = defaultBillDb.createRoom;
+export const takeRoomQuota = defaultBillDb.takeRoomQuota;
 export const getBillByRoom = defaultBillDb.getBillByRoom;
 export const closeRoom = defaultBillDb.closeRoom;
 export const setMemberPaid = defaultBillDb.setMemberPaid;

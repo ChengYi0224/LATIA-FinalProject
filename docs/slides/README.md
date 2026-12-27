@@ -82,7 +82,7 @@
 |---|---|
 | 產品介紹和功能 | [README.md](../../README.md) |
 | 要解決的問題、雙盲怎麼做、分工、已知限制 | [PLANS.md](../../PLANS.md) |
-| AI 做錯一次（第 10 頁） | [VERIFY.md](../../VERIFY.md) 第十一節 |
+| AI 做錯一次（第 10 頁） | [VERIFY.md](../../VERIFY.md) 第十節 |
 | 為什麼這樣設計 | [docs/adr/](../adr/) |
 
 現場示範用線上版：https://latia-final-project.vercel.app

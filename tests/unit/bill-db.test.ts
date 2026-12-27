@@ -429,4 +429,14 @@ describe("分帳資料層", () => {
       reason: "internal_error",
     });
   });
+
+  it("takeRoomQuota 超過額度回 false，資料庫出錯時照常放行", async () => {
+    const run = (outcome: QueryOutcome) => {
+      const fake = createFakeBillClient({ rpc: () => outcome });
+      return createBillDb(fake.client).takeRoomQuota("a".repeat(64), 30);
+    };
+    expect(await run({ data: true, error: null })).toBe(true);
+    expect(await run({ data: false, error: null })).toBe(false);
+    expect(await run({ data: null, error: { code: "PGRST202" } })).toBe(true);
+  });
 });

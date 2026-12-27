@@ -16,6 +16,7 @@ const PROTECTED_TABLES = [
   "votes",
   "closing_phrases",
   "admin_users",
+  "room_quotas",
 ];
 
 const FAKE_ID = "00000000-0000-0000-0000-000000000000";
@@ -33,7 +34,7 @@ describe.skipIf(!anon)("手機（公開金鑰）碰不到資料", () => {
     expect(error?.code).toBe("42501");
   });
 
-  it("不能呼叫投票與揭曉函式", async () => {
+  it("不能呼叫投票、揭曉與建房額度函式", async () => {
     const calls = [
       anon!.rpc("cast_vote", {
         p_question_id: FAKE_ID,
@@ -47,6 +48,7 @@ describe.skipIf(!anon)("手機（公開金鑰）碰不到資料", () => {
       anon!.rpc("my_vote", { p_question_id: FAKE_ID, p_token_hash: FAKE_HASH }),
       anon!.rpc("question_turnout", { p_question_id: FAKE_ID }),
       anon!.rpc("reveal_question", { p_question_id: FAKE_ID }),
+      anon!.rpc("take_room_quota", { p_client_hash: FAKE_HASH, p_rows: 1 }),
     ];
     for (const { error } of await Promise.all(calls)) {
       expect(error?.code).toBe("42501");

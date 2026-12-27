@@ -29,6 +29,29 @@ export function dbErrorResponse(reason: DbMutationFailure): Response {
   return jsonResponse({ error }, status);
 }
 
+/**
+ * 判斷是不是別的網站代替使用者送出的寫入請求。
+ * 登入 cookie 是 SameSite=Lax，同網域底下其他子網域的網頁送出時仍會帶上，所以要另外擋。
+ */
+export function isForeignWrite(request: Request): boolean {
+  if (request.method === "GET" || request.method === "HEAD") {
+    return false;
+  }
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite !== null) {
+    return fetchSite !== "same-origin";
+  }
+  // 舊瀏覽器沒有 Sec-Fetch-Site，改比對 Origin。兩個都沒有就不是瀏覽器送的
+  const origin = request.headers.get("origin");
+  if (origin === null) {
+    return false;
+  }
+  const url = new URL(request.url);
+  const host = request.headers.get("host") ?? url.host;
+  const protocol = request.headers.get("x-forwarded-proto") ?? url.protocol.slice(0, -1);
+  return origin !== new URL(`${protocol}://${host}`).origin;
+}
+
 /** 讀取選填的投票代號並回傳 SHA-256 雜湊；未帶回傳 null，格式錯誤回 400。 */
 export function readOptionalVoteTokenHash(
   request: Request,
