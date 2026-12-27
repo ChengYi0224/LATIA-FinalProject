@@ -312,6 +312,8 @@ def open_payment_step(page) -> None:
     page.get_by_role("button", name="下一步").click()
     page.get_by_role("button", name="下一步").click()
     page.get_by_role("switch", name="付款資訊").click()
+    # 展開動畫的第一格高度是 0，這時改寫銀行代碼會變成空白。先點得到欄位才往下填
+    page.get_by_label("銀行代碼", exact=True).click()
 
 
 def run_payment_history_flow(browser) -> None:
@@ -470,6 +472,8 @@ def run_scan_and_owner_flow(browser) -> None:
 
     # 用分享畫面真的 QR code 當相機畫面
     page.goto(f"{BASE_URL}/new?step=share&code=TSTXYZ")
+    # 剛打開時連結還沒有網址，那時的 QR code 掃不進房間
+    expect(page.get_by_label("複製房間連結")).to_contain_text(BASE_URL.split("//")[1])
     svg = page.get_by_label("房間 QR code")
     qr = svg.evaluate("""el => {
       const root = el.matches('svg') ? el : el.querySelector('svg');
@@ -492,7 +496,8 @@ def run_scan_and_owner_flow(browser) -> None:
     page.get_by_role("button", name="掃描 QR code").click()
     expect(page.get_by_text("沒有相機權限，請到設定開啟")).to_be_visible()
     maybe_shot(page, "entry-scan-denied.png")
-    page.get_by_role("button", name="取消").click()
+    # next dev 左下角的標示會蓋住按鈕，用鍵盤按
+    page.get_by_role("button", name="取消").press("Enter")
 
     # 只逛過的房間沒有房主頁面，用房主連結進去過才有
     code = page.get_by_label("房間代碼")
@@ -687,6 +692,7 @@ def run_egg_cat_flow(browser) -> None:
     # 站在底部按鈕列上面時，不能把頁面撐高
     context, page = open_cat_page(browser, "/new?step=bill-members")
     page.get_by_role("button", name="下一步").wait_for()
+    page.wait_for_timeout(900)  # 進場動畫會讓頁面暫時高 1px
     height = "document.documentElement.scrollHeight"
     before = page.evaluate(height)
     assert wait_for_cat(page, 40000), "放著不動時貓沒有出來"
