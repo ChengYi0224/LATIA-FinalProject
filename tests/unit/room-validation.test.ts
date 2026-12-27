@@ -322,6 +322,19 @@ describe("建房與付款勾選驗證規則", () => {
     expect(parse(20, 51)).toBe(false);
   });
 
+  it("名稱含資料庫存不了的字元時擋下，emoji 照常通過", () => {
+    const parse = (name: string) =>
+      createRoomBodySchema.safeParse({
+        type: "signal",
+        name,
+        expectedTotal: 3,
+        questions: [{ text: "該散了嗎", requiredVotes: 2 }],
+      }).success;
+    expect(parse("聚餐\u0000")).toBe(false);
+    expect(parse("聚餐\ud800")).toBe(false);
+    expect(parse("聚餐🍜")).toBe(true);
+  });
+
   it("成員付款狀態更新僅接受布林 paid", () => {
     expect(updateMemberPaidBodySchema.safeParse({ paid: true }).success).toBe(true);
     expect(updateMemberPaidBodySchema.safeParse({ paid: false }).success).toBe(true);

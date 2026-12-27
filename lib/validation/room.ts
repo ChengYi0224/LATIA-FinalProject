@@ -31,23 +31,32 @@ export function calculateRequiredVotes(
   return Math.floor((expectedTotal * thresholdPct + 99) / 100);
 }
 
+/** 資料庫存不了空字元和半個 emoji，先擋下才會回 400。 */
+function isStorableText(value: string): boolean {
+  return !/[\0\p{Surrogate}]/u.test(value);
+}
+
 const roomNameSchema = z
   .string()
+  .refine(isStorableText)
   .transform((value) => value.trim())
   .pipe(z.string().min(1).max(ROOM_NAME_MAX_LENGTH));
 
 const memberNameSchema = z
   .string()
+  .refine(isStorableText)
   .transform((value) => value.trim())
   .pipe(z.string().min(1).max(MEMBER_NAME_MAX_LENGTH));
 
 const itemNameSchema = z
   .string()
+  .refine(isStorableText)
   .transform((value) => value.trim())
   .pipe(z.string().min(1).max(ITEM_NAME_MAX_LENGTH));
 
 const questionTextSchema = z
   .string()
+  .refine(isStorableText)
   .transform((value) => value.trim())
   .pipe(z.string().min(1).max(QUESTION_TEXT_MAX_LENGTH));
 
