@@ -64,7 +64,7 @@ Copyable、Tooltip、Popover、Modal、Collapsible、Stepper、Toast、Banner、
 
 ## 完成的標準
 
-- `features.json` 在 12/23 統一用瀏覽器測，見 `VERIFY.md` 開頭。
+- `features.json` 用瀏覽器測，見 `VERIFY.md` 開頭。
 - 360 像素寬、一支真的手機都沒有橫向卷軸。
 - `VERIFY.md` 第五節全部通過。
 - 每個畫面都有空狀態，沒有整塊空白。
