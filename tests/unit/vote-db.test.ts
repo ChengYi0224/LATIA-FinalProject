@@ -97,6 +97,7 @@ describe("資料庫錯誤與回傳對照", () => {
   it("資料庫回傳字串只接受規格定義的狀態", () => {
     expect(mapDbResultString("ok")).toBe("ok");
     expect(mapDbResultString("not_found")).toBe("not_found");
+    expect(mapDbResultString("already_voted")).toBe("already_voted");
     expect(mapDbResultString("revealed")).toBe("revealed");
     expect(mapDbResultString("room_closed")).toBe("room_closed");
     expect(mapDbResultString("full")).toBe("full");
@@ -263,6 +264,27 @@ describe("投票資料層", () => {
         params: { p_question_id: QUESTION_ID, p_token_hash: TOKEN_HASH },
       },
     ]);
+  });
+
+  it("同時送出好幾票，資料庫回 already_voted 時照樣回 already_voted", async () => {
+    const fake = createFakeClient({
+      from: () => ({
+        maybeSingle: {
+          data: { id: QUESTION_ID, room_id: ROOM_ID },
+          error: null,
+        },
+      }),
+      rpc: (fn) => ({ data: fn === "my_vote" ? null : "already_voted", error: null }),
+    });
+
+    const res = await createVoteDb(fake.client).castVote(
+      ROOM_ID,
+      QUESTION_ID,
+      TOKEN_HASH,
+      "no",
+    );
+
+    expect(res).toEqual({ ok: false, reason: "already_voted" });
   });
 
   it("castVote 查 my_vote 失敗時回傳錯誤且不呼叫 cast_vote", async () => {

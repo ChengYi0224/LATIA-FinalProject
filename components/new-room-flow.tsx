@@ -475,6 +475,8 @@ export function NewRoomFlow() {
           {ownerPath ? (
             <Link
               href={ownerPath}
+              // 網址帶著房主金鑰，按下去才送出
+              prefetch={false}
               transitionTypes={["nav-forward"]}
               onClick={markInternalNav}
               className="btn-base btn-primary flex-1"

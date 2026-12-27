@@ -26,11 +26,12 @@ export function mapDbResultString(
   result: string,
 ): Exclude<
   DbMutationFailure,
-  "already_voted" | "invalid_input" | "forbidden" | "unauthorized" | "conflict"
+  "invalid_input" | "forbidden" | "unauthorized" | "conflict"
 > | "ok" {
   switch (result) {
     case "ok":
     case "not_found":
+    case "already_voted":
     case "revealed":
     case "room_closed":
     case "full":

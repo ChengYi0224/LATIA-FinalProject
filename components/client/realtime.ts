@@ -6,6 +6,8 @@ import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
 
 const DEFAULT_CONNECTED_POLL_MS = 15_000;
 const FALLBACK_POLL_MS = 3_000;
+/** 任何人都能對房間頻道送廣播，連續收到時每秒最多重新查詢一次。 */
+const BROADCAST_REFRESH_MS = 1_000;
 
 let realtimeClient: SupabaseClient | null = null;
 
@@ -24,6 +26,49 @@ function getRealtimeClient(): SupabaseClient | null {
     });
   }
   return realtimeClient;
+}
+
+/** 第一次立刻執行，上一次還沒做完或間隔內再觸發的，合併成一次之後執行。 */
+export function createRefreshLimiter(
+  run: () => void | Promise<void>,
+  intervalMs: number,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let busy = false;
+  let pending = false;
+  let cancelled = false;
+
+  const finish = () => {
+    busy = false;
+    if (pending) {
+      start();
+    }
+  };
+
+  const start = () => {
+    busy = true;
+    pending = false;
+    const scheduleFinish = () => {
+      if (!cancelled) {
+        timer = setTimeout(finish, intervalMs);
+      }
+    };
+    void Promise.resolve(run()).then(scheduleFinish, scheduleFinish);
+  };
+
+  return {
+    trigger() {
+      if (busy) {
+        pending = true;
+      } else {
+        start();
+      }
+    },
+    cancel() {
+      cancelled = true;
+      clearTimeout(timer);
+    },
+  };
 }
 
 interface UseRoomRevealSyncOptions {
@@ -59,11 +104,16 @@ export function useRoomRevealSync({
     let pollTimer: number | null = null;
     let isSubscribed = false;
 
-    const triggerRefresh = () => {
+    const refresh = async () => {
       if (!disposed) {
-        void refreshRef.current();
+        await refreshRef.current();
       }
     };
+    const triggerRefresh = () => {
+      void refresh();
+    };
+
+    const broadcastLimiter = createRefreshLimiter(refresh, BROADCAST_REFRESH_MS);
 
     const schedulePoll = (intervalMs: number) => {
       if (pollTimer !== null) {
@@ -80,7 +130,7 @@ export function useRoomRevealSync({
           .channel(`room:${normalized}`)
           .on("broadcast", { event: "revealed" }, () => {
             // 不信任廣播內容，只把它當成重新詢問 API 的提示
-            triggerRefresh();
+            broadcastLimiter.trigger();
           })
           .subscribe((status) => {
             if (disposed) {
@@ -118,6 +168,7 @@ export function useRoomRevealSync({
 
     return () => {
       disposed = true;
+      broadcastLimiter.cancel();
       if (pollTimer !== null) {
         window.clearInterval(pollTimer);
       }

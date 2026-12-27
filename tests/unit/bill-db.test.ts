@@ -150,6 +150,59 @@ describe("分帳資料層", () => {
     expect(fake.selectCalls.some((c) => c.table === "votes")).toBe(false);
   });
 
+  it("份數沒讀完整時回 internal_error，不拿來算錢", async () => {
+    const fake = createFakeBillClient({
+      select: (table) => {
+        if (table === "rooms") {
+          return {
+            maybeSingle: {
+              data: {
+                service_fee_pct: 0,
+                payment_bank_code: null,
+                payment_account: null,
+                payer_member_id: MEMBER_ID,
+              },
+              error: null,
+            },
+          };
+        }
+        if (table === "members") {
+          return {
+            returns: {
+              data: ["小明", "小華"].map((name, i) => ({
+                id: i === 0 ? MEMBER_ID : ITEM_ID,
+                room_id: ROOM_ID,
+                name,
+                paid_at: null,
+              })),
+              error: null,
+            },
+          };
+        }
+        if (table === "items") {
+          return {
+            returns: {
+              data: [
+                { id: ITEM_ID, room_id: ROOM_ID, name: "飲料", price: 180, split_mode: "equal", sort_order: 0 },
+              ],
+              error: null,
+            },
+          };
+        }
+        return {
+          returns: {
+            data: [{ item_id: ITEM_ID, member_id: MEMBER_ID, weight: 1 }],
+            error: null,
+          },
+        };
+      },
+    });
+
+    const res = await createBillDb(fake.client).getBillByRoom(ROOM_ID);
+
+    expect(res).toEqual({ ok: false, reason: "internal_error" });
+  });
+
   it("沒有品項時不查詢 item_shares，0 成員視為 not_found 防刪房競態", async () => {
     const fake = createFakeBillClient({
       select: (table) => {

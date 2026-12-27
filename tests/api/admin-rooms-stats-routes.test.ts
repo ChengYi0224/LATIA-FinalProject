@@ -150,6 +150,39 @@ beforeEach(() => {
 });
 
 describe("後台房間管理 API", () => {
+  it.each([
+    ["同網域的其他子網域", { "sec-fetch-site": "same-site", origin: "https://other.example.com" }],
+    ["別的網站", { "sec-fetch-site": "cross-site", origin: "https://evil.example" }],
+    ["舊瀏覽器，別的網站", { origin: "https://evil.example" }],
+    ["舊瀏覽器，來源不明", { origin: "null" }],
+    ["舊瀏覽器，同網域但不是 https", { origin: "http://split.example", host: "split.example", "x-forwarded-proto": "https" }],
+  ])("%s 代替管理員送出時回 403，房間不變", async (_, headers) => {
+    const res = await postCloseRoom(
+      new Request(`http://localhost/api/admin/rooms/${ROOM_OPEN_ID}/close`, {
+        method: "POST",
+        headers,
+      }),
+      { params: Promise.resolve({ id: ROOM_OPEN_ID }) },
+    );
+    expect(res.status).toBe(403);
+    expect(state.rooms.get(ROOM_OPEN_ID)?.status).toBe("open");
+  });
+
+  it.each([
+    ["同一個網站", { "sec-fetch-site": "same-origin", origin: "http://localhost" }],
+    ["舊瀏覽器，同一個網站", { origin: "http://localhost" }],
+    ["舊瀏覽器，正式站", { origin: "https://split.example", host: "split.example:443", "x-forwarded-proto": "https" }],
+  ])("%s 送出時照常關閉房間", async (_, headers) => {
+    const res = await postCloseRoom(
+      new Request(`http://localhost/api/admin/rooms/${ROOM_OPEN_ID}/close`, {
+        method: "POST",
+        headers,
+      }),
+      { params: Promise.resolve({ id: ROOM_OPEN_ID }) },
+    );
+    expect(res.status).toBe(200);
+  });
+
   it("所有房間管理端點未登入回 401，非管理員回 403，且套用 cookie", async () => {
     state.authMode = "anon";
     const anonResponses = await Promise.all([

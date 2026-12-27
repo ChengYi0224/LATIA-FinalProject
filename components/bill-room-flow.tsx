@@ -286,12 +286,13 @@ export function BillRoomFlow({
     });
     setFieldErrors((prev) => {
       if (!prev.split?.[id]) {
-        return prev;
+        return { ...prev, items: undefined };
       }
       const nextSplit = { ...prev.split };
       delete nextSplit[id];
       return {
         ...prev,
+        items: undefined,
         split: Object.keys(nextSplit).length > 0 ? nextSplit : undefined,
       };
     });
@@ -351,6 +352,7 @@ export function BillRoomFlow({
     setReceiptOpen(false);
     receiptCat.rest();
     setItemInputError(null);
+    setFieldErrors((prev) => ({ ...prev, items: undefined }));
   };
 
   /** 回傳有沒有加成功。 */
@@ -376,7 +378,12 @@ export function BillRoomFlow({
 
   const handleRemoveMember = (id: string) => {
     setDraft((prev) => removeBillMemberDraft(prev, id));
-    setFieldErrors((prev) => ({ ...prev, members: undefined, payer: undefined }));
+    setFieldErrors((prev) => ({
+      ...prev,
+      items: undefined,
+      members: undefined,
+      payer: undefined,
+    }));
   };
 
   const clearSplitError = (itemId: string) => {

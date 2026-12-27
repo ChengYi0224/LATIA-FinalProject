@@ -11,6 +11,8 @@ export const SHARE_WEIGHT_MIN = 0;
 export const SHARE_WEIGHT_MAX = 99;
 export const EXPECTED_TOTAL_MAX = 200;
 export const MAX_BILL_ITEMS = 100;
+/** 品項數乘以人數的上限。Supabase 一次最多回 1,000 列，超過的房間份數讀不完整，金額會算錯。 */
+export const MAX_BILL_SHARES = 1000;
 export const MAX_ROOM_QUESTIONS = 20;
 export const MIN_SIGNAL_MEMBERS = 3;
 export const MIN_BILL_MEMBERS = 2;
@@ -29,23 +31,32 @@ export function calculateRequiredVotes(
   return Math.floor((expectedTotal * thresholdPct + 99) / 100);
 }
 
+/** 資料庫存不了空字元和半個 emoji，先擋下才會回 400。 */
+function isStorableText(value: string): boolean {
+  return !/[\0\p{Surrogate}]/u.test(value);
+}
+
 const roomNameSchema = z
   .string()
+  .refine(isStorableText)
   .transform((value) => value.trim())
   .pipe(z.string().min(1).max(ROOM_NAME_MAX_LENGTH));
 
 const memberNameSchema = z
   .string()
+  .refine(isStorableText)
   .transform((value) => value.trim())
   .pipe(z.string().min(1).max(MEMBER_NAME_MAX_LENGTH));
 
 const itemNameSchema = z
   .string()
+  .refine(isStorableText)
   .transform((value) => value.trim())
   .pipe(z.string().min(1).max(ITEM_NAME_MAX_LENGTH));
 
 const questionTextSchema = z
   .string()
+  .refine(isStorableText)
   .transform((value) => value.trim())
   .pipe(z.string().min(1).max(QUESTION_TEXT_MAX_LENGTH));
 
@@ -231,6 +242,14 @@ export const createBillRoomSchema = z
         code: "custom",
         message: "payerIndex out of range",
         path: ["payerIndex"],
+      });
+    }
+
+    if (room.items.length * memberCount > MAX_BILL_SHARES) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Items times members must not exceed ${MAX_BILL_SHARES}`,
+        path: ["items"],
       });
     }
 

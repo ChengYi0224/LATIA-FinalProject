@@ -284,6 +284,12 @@ export function createBillDb(client?: SupabaseClient): BillDb {
         memberId: row.member_id,
         weight: row.weight,
       }));
+
+      // 建房時每個品項都會存下每個人的份數。少了就是沒讀完整，不能拿來算錢
+      if (shares.length !== items.length * members.length) {
+        logDbError("getBillByRoom.item_shares", "incomplete");
+        return { ok: false, reason: "internal_error" };
+      }
     }
 
     const serviceFeePct = Number(roomRow.service_fee_pct);

@@ -14,6 +14,7 @@ import {
   ITEM_PRICE_MAX,
   ITEM_PRICE_MIN,
   MAX_BILL_ITEMS,
+  MAX_BILL_SHARES,
   MEMBER_NAME_MAX_LENGTH,
   MIN_BILL_MEMBERS,
   MIN_QUESTION_MEMBERS,
@@ -743,6 +744,8 @@ export function validateBillDraft(draft: BillDraft): BillFieldErrors | null {
 
   if (draft.items.length > MAX_BILL_ITEMS) {
     errors.items = `最多 ${MAX_BILL_ITEMS} 筆`;
+  } else if (draft.items.length * draft.members.length > MAX_BILL_SHARES) {
+    errors.items = `${draft.members.length} 人最多 ${Math.floor(MAX_BILL_SHARES / draft.members.length)} 筆品項`;
   }
 
   if (draft.members.length < MIN_BILL_MEMBERS) {
