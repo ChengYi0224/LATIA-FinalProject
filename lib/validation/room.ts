@@ -349,6 +349,11 @@ export type UpdateMemberPaidBody = z.infer<typeof updateMemberPaidBodySchema>;
 /** 編輯時帶著 id 的是原本就有的，沒帶的是新增。 */
 const savedIdShape = { id: uuidSchema.optional() };
 
+function hasUniqueIds(entries: ReadonlyArray<{ id?: string }>): boolean {
+  const ids = entries.flatMap((entry) => (entry.id ? [entry.id] : []));
+  return new Set(ids).size === ids.length;
+}
+
 const editQuestionSchema = roomQuestionInputSchema.safeExtend(savedIdShape);
 
 const editRoomShape = {
@@ -360,14 +365,19 @@ const editRoomShape = {
 export const editRoomBodySchema = z.discriminatedUnion("type", [
   createSignalRoomSchema.safeExtend({
     ...editRoomShape,
-    questions: z.array(editQuestionSchema).min(1).max(MAX_ROOM_QUESTIONS),
+    questions: z
+      .array(editQuestionSchema)
+      .min(1)
+      .max(MAX_ROOM_QUESTIONS)
+      .refine(hasUniqueIds, "Duplicate id"),
   }),
   createBillRoomSchema.safeExtend({
     ...editRoomShape,
     members: z
       .array(billMemberInputSchema.safeExtend(savedIdShape))
       .min(MIN_BILL_MEMBERS)
-      .max(EXPECTED_TOTAL_MAX),
+      .max(EXPECTED_TOTAL_MAX)
+      .refine(hasUniqueIds, "Duplicate id"),
     items: z
       .array(
         billItemInputSchema.safeExtend({
@@ -378,8 +388,14 @@ export const editRoomBodySchema = z.discriminatedUnion("type", [
           seenClaims: z.array(z.number().int().min(0)).max(EXPECTED_TOTAL_MAX).optional(),
         }),
       )
-      .max(MAX_BILL_ITEMS),
-    questions: z.array(editQuestionSchema).max(MAX_ROOM_QUESTIONS).optional().default([]),
+      .max(MAX_BILL_ITEMS)
+      .refine(hasUniqueIds, "Duplicate id"),
+    questions: z
+      .array(editQuestionSchema)
+      .max(MAX_ROOM_QUESTIONS)
+      .refine(hasUniqueIds, "Duplicate id")
+      .optional()
+      .default([]),
   }),
 ]);
 

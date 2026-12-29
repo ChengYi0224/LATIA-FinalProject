@@ -39,6 +39,7 @@ export function mapDbResultString(
     case "claim_locked":
     case "too_many_votes":
     case "question_locked":
+    case "gone":
     case "stale":
       return result;
     default:
@@ -67,6 +68,8 @@ export function mapDbFailureToHttp(reason: DbMutationFailure): HttpErrorDescript
       return { status: 409, error: "amount_changed" };
     case "too_many_votes":
       return { status: 409, error: "too_many_votes" };
+    case "gone":
+      return { status: 409, error: "gone" };
     case "question_locked":
       return { status: 409, error: "question_locked" };
     case "stale":

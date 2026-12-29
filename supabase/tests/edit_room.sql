@@ -173,11 +173,10 @@ begin
   if (select sum(weight) from public.item_shares where item_id = v_beer) <> 0 then raise exception 'FAIL 5c'; end if;
   n := n + 1;
 
-  -- 6 別間房的 id、重複的 id、沒分給人的品項、重複的名字，都被擋
+  -- 6 重複的 id、沒分給人的品項、重複的名字都被擋，不在這間房的 id 回 gone
   v_fp := public.room_fingerprint(v_room);
   v_other_item := gen_random_uuid();
   foreach v_bad in array array[
-    jsonb_build_object('id', v_other_item, 'name', 'x', 'price', 1, 'split_mode', 'equal', 'weights', '[1,1,1]'::jsonb),
     jsonb_build_object('name', 'x', 'price', 1, 'split_mode', 'equal', 'weights', '[0,0,0]'::jsonb),
     jsonb_build_object('name', 'x', 'price', 1, 'split_mode', 'equal', 'weights', '[1,1]'::jsonb),
     jsonb_build_object('name', 'x', 'price', 1, 'split_mode', 'equal', 'weights', '[2,1,1]'::jsonb),
@@ -191,7 +190,6 @@ begin
   end loop;
   foreach v_bad in array array[
     jsonb_build_array(jsonb_build_object('id', v_a, 'name', 'x'), jsonb_build_object('id', v_a, 'name', 'y'), jsonb_build_object('name', 'z')),
-    jsonb_build_array(jsonb_build_object('id', v_other_item, 'name', 'x'), jsonb_build_object('name', 'y'), jsonb_build_object('name', 'z')),
     jsonb_build_array(jsonb_build_object('id', v_a, 'name', 'x'), jsonb_build_object('name', 'x'), jsonb_build_object('name', 'z'))
   ] loop
     v_ok := false;
@@ -200,7 +198,15 @@ begin
     exception when check_violation or unique_violation then v_ok := true; end;
     if not v_ok then raise exception 'FAIL 6b: 應該被擋 %', v_bad; end if;
   end loop;
-  if public.room_fingerprint(v_room) <> v_fp then raise exception 'FAIL 6c: 被擋時不該寫入'; end if;
+  if public.update_room(v_room, v_fp, 'x', 3, 5, null, null, v_members, 1, jsonb_build_array(jsonb_build_object(
+      'id', v_other_item, 'name', 'x', 'price', 1, 'split_mode', 'equal', 'weights', '[1,1,1]'::jsonb)), v_questions, '{}') <> 'gone'
+    or public.update_room(v_room, v_fp, 'x', 3, 5, null, null, jsonb_build_array(jsonb_build_object('id', v_other_item, 'name', 'x'),
+      jsonb_build_object('name', 'y'), jsonb_build_object('name', 'z')), 1, '[]', v_questions, '{}') <> 'gone'
+    or public.update_room(v_room, v_fp, 'x', 3, 5, null, null, v_members, 1, v_items,
+      jsonb_build_array(jsonb_build_object('id', v_other_item, 'text', 'x', 'required_votes', 1)), '{}') <> 'gone' then
+    raise exception 'FAIL 6c: 不在這間房的要回 gone';
+  end if;
+  if public.room_fingerprint(v_room) <> v_fp then raise exception 'FAIL 6d: 被擋時不該寫入'; end if;
   n := n + 1;
 
   -- 7 房間關閉或不存在

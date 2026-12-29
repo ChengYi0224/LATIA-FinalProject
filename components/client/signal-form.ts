@@ -63,6 +63,15 @@ export function createQuestionDraftFromRoom(
   };
 }
 
+/** 草稿裡有房間已經沒有的東西，在別的裝置刪掉了。 */
+export function hasGoneEntry(
+  drafts: ReadonlyArray<{ id: string }>,
+  saved: ReadonlyArray<{ id: string }>,
+): boolean {
+  const savedIds = new Set(saved.map((entry) => entry.id));
+  return drafts.some(({ id }) => getSavedId(id).id !== undefined && !savedIds.has(id));
+}
+
 /** 編輯到一半有人投票時，那一題換回房間上的樣子，刪掉的也補回來。 */
 export function restoreLockedQuestions(
   drafts: QuestionDraft[],

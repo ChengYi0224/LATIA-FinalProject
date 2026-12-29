@@ -210,6 +210,8 @@ export type ApiResult<T> =
       members?: Array<{ id: string; name: string }>;
     };
 
+export const ROOM_REPLACED_MESSAGE = "房間在別的裝置改過，已換成最新的，要重新改一次";
+
 const ERROR_MESSAGES: Record<string, string> = {
   invalid_vote_token: "請重新整理",
   invalid_input: "內容有誤",
@@ -224,6 +226,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   amount_changed: "金額變了，再看一次",
   too_many_votes: "人數比已投的票少",
   question_locked: "有人投過的題目不能改",
+  gone: "房間在別的裝置改過，重新整理後再改",
   conflict: "剛剛有人改過，再存一次",
   too_many_rooms: "這個網路建太多房間了，一小時後再試",
   internal_error: "暫時連不上，晚點再試",

@@ -7,6 +7,7 @@ import { BackButton, canUseHistoryBack } from "@/components/back-button";
 import { BillRoomFlow, type BillStep } from "@/components/bill-room-flow";
 import {
   fetchEditRoom,
+  ROOM_REPLACED_MESSAGE,
   updateRoom,
   type EditRoomDto,
   type EditRoomPayload,
@@ -22,6 +23,7 @@ import {
 import {
   buildEditQuestionPayload,
   createQuestionDraftFromRoom,
+  hasGoneEntry,
   restoreLockedQuestions,
 } from "@/components/client/signal-form";
 import { readBillDraft, savePayment } from "@/components/client/storage";
@@ -44,6 +46,14 @@ type LoadState =
   | { kind: "error"; message: string }
   /** 每次重新載入編號都不同，讓表單從頭開始。 */
   | { kind: "ready"; type: "bill" | "signal"; loadId: number };
+
+function createSignalValues({ room, expectedTotal, questions }: EditRoomDto): SignalRoomValues {
+  return {
+    name: room.name,
+    expectedTotal,
+    questions: questions.map((question) => createQuestionDraftFromRoom(question, expectedTotal)),
+  };
+}
 
 /** 房主編輯已經建好的房間，畫面和建房時一樣。 */
 export function RoomEditScreen({ code: rawCode }: { code: string }) {
@@ -95,13 +105,7 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
           createBillDraftFromRoom(data, data.bill),
       );
     } else {
-      signalForm.reset({
-        name: data.room.name,
-        expectedTotal: data.expectedTotal,
-        questions: data.questions.map((question) =>
-          createQuestionDraftFromRoom(question, data.expectedTotal),
-        ),
-      });
+      signalForm.reset(createSignalValues(data));
     }
     setState({ kind: "ready", type: data.room.type, loadId: Date.now() });
   });
@@ -145,21 +149,30 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
     router.replace(managePath(code, ownerKey), { transitionTypes: ["nav-back"] });
   };
 
-  /** 編輯到一半有人投票或改了認領，換成最新的，其他改過的留著，就能再存一次。 */
-  const refreshFromRoom = async () => {
+  /**
+   * 編輯到一半有人投票或改了認領，換成最新的，其他改過的留著，就能再存一次。
+   * 草稿裡有別的裝置刪掉的東西時存不進去，整份換成房間現在的內容，回傳 true。
+   */
+  const refreshFromRoom = async (): Promise<boolean> => {
     const res = await fetchEditRoom(code, ownerKey);
     if (!res.ok) {
-      return;
+      return false;
     }
     const { bill, questions, expectedTotal } = res.data;
     if (bill) {
-      store.set((prev) => refreshBillDraft(prev, res.data, bill) ?? prev);
-      return;
+      const refreshed = refreshBillDraft(store.get(), res.data, bill);
+      store.set(refreshed ?? createBillDraftFromRoom(res.data, bill));
+      return refreshed === null;
+    }
+    if (hasGoneEntry(signalForm.values.questions, questions)) {
+      signalForm.reset(createSignalValues(res.data));
+      return true;
     }
     signalForm.setValues((prev) => ({
       ...prev,
       questions: restoreLockedQuestions(prev.questions, questions, expectedTotal),
     }));
+    return false;
   };
 
   const save = async (payload: EditRoomPayload): Promise<string | null> => {
@@ -171,8 +184,10 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
         return null;
       }
       setRepay(null);
-      if (res.error === "question_locked" || res.error === "conflict") {
-        await refreshFromRoom();
+      if (["question_locked", "conflict", "gone"].includes(res.error)) {
+        if (await refreshFromRoom()) {
+          return ROOM_REPLACED_MESSAGE;
+        }
       }
       return res.message;
     }

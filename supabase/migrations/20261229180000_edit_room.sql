@@ -93,30 +93,35 @@ begin
     raise exception 'too many items or questions' using errcode = '23514';
   end if;
 
-  -- 帶著 id 的都要屬於這間房，而且不能重複
+  -- 帶著 id 的不能重複
   if exists (
     select 1 from (
-      select e ->> 'id' as id, count(*) as uses from jsonb_array_elements(p_members) as t(e) group by 1
+      select 1 as kind, e ->> 'id' as id from jsonb_array_elements(p_members) as t(e)
+      union all select 2, e ->> 'id' from jsonb_array_elements(p_items) as t(e)
+      union all select 3, e ->> 'id' from jsonb_array_elements(p_questions) as t(e)
     ) as wanted
-    where wanted.id is not null and (wanted.uses > 1 or not exists (
-      select 1 from public.members m where m.room_id = p_room_id and m.id::text = wanted.id
-    ))
-  ) or exists (
-    select 1 from (
-      select e ->> 'id' as id, count(*) as uses from jsonb_array_elements(p_items) as t(e) group by 1
-    ) as wanted
-    where wanted.id is not null and (wanted.uses > 1 or not exists (
-      select 1 from public.items i where i.room_id = p_room_id and i.id::text = wanted.id
-    ))
-  ) or exists (
-    select 1 from (
-      select e ->> 'id' as id, count(*) as uses from jsonb_array_elements(p_questions) as t(e) group by 1
-    ) as wanted
-    where wanted.id is not null and (wanted.uses > 1 or not exists (
-      select 1 from public.questions q where q.room_id = p_room_id and q.id::text = wanted.id
-    ))
+    where wanted.id is not null
+    group by wanted.kind, wanted.id
+    having count(*) > 1
   ) then
-    raise exception 'unknown or duplicate id' using errcode = '23514';
+    raise exception 'duplicate id' using errcode = '23514';
+  end if;
+
+  -- 帶著 id 卻不在這間房裡，代表別台裝置刪掉了
+  if exists (
+    select 1 from jsonb_array_elements(p_members) as t(e)
+    where e ->> 'id' is not null and not exists (
+      select 1 from public.members m where m.room_id = p_room_id and m.id::text = e ->> 'id')
+  ) or exists (
+    select 1 from jsonb_array_elements(p_items) as t(e)
+    where e ->> 'id' is not null and not exists (
+      select 1 from public.items i where i.room_id = p_room_id and i.id::text = e ->> 'id')
+  ) or exists (
+    select 1 from jsonb_array_elements(p_questions) as t(e)
+    where e ->> 'id' is not null and not exists (
+      select 1 from public.questions q where q.room_id = p_room_id and q.id::text = e ->> 'id')
+  ) then
+    return 'gone';
   end if;
 
   -- 還沒揭曉的題目，投過的票不能比改完的人數多

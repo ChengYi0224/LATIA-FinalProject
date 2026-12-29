@@ -167,6 +167,15 @@ describe("PUT /api/rooms/[code]/manage/edit", () => {
       (await put({ type: "signal", name: "x", expectedTotal: 3, questions: [{ text: "a", requiredVotes: 1 }] })).status,
     ).toBe(400);
     expect((await put(makeBody(), "wrong-key")).status).toBe(403);
+    const { members, items } = makeBody();
+    const question = { id: Q1, text: "題目1", requiredVotes: 2 };
+    for (const twice of [
+      { members: [members[0], { ...members[0], name: "丁" }, members[2]] },
+      { items: [items[0], items[0]] },
+      { questions: [question, question] },
+    ]) {
+      expect((await put(makeBody(300, twice))).status).toBe(400);
+    }
     expect(mocks.updateRoom).not.toHaveBeenCalled();
   });
 
@@ -247,7 +256,7 @@ describe("PUT /api/rooms/[code]/manage/edit", () => {
     expect(mocks.updateRoom).toHaveBeenCalledTimes(5);
   });
 
-  it.each(["room_closed", "too_many_votes", "question_locked"] as const)(
+  it.each(["room_closed", "too_many_votes", "question_locked", "gone"] as const)(
     "資料庫回 %s 時回 409",
     async (reason) => {
       reply({ ok: false, reason });

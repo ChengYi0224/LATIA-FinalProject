@@ -14,6 +14,7 @@ import {
   createQuestionDraftFromRoom,
   restoreLockedQuestions,
   getSavedId,
+  hasGoneEntry,
   validateSignalDraft,
   type QuestionDraft,
   type SignalFieldErrors,
@@ -1077,11 +1078,12 @@ export function refreshBillDraft(
   { questions, expectedTotal }: EditRoomDto,
   bill: PublicBillDto,
 ): BillDraft | null {
-  const roomIds = new Set(
-    [...bill.members, ...bill.items, ...questions].map((entry) => entry.id),
-  );
-  const isGone = ({ id }: { id: string }) => getSavedId(id).id !== undefined && !roomIds.has(id);
-  if ([...draft.members, ...draft.items, ...draft.questions].some(isGone)) {
+  if (
+    hasGoneEntry(
+      [...draft.members, ...draft.items, ...draft.questions],
+      [...bill.members, ...bill.items, ...questions],
+    )
+  ) {
     return null;
   }
 

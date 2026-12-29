@@ -37,6 +37,7 @@ export type DbMutationFailure =
   | "amount_changed"
   | "too_many_votes"
   | "question_locked"
+  | "gone"
   | "stale"
   | "conflict"
   | "invalid_input"
