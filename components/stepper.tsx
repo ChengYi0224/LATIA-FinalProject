@@ -9,6 +9,9 @@ interface StepperProps {
   max?: number;
   step?: number;
   editable?: boolean;
+  /** 一次改好幾個、原本各不相同時顯示「—」，沒去動就不變。 */
+  mixed?: boolean;
+  disabled?: boolean;
   suffix?: string;
   ariaLabel: string;
   onChange: (value: number) => void;
@@ -21,6 +24,8 @@ export function Stepper({
   max = 99,
   step = 1,
   editable = false,
+  mixed = false,
+  disabled = false,
   suffix,
   ariaLabel,
   onChange,
@@ -61,7 +66,7 @@ export function Stepper({
       <button
         type="button"
         onClick={decrement}
-        disabled={value <= min}
+        disabled={disabled || value <= min}
         aria-label={`減少${ariaLabel}`}
         className="flex h-[34px] w-[36px] items-center justify-center rounded-[var(--r-sm)] text-[var(--muted)] transition-all duration-150 hover:bg-[var(--control-hover)] hover:text-[var(--text)] active:scale-90 disabled:opacity-35 disabled:hover:bg-transparent"
       >
@@ -72,9 +77,10 @@ export function Stepper({
           type="text"
           inputMode="numeric"
           aria-label={ariaLabel}
-          value={draft ?? String(value)}
+          disabled={disabled}
+          value={draft ?? (mixed ? "—" : String(value))}
           onFocus={(event) => {
-            setDraft(String(value));
+            setDraft(mixed ? "" : String(value));
             event.currentTarget.select();
           }}
           onChange={(event) => {
@@ -113,7 +119,7 @@ export function Stepper({
       <button
         type="button"
         onClick={increment}
-        disabled={value >= max}
+        disabled={disabled || value >= max}
         aria-label={`增加${ariaLabel}`}
         className="flex h-[34px] w-[36px] items-center justify-center rounded-[var(--r-sm)] text-[var(--muted)] transition-all duration-150 hover:bg-[var(--control-hover)] hover:text-[var(--text)] active:scale-90 disabled:opacity-35 disabled:hover:bg-transparent"
       >

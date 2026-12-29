@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   BillDataRecord,
   BillQueryResult,
+  ClaimItemsResult,
   CloseRoomResult,
+  MarkMemberPaidResult,
   MemberRecord,
   UpdateMemberPaidResult,
 } from "@/lib/db/bill";
@@ -36,6 +38,10 @@ const state = vi.hoisted(() => ({
   bills: new Map<string, BillDataRecord>(),
   members: new Map<string, MemberRecord>(),
   questionStatus: "voting" as "voting" | "revealed",
+  claimResult: { ok: true } as ClaimItemsResult,
+  /** 讀完帳單、寫入之前發生的事，每次取一個。 */
+  beforeMark: [] as Array<() => void>,
+  version: 0,
 }));
 
 vi.mock("@/lib/db/vote", () => ({
@@ -123,18 +129,40 @@ vi.mock("@/lib/db/bill", () => ({
       return { ok: true, member: { ...member } };
     },
   ),
+  getBillFingerprint: vi.fn(async () => ({ ok: true as const, fingerprint: `v${state.version}` })),
+  markMemberPaid: vi.fn(
+    async (roomId: string, memberId: string, fingerprint: string): Promise<MarkMemberPaidResult> => {
+      state.beforeMark.shift()?.();
+      const member = state.members.get(memberId);
+      if (!member || member.roomId !== roomId) {
+        return { ok: false, reason: "not_found" };
+      }
+      if (fingerprint !== `v${state.version}`) {
+        return { ok: false, reason: "stale" };
+      }
+      member.paidAt ??= "2026-12-20T13:05:00.000Z";
+      return { ok: true, paidAt: member.paidAt };
+    },
+  ),
+  claimItems: vi.fn(async (): Promise<ClaimItemsResult> => state.claimResult),
 }));
 
 import { POST as postClose } from "@/app/api/rooms/[code]/manage/close/route";
 import { PATCH as patchMember } from "@/app/api/rooms/[code]/manage/members/[id]/route";
 import { GET as getManage } from "@/app/api/rooms/[code]/manage/route";
 import { GET as getRoom } from "@/app/api/rooms/[code]/route";
+import { PUT as putClaims } from "@/app/api/rooms/[code]/members/[id]/claims/route";
+import { claimItems } from "@/lib/db/bill";
 
 beforeEach(() => {
   state.rooms.clear();
   state.bills.clear();
   state.members.clear();
   state.questionStatus = "voting";
+  state.claimResult = { ok: true };
+  state.beforeMark = [];
+  state.version = 0;
+  vi.mocked(claimItems).mockClear();
 
   state.rooms.set(BILL_ROOM_ID, {
     id: BILL_ROOM_ID,
@@ -194,6 +222,8 @@ beforeEach(() => {
         price: 180,
         splitMode: "ratio",
         sortOrder: 0,
+        claimable: false,
+        quantity: 1,
       },
     ],
     shares: [
@@ -244,6 +274,8 @@ describe("GET /api/rooms/[code] 分帳擴充", () => {
         splitMode: "ratio",
         shares: { [M_A]: 120, [M_B]: 30, [M_C]: 30 },
         weights: { [M_A]: 4, [M_B]: 1, [M_C]: 1 },
+        claimable: false,
+        quantity: 1,
       },
     ]);
   });
@@ -271,7 +303,7 @@ describe("GET /api/rooms/[code] 分帳擴充", () => {
       payerMemberId: M_A,
       members: [mA, mB, mC],
       items: [
-        { id: I_DRINKS, roomId: BILL_ROOM_ID, name: "鍋底", price: 100, splitMode: "equal", sortOrder: 0 },
+        { id: I_DRINKS, roomId: BILL_ROOM_ID, name: "鍋底", price: 100, splitMode: "equal", sortOrder: 0, claimable: false, quantity: 1 },
       ],
       shares: [
         { itemId: I_DRINKS, memberId: M_A, weight: 1 },
@@ -516,6 +548,58 @@ describe("PATCH /api/rooms/[code]/manage/members/[id]", () => {
     expect((await unpaidRes.json()).paidAt).toBeNull();
   });
 
+  it("勾「已收到」時金額和房主看到的不同，就不勾並回 409", async () => {
+    const mark = (amount: number) =>
+      patchMember(
+        new Request("http://localhost/member", {
+          method: "PATCH",
+          headers: { "x-owner-key": OWNER_KEY },
+          body: JSON.stringify({ paid: true, amount }),
+        }),
+        { params: Promise.resolve({ code: "B2MMAA", id: M_B }) },
+      );
+    const changed = await mark(999);
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toEqual({ error: "amount_changed" });
+    expect(state.members.get(M_B)?.paidAt).toBeNull();
+
+    expect((await mark(33)).status).toBe(200);
+    const paidAt = state.members.get(M_B)?.paidAt;
+    expect(paidAt).not.toBeNull();
+
+    // 另一個裝置還停在舊的金額，不能把已經勾好的取消
+    expect((await mark(999)).status).toBe(409);
+    expect(state.members.get(M_B)?.paidAt).toBe(paidAt);
+    expect((await mark(33)).status).toBe(200);
+  });
+
+  it("讀完帳單才有人改認領：金額沒變就照勾，變了就不勾", async () => {
+    const mark = () =>
+      patchMember(
+        new Request("http://localhost/member", {
+          method: "PATCH",
+          headers: { "x-owner-key": OWNER_KEY },
+          body: JSON.stringify({ paid: true, amount: 33 }),
+        }),
+        { params: Promise.resolve({ code: "B2MMAA", id: M_B }) },
+      );
+    state.beforeMark = [
+      () => {
+        state.version += 1;
+        state.bills.get(BILL_ROOM_ID)!.items[0].price *= 2;
+      },
+    ];
+    const changed = await mark();
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toEqual({ error: "amount_changed" });
+    expect(state.members.get(M_B)?.paidAt).toBeNull();
+
+    state.bills.get(BILL_ROOM_ID)!.items[0].price /= 2;
+    state.beforeMark = [() => (state.version += 1)];
+    expect((await mark()).status).toBe(200);
+    expect(state.members.get(M_B)?.paidAt).not.toBeNull();
+  });
+
   it("沒權限回 403、格式錯誤回 400、不存在或跨房成員回 404", async () => {
     const noKey = await patchMember(
       new Request("http://localhost/member", {
@@ -617,5 +701,122 @@ describe("PATCH /api/rooms/[code]/manage/members/[id]", () => {
       { params: Promise.resolve({ code: "ZZZZZZ", id: M_B }) },
     );
     expect(missingRoom.status).toBe(404);
+  });
+});
+
+describe("PUT /api/rooms/[code]/members/[id]/claims", () => {
+  const put = (
+    body: unknown,
+    { code = "B2MMAA", id = M_B, headers = {} as Record<string, string> } = {},
+  ) =>
+    putClaims(
+      new Request("http://localhost/claims", {
+        method: "PUT",
+        headers,
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ code, id }) },
+    );
+
+  it("認領成功，只把網址上的房間和成員交給資料庫", async () => {
+    const res = await put({ claims: [{ itemId: I_DRINKS, count: 2 }] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "ok" });
+    expect(claimItems).toHaveBeenCalledWith(BILL_ROOM_ID, M_B, [{ itemId: I_DRINKS, count: 2 }]);
+  });
+
+  it("沒有改也可以送，0 是取消那一個", async () => {
+    const cancel = [{ itemId: I_DRINKS, count: 0 }];
+    expect((await put({ claims: cancel })).status).toBe(200);
+    expect(claimItems).toHaveBeenCalledWith(BILL_ROOM_ID, M_B, cancel);
+    expect((await put({ claims: [] })).status).toBe(200);
+    expect(claimItems).toHaveBeenCalledWith(BILL_ROOM_ID, M_B, []);
+  });
+
+  it("內容不對回 400，不碰資料庫", async () => {
+    for (const body of [
+      "{",
+      {},
+      { claims: "x" },
+      { claims: [{ itemId: "不是編號", count: 1 }] },
+      { claims: [{ itemId: I_DRINKS }] },
+      ...[-1, 1.5, 100, "2"].map((count) => ({ claims: [{ itemId: I_DRINKS, count }] })),
+      { claims: Array(2).fill({ itemId: I_DRINKS, count: 1 }) },
+      { claims: [], memberId: M_A },
+    ]) {
+      expect((await put(body)).status).toBe(400);
+    }
+    expect(claimItems).not.toHaveBeenCalled();
+  });
+
+  it("別的網站代送回 403，不碰資料庫", async () => {
+    const res = await put({ claims: [] }, { headers: { "sec-fetch-site": "cross-site" } });
+    expect(res.status).toBe(403);
+    expect(claimItems).not.toHaveBeenCalled();
+  });
+
+  it("房間或成員不存在回 404", async () => {
+    expect((await put({ claims: [] }, { code: "ZZZZZZ" })).status).toBe(404);
+    expect((await put({ claims: [] }, { id: "abc" })).status).toBe(404);
+    state.claimResult = { ok: false, reason: "not_found" };
+    expect((await put({ claims: [] }, { id: M_OTHER })).status).toBe(404);
+  });
+
+  it("房間已關閉或已收到款項回 409", async () => {
+    for (const reason of ["room_closed", "claim_locked"] as const) {
+      state.claimResult = { ok: false, reason };
+      const res = await put({ claims: [] });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: reason });
+    }
+  });
+});
+
+describe("讓大家認領的帳單", () => {
+  const load = async (weights: Record<string, number>, price = 100, quantity = 1) => {
+    const bill = state.bills.get(BILL_ROOM_ID)!;
+    state.bills.set(BILL_ROOM_ID, {
+      ...bill,
+      serviceFeePct: 0,
+      items: [
+        { id: I_DRINKS, roomId: BILL_ROOM_ID, name: "飲料", price, splitMode: "ratio", sortOrder: 0, claimable: true, quantity },
+      ],
+      shares: [M_A, M_B, M_C].map((memberId) => ({
+        itemId: I_DRINKS,
+        memberId,
+        weight: weights[memberId] ?? 0,
+      })),
+    });
+    const res = await getRoom(new Request("http://localhost/room"), {
+      params: Promise.resolve({ code: "B2MMAA" }),
+    });
+    expect(res.status).toBe(200);
+    const { bill: dto } = await res.json();
+    return {
+      item: dto.items[0],
+      amounts: dto.members.map((m: { amount: number }) => m.amount),
+    };
+  };
+
+  it("沒有人認領時先算付款人的", async () => {
+    const { item, amounts } = await load({});
+    expect(amounts).toEqual([100, 0, 0]);
+    expect(item.claimable).toBe(true);
+    expect(item.shares[M_A]).toBe(100);
+    expect(Object.values(item.weights)).toEqual([0, 0, 0]);
+  });
+
+  it("一個人認領就全部算他的，兩個人認領就平分", async () => {
+    expect((await load({ [M_B]: 1 })).amounts).toEqual([0, 100, 0]);
+    expect((await load({ [M_B]: 1, [M_C]: 1 })).amounts).toEqual([0, 50, 50]);
+  });
+
+  it("各自認領幾個就付幾個，剩下的先算付款人的", async () => {
+    const some = await load({ [M_B]: 2, [M_C]: 1 }, 240, 6);
+    expect(some.amounts).toEqual([120, 80, 40]);
+    expect(some.item.quantity).toBe(6);
+    expect((await load({ [M_A]: 1, [M_B]: 2 }, 240, 6)).amounts).toEqual([160, 80, 0]);
+    // 選的總數比數量多，照各自的個數分
+    expect((await load({ [M_B]: 6, [M_C]: 2 }, 240, 6)).amounts).toEqual([0, 180, 60]);
   });
 });

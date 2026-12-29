@@ -37,6 +37,20 @@ describe("收據匯入解析與驗證", () => {
     });
   });
 
+  it("帶入收據上的數量，看不懂的數量當成沒寫", () => {
+    const quantities = [6, 0, 1.5, 100, "2"];
+    const res = parseReceiptInput(
+      JSON.stringify(quantities.map((quantity) => ({ name: "啤酒", price: 240, quantity }))),
+    );
+    expect(res.ok && res.items.map((item) => item.quantity)).toEqual([
+      6,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("品項加總與收據總額不同時標記 totalMismatch", () => {
     const res = parseReceiptInput(
       JSON.stringify({
@@ -138,6 +152,18 @@ describe("收據匯入解析與驗證", () => {
     if (csvRes.ok) {
       expect(csvRes.receiptTotal).toBe(130000);
       expect(csvRes.totalMismatch).toBe(false);
+    }
+  });
+
+  it("CSV 第三欄是數量，價格寫成 1,200 不會被當成數量", () => {
+    const res = parseReceiptInput("品項,價格,數量\n啤酒,240,6\n鍋底,300,\n總計,540,\n");
+    expect(res).toMatchObject({
+      ok: true,
+      receiptTotal: 540,
+      items: [{ name: "啤酒", price: 240, quantity: 6 }, { name: "鍋底", price: 300 }],
+    });
+    for (const price of ["1,200", "1,050"]) {
+      expect(parseReceiptInput(`合菜,${price}\n`)).toMatchObject({ ok: false, line: 1 });
     }
   });
 

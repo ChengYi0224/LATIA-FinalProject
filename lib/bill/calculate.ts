@@ -2,6 +2,10 @@ export interface BillItemInput {
   id: string;
   price: number;
   shares: ReadonlyArray<{ memberId: string; weight: number }>;
+  /** 讓大家認領的品項，weight 是各自認領幾個。還沒有人認領的先算付款人的。 */
+  claimable?: boolean;
+  /** 讓大家認領的品項數量，省略時是 1。 */
+  quantity?: number;
 }
 
 export interface CalculateBillInput {
@@ -162,6 +166,15 @@ export function calculateBill(input: CalculateBillInput): BillCalculationResult 
       }
       weightByMember.set(share.memberId, share.weight);
       totalWeight += share.weight;
+    }
+
+    const unclaimed = item.claimable ? (item.quantity ?? 1) - totalWeight : 0;
+    if (unclaimed > 0 && payerMemberId !== null && memberSet.has(payerMemberId)) {
+      weightByMember.set(
+        payerMemberId,
+        (weightByMember.get(payerMemberId) ?? 0) + unclaimed,
+      );
+      totalWeight += unclaimed;
     }
 
     if (totalWeight <= 0) {

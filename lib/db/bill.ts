@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { mapPgErrorCode } from "@/lib/db/errors";
+import { mapDbResultString, mapPgErrorCode } from "@/lib/db/errors";
 import { getServiceRoleClient } from "@/lib/db/supabase";
 import type {
   DbErrorResult,
@@ -31,6 +31,8 @@ export interface ItemRecord {
   price: number;
   splitMode: SplitMode;
   sortOrder: number;
+  claimable: boolean;
+  quantity: number;
 }
 
 export interface BillDataRecord {
@@ -53,6 +55,20 @@ export type CloseRoomResult =
 
 export type UpdateMemberPaidResult =
   | { ok: true; member: MemberRecord }
+  | { ok: false; reason: DbMutationFailure };
+
+export type MarkMemberPaidResult =
+  | { ok: true; paidAt: string }
+  | { ok: false; reason: DbMutationFailure | "stale" };
+
+/** 認領某個品項幾個。 */
+export interface ItemClaim {
+  itemId: string;
+  count: number;
+}
+
+export type ClaimItemsResult =
+  | { ok: true }
   | { ok: false; reason: DbMutationFailure };
 
 export interface CreateRoomQuestionInput {
@@ -78,6 +94,8 @@ export interface CreateRoomInput {
     price: number;
     splitMode: SplitMode;
     weights: number[];
+    claimable?: boolean;
+    quantity?: number;
   }>;
   questions: CreateRoomQuestionInput[];
 }
@@ -96,6 +114,19 @@ export interface BillDb {
     memberId: string,
     paid: boolean,
   ): Promise<UpdateMemberPaidResult>;
+  getBillFingerprint(
+    roomId: string,
+  ): Promise<{ ok: true; fingerprint: string } | DbErrorResult>;
+  markMemberPaid(
+    roomId: string,
+    memberId: string,
+    fingerprint: string,
+  ): Promise<MarkMemberPaidResult>;
+  claimItems(
+    roomId: string,
+    memberId: string,
+    claims: ItemClaim[],
+  ): Promise<ClaimItemsResult>;
 }
 
 interface RoomBillRow {
@@ -120,6 +151,8 @@ interface ItemRow {
   price: number;
   split_mode: SplitMode;
   sort_order: number;
+  claimable: boolean;
+  quantity: number;
 }
 
 interface ItemShareRow {
@@ -155,6 +188,8 @@ function toItemRecord(row: ItemRow): ItemRecord {
     price: row.price,
     splitMode: row.split_mode,
     sortOrder: row.sort_order,
+    claimable: Boolean(row.claimable),
+    quantity: row.quantity,
   };
 }
 
@@ -187,6 +222,8 @@ export function createBillDb(client?: SupabaseClient): BillDb {
         price: item.price,
         split_mode: item.splitMode,
         weights: item.weights,
+        claimable: Boolean(item.claimable),
+        quantity: item.quantity ?? 1,
       })),
       p_questions: input.questions.map((question) => ({
         template_id: question.templateId ?? null,
@@ -246,7 +283,7 @@ export function createBillDb(client?: SupabaseClient): BillDb {
         .returns<MemberRow[]>(),
       supabase
         .from("items")
-        .select("id, room_id, name, price, split_mode, sort_order")
+        .select("id, room_id, name, price, split_mode, sort_order, claimable, quantity")
         .eq("room_id", roomId)
         .order("sort_order", { ascending: true })
         .returns<ItemRow[]>(),
@@ -392,12 +429,79 @@ export function createBillDb(client?: SupabaseClient): BillDb {
     return { ok: true, member: toMemberRecord(data) };
   }
 
+  /** 決定每個人金額的內容的指紋。要在讀帳單之前拿。 */
+  async function getBillFingerprint(
+    roomId: string,
+  ): Promise<{ ok: true; fingerprint: string } | DbErrorResult> {
+    const { data, error } = await resolveClient().rpc("bill_fingerprint", {
+      p_room_id: roomId,
+    });
+    if (error) {
+      logDbError("bill_fingerprint", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+    return { ok: true, fingerprint: String(data) };
+  }
+
+  /** 勾「已收到」。拿指紋之後帳單有變動就回 stale，不寫入。 */
+  async function markMemberPaid(
+    roomId: string,
+    memberId: string,
+    fingerprint: string,
+  ): Promise<MarkMemberPaidResult> {
+    const { data, error } = await resolveClient().rpc("mark_member_paid", {
+      p_room_id: roomId,
+      p_member_id: memberId,
+      p_fingerprint: fingerprint,
+    });
+    if (error) {
+      logDbError("mark_member_paid", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+    const result = data as { status: string; paid_at?: string };
+    if (result.status === "ok" && result.paid_at) {
+      return { ok: true, paidAt: result.paid_at };
+    }
+    return {
+      ok: false,
+      reason:
+        result.status === "stale" || result.status === "not_found"
+          ? result.status
+          : "internal_error",
+    };
+  }
+
+  /** 改這個成員在這些品項各認領幾個，沒列出來的不變。由資料庫函式一次檢查完再寫入。 */
+  async function claimItems(
+    roomId: string,
+    memberId: string,
+    claims: ItemClaim[],
+  ): Promise<ClaimItemsResult> {
+    const { data, error } = await resolveClient().rpc("claim_items", {
+      p_room_id: roomId,
+      p_member_id: memberId,
+      p_item_ids: claims.map((claim) => claim.itemId),
+      p_counts: claims.map((claim) => claim.count),
+    });
+
+    if (error) {
+      logDbError("claim_items", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+
+    const mapped = mapDbResultString(String(data));
+    return mapped === "ok" ? { ok: true } : { ok: false, reason: mapped };
+  }
+
   return {
     createRoom,
     takeRoomQuota,
     getBillByRoom,
     closeRoom,
     setMemberPaid,
+    getBillFingerprint,
+    markMemberPaid,
+    claimItems,
   };
 }
 
@@ -408,3 +512,6 @@ export const takeRoomQuota = defaultBillDb.takeRoomQuota;
 export const getBillByRoom = defaultBillDb.getBillByRoom;
 export const closeRoom = defaultBillDb.closeRoom;
 export const setMemberPaid = defaultBillDb.setMemberPaid;
+export const getBillFingerprint = defaultBillDb.getBillFingerprint;
+export const markMemberPaid = defaultBillDb.markMemberPaid;
+export const claimItems = defaultBillDb.claimItems;

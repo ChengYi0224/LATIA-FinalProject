@@ -7,9 +7,12 @@ import { Banner } from "@/components/banner";
 import { BillItemsTable, BillPaymentInfo } from "@/components/bill-view";
 import {
   castVote,
+  claimItems,
   fetchRoom,
+  type ItemClaim,
   type RoomResponseDto,
 } from "@/components/client/api";
+import { canClaimItems } from "@/components/client/claims";
 import { useRoomRevealSync } from "@/components/client/realtime";
 import { keepLocalVotes } from "@/components/client/room-votes";
 import {
@@ -18,6 +21,7 @@ import {
   readSelectedMember,
   saveSelectedMember,
 } from "@/components/client/storage";
+import { ClaimPicker } from "@/components/claim-picker";
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { CheckIcon } from "@/components/icons";
@@ -28,6 +32,30 @@ import type { VoteAnswer } from "@/lib/validation/vote";
 
 interface RoomScreenProps {
   code: string;
+}
+
+/** 分帳房間的畫面：選身分、認領品項、帳單。 */
+type BillView = "pick" | "claim" | "bill";
+
+interface BillHistoryState {
+  billView?: BillView;
+  /** 這一頁是從這個畫面換過來的，退回去還在房間裡。 */
+  pushed?: boolean;
+  /** 從帳單頁進來改認領的，改完退回原本那一頁。 */
+  fromBill?: boolean;
+}
+
+function readHistoryState(): BillHistoryState {
+  return (window.history.state as BillHistoryState | null) ?? {};
+}
+
+/** 在瀏覽器紀錄留下目前的畫面，手機返回鍵才回得到上一個。 */
+function pushBillView(current: BillView, next: BillView): void {
+  window.history.replaceState({ ...window.history.state, billView: current }, "");
+  window.history.pushState(
+    { billView: next, pushed: true, fromBill: current === "bill" },
+    "",
+  );
 }
 
 type LoadState =
@@ -47,11 +75,15 @@ export function RoomScreen({ code }: RoomScreenProps) {
   );
   const [busyQuestionIds, setBusyQuestionIds] = useState<Record<string, boolean>>({});
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
-  const [showingPicker, setShowingPicker] = useState(false);
+  const [billView, setBillView] = useState<BillView>("bill");
+  const [claiming, setClaiming] = useState(false);
   // 貓只需要知道投了哪一題，不給牠答案
   const [lastVote, setLastVote] = useState({ questionId: "", count: 0 });
   const selectedMemberIdRef = useRef<string | null>(null);
   const roleInitializedRef = useRef(false);
+  const loadSeqRef = useRef({ started: 0, applied: 0 });
+  /** 已經在退回帳單了，不要再退一次。 */
+  const leavingClaimRef = useRef(false);
   const localVotesRef = useRef(new Map<string, VoteAnswer>());
 
   useEffect(() => {
@@ -69,7 +101,13 @@ export function RoomScreen({ code }: RoomScreenProps) {
         return;
       }
 
+      const seq = ++loadSeqRef.current.started;
       const res = await fetchRoom(normalizedCode, token);
+      // 比較早送出的查詢比較晚回來，不能蓋掉剛存好的認領
+      if (seq < loadSeqRef.current.applied) {
+        return;
+      }
+      loadSeqRef.current.applied = seq;
       if (!res.ok) {
         if (res.status === 404) {
           setState({ kind: "not_found" });
@@ -95,13 +133,19 @@ export function RoomScreen({ code }: RoomScreenProps) {
         if (!roleInitializedRef.current) {
           roleInitializedRef.current = true;
           setSelectedMemberId(validStored);
-          setShowingPicker(validStored === null);
+          setBillView(
+            validStored === null
+              ? "pick"
+              : readHistoryState().billView === "claim"
+                ? "claim"
+                : "bill",
+          );
         } else if (
           selectedMemberIdRef.current &&
           !members.some((member) => member.id === selectedMemberIdRef.current)
         ) {
           setSelectedMemberId(null);
-          setShowingPicker(true);
+          setBillView("pick");
         }
       }
       setState({
@@ -117,11 +161,10 @@ export function RoomScreen({ code }: RoomScreenProps) {
 
   useEffect(() => {
     const handlePopState = (event: PopStateEvent) => {
-      const billView = (event.state as { billView?: string } | null)?.billView;
-      if (billView === "pick") {
-        setShowingPicker(true);
-      } else if (billView === "bill") {
-        setShowingPicker(false);
+      leavingClaimRef.current = false;
+      const view = (event.state as BillHistoryState | null)?.billView;
+      if (view) {
+        setBillView(view);
       }
     };
     window.addEventListener("popstate", handlePopState);
@@ -168,25 +211,81 @@ export function RoomScreen({ code }: RoomScreenProps) {
   const handleSelectMember = (memberId: string) => {
     saveSelectedMember(normalizedCode, memberId);
     setSelectedMemberId(memberId);
-    if (typeof window !== "undefined") {
-      const currentState = window.history.state as { billView?: string } | null;
-      if (currentState?.billView !== "pick") {
-        window.history.replaceState({ ...currentState, billView: "pick" }, "");
-      }
-      window.history.pushState({ billView: "bill" }, "");
-    }
-    setShowingPicker(false);
+    const bill = state.kind === "ready" ? state.data.bill : undefined;
+    const member = bill?.members.find((entry) => entry.id === memberId);
+    const next =
+      bill && member && canClaimItems(bill, member, isRoomOpen) ? "claim" : "bill";
+    pushBillView("pick", next);
+    setBillView(next);
   };
 
-  const handleBackToPicker = () => {
+  const handleClaim = async (memberId: string, claims: ItemClaim[]) => {
+    if (claiming) {
+      return;
+    }
+    setClaiming(true);
+    const res = await claimItems(normalizedCode, memberId, claims);
+    await loadRoom(voteToken);
+    setClaiming(false);
+    if (!res.ok) {
+      showToast(res.message);
+      return;
+    }
+    // 儲存的時候已經退回去，或換了身分，就留在他現在的畫面
     if (
-      typeof window !== "undefined" &&
-      (window.history.state as { billView?: string } | null)?.billView === "bill"
+      readHistoryState().billView !== "claim" ||
+      selectedMemberIdRef.current !== memberId
     ) {
+      return;
+    }
+    if (readHistoryState().fromBill) {
+      leavingClaimRef.current = true;
       window.history.back();
       return;
     }
-    setShowingPicker(true);
+    pushBillView("claim", "bill");
+    setBillView("bill");
+  };
+
+  const claimEnded =
+    state.kind === "ready" &&
+    billView === "claim" &&
+    !claiming &&
+    state.data.bill !== undefined &&
+    state.data.bill.members.some(
+      (member) =>
+        member.id === selectedMemberId && !canClaimItems(state.data.bill!, member, isRoomOpen),
+    );
+
+  // 停在「我的品項」時房主勾了已收到，或關了房間，畫面會變成帳單。瀏覽器紀錄也要跟著換，
+  // 不然按上一頁會退到同樣的帳單，看起來像沒反應
+  useEffect(() => {
+    if (!claimEnded || leavingClaimRef.current || readHistoryState().billView !== "claim") {
+      return;
+    }
+    if (readHistoryState().fromBill) {
+      leavingClaimRef.current = true;
+      window.history.back();
+      return;
+    }
+    window.history.replaceState({ ...window.history.state, billView: "bill" }, "");
+    const timer = window.setTimeout(() => setBillView("bill"), 0);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [claimEnded]);
+
+  const handleEditClaims = () => {
+    pushBillView("bill", "claim");
+    setBillView("claim");
+  };
+
+  const handleBackToPicker = () => {
+    if (readHistoryState().pushed) {
+      window.history.back();
+      return;
+    }
+    setBillView("pick");
   };
 
   const handleVote = async (questionId: string, target: VoteAnswer) => {
@@ -335,7 +434,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
       ? (bill.members.find((member) => member.id === selectedMemberId) ?? null)
       : null;
 
-  if (hasBill && bill && (showingPicker || !selectedMember)) {
+  if (hasBill && bill && (billView === "pick" || !selectedMember)) {
     return (
       <div className="relative flex flex-1 flex-col page-enter">
         <EggCat kind="peek" />
@@ -415,6 +514,38 @@ export function RoomScreen({ code }: RoomScreenProps) {
     );
   }
 
+  const canClaim =
+    hasBill && bill && selectedMember
+      ? canClaimItems(bill, selectedMember, !closed)
+      : false;
+
+  if (bill && selectedMember && billView === "claim" && canClaim) {
+    return (
+      <div className="relative flex flex-1 flex-col page-enter">
+        <EggCat kind="peek" />
+        <div className="mb-3 flex items-center justify-between">
+          <BackButton onClick={handleBackToPicker} />
+          <span className="text-[14px] text-[var(--muted)]">{selectedMember.name}</span>
+        </div>
+
+        <h1
+          className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em]"
+          style={{ ["--i" as string]: 0 }}
+        >
+          我的品項
+        </h1>
+
+        <ClaimPicker
+          key={selectedMember.id}
+          bill={bill}
+          member={selectedMember}
+          busy={claiming}
+          onSubmit={(claims) => void handleClaim(selectedMember.id, claims)}
+        />
+      </div>
+    );
+  }
+
   const catQuestionId = (
     questions.find((q) => q.status === "voting" && q.id === lastVote.questionId) ??
     questions.find((q) => q.status === "voting")
@@ -457,7 +588,11 @@ export function RoomScreen({ code }: RoomScreenProps) {
 
       {hasBill && bill && selectedMember ? (
         <div className="stagger-item space-y-7" style={{ ["--i" as string]: 1 }}>
-          <BillItemsTable bill={bill} selectedMember={selectedMember} />
+          <BillItemsTable
+            bill={bill}
+            selectedMember={selectedMember}
+            onClaim={canClaim ? handleEditClaims : undefined}
+          />
           <BillPaymentInfo payment={bill.payment} />
           {paidMembers.length > 0 ? (
             <section aria-label="已收到款項" className="border-t border-[var(--line)] pt-4">

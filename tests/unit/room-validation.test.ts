@@ -335,6 +335,26 @@ describe("建房與付款勾選驗證規則", () => {
     expect(parse("聚餐🍜")).toBe(true);
   });
 
+  it("讓大家認領的品項可以先幫人填，也可以都不填", () => {
+    const parse = (item: Record<string, unknown>) =>
+      createRoomBodySchema.safeParse({
+        type: "bill",
+        name: "聚餐",
+        members: [{ name: "A" }, { name: "B" }],
+        payerIndex: 0,
+        items: [{ name: "飲料", price: 100, splitMode: "ratio", weights: [0, 0], ...item }],
+      }).success;
+    expect(parse({ claimable: true })).toBe(true);
+    expect(parse({ claimable: true, weights: [2, 0], quantity: 6 })).toBe(true);
+    expect(parse({ claimable: true, splitMode: "equal" })).toBe(false);
+    expect(parse({ claimable: true, quantity: 6 })).toBe(true);
+    expect(parse({ claimable: true, quantity: 0 })).toBe(false);
+    expect(parse({ claimable: true, quantity: 100 })).toBe(false);
+    expect(parse({ claimable: "true" })).toBe(false);
+    expect(parse({ claimable: false })).toBe(false);
+    expect(parse({})).toBe(false);
+  });
+
   it("成員付款狀態更新僅接受布林 paid", () => {
     expect(updateMemberPaidBodySchema.safeParse({ paid: true }).success).toBe(true);
     expect(updateMemberPaidBodySchema.safeParse({ paid: false }).success).toBe(true);

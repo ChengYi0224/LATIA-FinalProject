@@ -165,7 +165,11 @@ export function ManageScreen({ code }: ManageScreenProps) {
     await loadRoom();
   };
 
-  const handleToggleMemberPaid = async (memberId: string, nextPaid: boolean) => {
+  const handleToggleMemberPaid = async (
+    memberId: string,
+    nextPaid: boolean,
+    amount: number,
+  ) => {
     if (!ownerKey || busyMemberIds[memberId]) {
       return;
     }
@@ -199,6 +203,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
       memberId,
       ownerKey,
       nextPaid,
+      amount,
     );
 
     setBusyMemberIds((prev) => {
@@ -414,7 +419,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
                           disabled={busy}
                           aria-label={`${member.name} 已收到`}
                           onClick={() =>
-                            void handleToggleMemberPaid(member.id, !isPaid)
+                            void handleToggleMemberPaid(member.id, !isPaid, member.amount)
                           }
                           className="flex min-w-0 items-center gap-2.5 text-left transition-opacity disabled:opacity-50"
                         >

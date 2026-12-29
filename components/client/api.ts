@@ -53,6 +53,10 @@ export interface PublicBillItemDto {
   splitMode: "equal" | "ratio";
   shares: Record<string, number>;
   weights: Record<string, number>;
+  /** 讓大家認領的品項，weights 是每個人認領幾個。 */
+  claimable: boolean;
+  /** 讓大家認領的品項數量。 */
+  quantity: number;
 }
 
 export interface PublicBillDto {
@@ -92,6 +96,16 @@ export interface CreateRoomResponseDto {
 export interface VoteMutationResponseDto {
   status: "ok";
   myAnswer: VoteAnswer | null;
+}
+
+/** 認領某個品項幾個。 */
+export interface ItemClaim {
+  itemId: string;
+  count: number;
+}
+
+export interface ClaimItemsResponseDto {
+  status: "ok";
 }
 
 export interface RevealResponseDto {
@@ -138,6 +152,8 @@ export interface CreateBillRoomItemPayload {
   price: number;
   splitMode: "equal" | "ratio";
   weights: number[];
+  claimable?: boolean;
+  quantity?: number;
 }
 
 export interface CreateBillRoomPayload {
@@ -165,6 +181,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   room_closed: "房間已關閉",
   full: "投票人數已滿",
   not_enough: "至少 3 人投票才能揭曉",
+  claim_locked: "已收到款項，不能改",
+  amount_changed: "金額變了，再看一次",
   too_many_rooms: "這個網路建太多房間了，一小時後再試",
   internal_error: "暫時連不上，晚點再試",
   network_error: "連不上網路",
@@ -289,6 +307,23 @@ export function castVote(
   );
 }
 
+/** 認領不帶投票代號，伺服器才不會知道哪一票是誰投的。 */
+export function claimItems(
+  rawCode: string,
+  memberId: string,
+  claims: ItemClaim[],
+): Promise<ApiResult<ClaimItemsResponseDto>> {
+  const code = normalizeRoomCode(rawCode);
+  return apiFetch<ClaimItemsResponseDto>(
+    `/api/rooms/${encodeURIComponent(code)}/members/${encodeURIComponent(memberId)}/claims`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ claims }),
+    },
+  );
+}
+
 export function fetchManageRoom(
   rawCode: string,
   ownerKey: string,
@@ -345,6 +380,7 @@ export function updateMemberPaid(
   memberId: string,
   ownerKey: string,
   paid: boolean,
+  amount: number,
 ): Promise<ApiResult<UpdateMemberPaidResponseDto>> {
   const code = normalizeRoomCode(rawCode);
   return apiFetch<UpdateMemberPaidResponseDto>(
@@ -355,7 +391,7 @@ export function updateMemberPaid(
         "Content-Type": "application/json",
         "x-owner-key": ownerKey,
       },
-      body: JSON.stringify({ paid }),
+      body: JSON.stringify(paid ? { paid, amount } : { paid }),
     },
   );
 }

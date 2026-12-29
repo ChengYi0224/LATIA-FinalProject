@@ -21,12 +21,12 @@ export function mapPgErrorCode(code: string | undefined): DbMutationFailure {
   }
 }
 
-/** 將投票與揭曉資料庫函式回傳的狀態字串轉為內部失敗原因。 */
+/** 將投票、揭曉與認領資料庫函式回傳的狀態字串轉為內部失敗原因。 */
 export function mapDbResultString(
   result: string,
 ): Exclude<
   DbMutationFailure,
-  "invalid_input" | "forbidden" | "unauthorized" | "conflict"
+  "invalid_input" | "forbidden" | "unauthorized" | "conflict" | "amount_changed"
 > | "ok" {
   switch (result) {
     case "ok":
@@ -36,6 +36,7 @@ export function mapDbResultString(
     case "room_closed":
     case "full":
     case "not_enough":
+    case "claim_locked":
       return result;
     default:
       return "internal_error";
@@ -57,6 +58,10 @@ export function mapDbFailureToHttp(reason: DbMutationFailure): HttpErrorDescript
       return { status: 409, error: "full" };
     case "not_enough":
       return { status: 409, error: "not_enough" };
+    case "claim_locked":
+      return { status: 409, error: "claim_locked" };
+    case "amount_changed":
+      return { status: 409, error: "amount_changed" };
     case "conflict":
       return { status: 409, error: "conflict" };
     case "invalid_input":

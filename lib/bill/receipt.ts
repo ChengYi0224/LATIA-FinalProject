@@ -2,11 +2,14 @@ import {
   ITEM_NAME_MAX_LENGTH,
   ITEM_PRICE_MAX,
   ITEM_PRICE_MIN,
+  isItemQuantity,
 } from "@/lib/validation/room";
 
 export interface ParsedReceiptItem {
   name: string;
   price: number;
+  /** 收據上的數量，沒寫或看不懂時省略。 */
+  quantity?: number;
 }
 
 export type ParseReceiptResult =
@@ -27,6 +30,7 @@ export type ParseReceiptResult =
 
 const CSV_HEADER_NAMES = new Set(["name", "item", "品項", "名稱"]);
 const CSV_HEADER_PRICES = new Set(["price", "amount", "價格", "金額", "單價"]);
+const CSV_HEADER_QUANTITIES = new Set(["quantity", "qty", "數量"]);
 const CSV_TOTAL_LABELS = new Set(["total", "總計", "合計", "總額"]);
 
 function parsePriceInteger(raw: unknown, max: number): number | null {
@@ -153,7 +157,11 @@ function parseReceiptJson(text: string): ParseReceiptResult {
         line: i + 1,
       };
     }
-    items.push({ name, price });
+    items.push(
+      isItemQuantity(record.quantity)
+        ? { name, price, quantity: record.quantity }
+        : { name, price },
+    );
   }
 
   return buildSuccess("json", items, receiptTotal);
@@ -222,10 +230,11 @@ function parseCsvLine(line: string): string[] | null {
   return fields;
 }
 
-function isCsvHeader(first: string, second: string): boolean {
+function isCsvHeader(first: string, second: string, third?: string): boolean {
   return (
     CSV_HEADER_NAMES.has(first.trim().toLowerCase()) &&
-    CSV_HEADER_PRICES.has(second.trim().toLowerCase())
+    CSV_HEADER_PRICES.has(second.trim().toLowerCase()) &&
+    (third === undefined || CSV_HEADER_QUANTITIES.has(third.trim().toLowerCase()))
   );
 }
 
@@ -243,7 +252,11 @@ function parseReceiptCsv(text: string): ParseReceiptResult {
 
     const lineNo = i + 1;
     const fields = parseCsvLine(rawLine);
-    if (!fields || fields.length !== 2) {
+    const rawQuantity = fields?.[2]?.trim();
+    const isHeader = Boolean(fields) && !seenContentLine && isCsvHeader(fields![0], fields![1] ?? "", rawQuantity);
+    // 價格寫成 1,200 也會多一欄，所以第三欄不是合理的數量就當格式錯誤
+    const badQuantity = Boolean(rawQuantity) && !isHeader && !/^[1-9][0-9]?$/.test(rawQuantity!);
+    if (!fields || fields.length < 2 || fields.length > 3 || badQuantity) {
       return {
         ok: false,
         error: "invalid_format",
@@ -253,7 +266,7 @@ function parseReceiptCsv(text: string): ParseReceiptResult {
     }
 
     const [rawName, rawPrice] = fields;
-    if (!seenContentLine && isCsvHeader(rawName, rawPrice)) {
+    if (isHeader) {
       seenContentLine = true;
       continue;
     }
@@ -292,7 +305,7 @@ function parseReceiptCsv(text: string): ParseReceiptResult {
         line: lineNo,
       };
     }
-    items.push({ name, price });
+    items.push(rawQuantity ? { name, price, quantity: Number(rawQuantity) } : { name, price });
   }
 
   return buildSuccess("csv", items, receiptTotal);

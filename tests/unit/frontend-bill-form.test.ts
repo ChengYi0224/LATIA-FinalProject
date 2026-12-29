@@ -9,11 +9,12 @@ import {
   createDefaultBillDraft,
   getNextDraftSeq,
   parseBillDraft,
+  removeBillItems,
   removeBillMemberDraft,
   resolveBillNavigation,
-  setBillItemRatioWeight,
+  setBillItemQuantity,
+  setBillItemsClaimable,
   syncBillStepStackOnPopState,
-  toggleBillItemEqualMember,
   toggleBillItemMode,
   resolveBillRoundUpMemberIds,
   setBillRoundUpMode,
@@ -23,6 +24,7 @@ import {
   validateBillMemberInput,
   validatePaymentFields,
 } from "@/components/client/bill-form";
+import { setItemCount } from "@/components/client/bill-split";
 import { parseReceiptInput } from "@/lib/bill/receipt";
 import { createBillRoomSchema } from "@/lib/validation/room";
 
@@ -86,15 +88,15 @@ describe("分帳建房表單邏輯", () => {
     expect(item.splitMode).toBe("ratio");
     expect(item.weights).toEqual({ "m-1": 1, "m-2": 1, "m-3": 1 });
 
-    item = setBillItemRatioWeight(item, "m-1", 4);
+    draft = setItemCount({ ...draft, items: [item] }, "i-1", "m-1", 4);
+    item = draft.items[0];
     expect(calculateBillDraftItemShares(item, draft.members, "m-1")).toEqual({
       "m-1": 120,
       "m-2": 30,
       "m-3": 30,
     });
 
-    item = toggleBillItemEqualMember(item, "m-3");
-    item = toggleBillItemMode(item);
+    item = toggleBillItemMode(setItemCount(draft, "i-1", "m-3", 0).items[0]);
     expect(item.splitMode).toBe("equal");
     expect(item.weights).toEqual({ "m-1": 1, "m-2": 1, "m-3": 0 });
 
@@ -192,6 +194,90 @@ describe("分帳建房表單邏輯", () => {
     });
     expect(validateBillDraft(withItems(50))).toBeNull();
     expect(validateBillDraft(withItems(51))?.items).toBe("20 人最多 50 筆品項");
+  });
+
+  describe("一次刪好幾個品項，一次讓大家認領好幾個品項", () => {
+    const makeDraft = () => {
+      let draft = createDefaultBillDraft();
+      draft.name = "聚餐";
+      draft.receiptTotal = 999;
+      draft = addBillMemberDraft(draft, "m-1", "阿志");
+      draft = addBillMemberDraft(draft, "m-2", "小安");
+      draft = addBillMemberDraft(draft, "m-3", "小美");
+      draft.items = [
+        createBillItemDraft("i-1", "鍋底", 300, draft.members),
+        createBillItemDraft("i-2", "啤酒", 100, draft.members),
+        createBillItemDraft("i-3", "可樂", 40, draft.members),
+      ];
+      return draft;
+    };
+
+    it("一次刪掉選取的品項，全部清除時收據總額也清掉", () => {
+      const some = removeBillItems(makeDraft(), new Set(["i-1", "i-3"]));
+      expect(some.items.map((item) => item.id)).toEqual(["i-2"]);
+      expect(some.receiptTotal).toBe(999);
+      const none = removeBillItems(makeDraft(), new Set(["i-1", "i-2", "i-3"]));
+      expect(none.items).toEqual([]);
+      expect(none.receiptTotal).toBeNull();
+    });
+
+    it("一次讓大家認領好幾個品項，還沒有人認領的先算付款人的", () => {
+      const draft = setBillItemsClaimable(makeDraft(), new Set(["i-2", "i-3"]), true);
+      expect(calculateBillDraftSummary(draft)?.memberTotals).toEqual({
+        "m-1": 240,
+        "m-2": 100,
+        "m-3": 100,
+      });
+      const payload = buildCreateBillRoomPayload(draft);
+      expect(payload.items).toEqual([
+        { name: "鍋底", price: 300, splitMode: "equal", weights: [1, 1, 1] },
+        { name: "啤酒", price: 100, splitMode: "ratio", weights: [0, 0, 0], claimable: true, quantity: 1 },
+        { name: "可樂", price: 40, splitMode: "ratio", weights: [0, 0, 0], claimable: true, quantity: 1 },
+      ]);
+      expect(createBillRoomSchema.safeParse(payload).success).toBe(true);
+    });
+
+    it("可以改數量，超出 1 到 99 時停在邊界", () => {
+      const draft = setBillItemsClaimable(makeDraft(), new Set(["i-2"]), true);
+      expect(buildCreateBillRoomPayload(setBillItemQuantity(draft, "i-2", 6)).items[1].quantity).toBe(6);
+      expect(setBillItemQuantity(draft, "i-2", 0).items[1].quantity).toBe(1);
+      expect(setBillItemQuantity(draft, "i-2", 100).items[1].quantity).toBe(99);
+    });
+
+    it("取消認領後回到原本的分法", () => {
+      let draft = makeDraft();
+      draft.items[1] = toggleBillItemMode(draft.items[1]);
+      draft = setItemCount(draft, "i-2", "m-2", 4);
+      const ids = new Set(["i-2"]);
+      const back = setBillItemsClaimable(setBillItemsClaimable(draft, ids, true), ids, false);
+      expect(back.items).toEqual(draft.items);
+    });
+
+    it("沒分給任何人的品項，讓大家認領後就能繼續", () => {
+      const draft = makeDraft();
+      draft.items[1].weights = { "m-1": 0, "m-2": 0, "m-3": 0 };
+      expect(validateBillDraft(draft)?.split).toEqual({ "i-2": "至少要有一個人" });
+      const opened = setBillItemsClaimable(draft, new Set(["i-2"]), true);
+      expect(validateBillDraft(opened)).toBeNull();
+    });
+
+    it("有品項讓大家認領時，差額只能由付款人吸收，或讓所有被捨去的人進位", () => {
+      const draft = setBillItemsClaimable(makeDraft(), new Set(["i-2"]), true);
+      const roundUps = (next: typeof draft) =>
+        buildCreateBillRoomPayload(next).members.map((member) => Boolean(member.roundUp));
+      expect(roundUps(setBillRoundUpMode(draft, "fill"))).toEqual([false, false, false]);
+      expect(roundUps(setBillRoundUpMode(draft, "all"))).toEqual([false, true, true]);
+    });
+
+    it("還原草稿時保留認領的設定，舊草稿沒有這欄時當成自己分", () => {
+      const draft = setBillItemsClaimable(makeDraft(), new Set(["i-2"]), true);
+      const raw = JSON.parse(JSON.stringify(draft));
+      expect(parseBillDraft(raw)?.items.map((item) => item.claimable)).toEqual([false, true, false]);
+      delete raw.items[1].claimable;
+      delete raw.items[1].quantity;
+      delete raw.items[1].claims;
+      expect(parseBillDraft(raw)?.items[1]).toMatchObject({ claimable: false, quantity: 1, claims: {} });
+    });
   });
 
   it("步驟前進與返回維持堆疊一致，跨步驟跳回使用 replace 避免退錯頁", () => {

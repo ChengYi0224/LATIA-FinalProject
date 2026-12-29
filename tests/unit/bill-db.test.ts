@@ -362,6 +362,23 @@ describe("分帳資料層", () => {
     });
   });
 
+  it("markMemberPaid 帶著指紋，帳單變了回 stale，付款人被擋", async () => {
+    const mark = (outcome: QueryOutcome) => {
+      const fake = createFakeBillClient({ rpc: () => outcome });
+      return { fake, result: createBillDb(fake.client).markMemberPaid(ROOM_ID, MEMBER_ID, "fp") };
+    };
+    const paid = mark({ data: { status: "ok", paid_at: "2026-12-30T00:00:00Z" }, error: null });
+    expect(await paid.result).toEqual({ ok: true, paidAt: "2026-12-30T00:00:00Z" });
+    expect(paid.fake.rpcCalls).toEqual([
+      {
+        fn: "mark_member_paid",
+        params: { p_room_id: ROOM_ID, p_member_id: MEMBER_ID, p_fingerprint: "fp" },
+      },
+    ]);
+    expect(await mark({ data: { status: "stale" }, error: null }).result).toEqual({ ok: false, reason: "stale" });
+    expect(await mark({ data: null, error: { code: "23514" } }).result).toEqual({ ok: false, reason: "invalid_input" });
+  });
+
   it("createRoom 呼叫 RPC 並正確映射 23505 與 23514 錯誤", async () => {
     const hash = "a".repeat(64) as Sha256Hex;
     const baseInput = {
@@ -400,7 +417,7 @@ describe("分帳資料層", () => {
           { name: "B", round_up: false },
         ],
         p_payer_index: 0,
-        p_items: [{ name: "火鍋", price: 600, split_mode: "equal", weights: [1, 1] }],
+        p_items: [{ name: "火鍋", price: 600, split_mode: "equal", weights: [1, 1], claimable: false, quantity: 1 }],
         p_questions: [],
       },
     });
@@ -427,6 +444,31 @@ describe("分帳資料層", () => {
     expect(await createBillDb(serverErrFake.client).createRoom(baseInput)).toEqual({
       ok: false,
       reason: "internal_error",
+    });
+  });
+
+  it("claimItems 交給資料庫函式，並把結果轉成錯誤原因", async () => {
+    const run = async (outcome: QueryOutcome) => {
+      const fake = createFakeBillClient({ rpc: () => outcome });
+      const res = await createBillDb(fake.client).claimItems(ROOM_ID, MEMBER_ID, [
+        { itemId: ITEM_ID, count: 3 },
+      ]);
+      return { res, calls: fake.rpcCalls };
+    };
+    const ok = await run({ data: "ok", error: null });
+    expect(ok.res).toEqual({ ok: true });
+    expect(ok.calls).toEqual([
+      {
+        fn: "claim_items",
+        params: { p_room_id: ROOM_ID, p_member_id: MEMBER_ID, p_item_ids: [ITEM_ID], p_counts: [3] },
+      },
+    ]);
+    for (const reason of ["not_found", "room_closed", "claim_locked"]) {
+      expect((await run({ data: reason, error: null })).res).toEqual({ ok: false, reason });
+    }
+    expect((await run({ data: null, error: { code: "23514" } })).res).toEqual({
+      ok: false,
+      reason: "invalid_input",
     });
   });
 
