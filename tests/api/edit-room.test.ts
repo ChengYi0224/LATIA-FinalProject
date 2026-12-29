@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   room: null as Record<string, unknown> | null,
   bill: null as unknown,
   turnout: {} as Record<string, number>,
+  deletedQuestions: [] as string[],
   getRoomEditVersion: vi.fn(),
   updateRoom: vi.fn(),
   getRoomFingerprint: vi.fn(),
@@ -37,10 +38,11 @@ vi.mock("@/lib/db/vote", () => ({
       sortOrder: index,
     })),
   })),
-  getQuestionTurnout: vi.fn(async (_roomId: string, id: string) => ({
-    ok: true,
-    turnout: mocks.turnout[id] ?? 0,
-  })),
+  getQuestionTurnout: vi.fn(async (_roomId: string, id: string) =>
+    mocks.deletedQuestions.includes(id)
+      ? { ok: false, reason: "not_found" }
+      : { ok: true, turnout: mocks.turnout[id] ?? 0 },
+  ),
 }));
 
 vi.mock("@/lib/db/bill", () => ({
@@ -138,6 +140,7 @@ beforeEach(() => {
     ownerKeyHash: hashOwnerKey(OWNER_KEY),
   };
   mocks.turnout = {};
+  mocks.deletedQuestions = [];
   mocks.getRoomEditVersion.mockReset().mockResolvedValue({ ok: true, version: "v1" });
   mocks.updateRoom.mockReset();
   mocks.takeRoomQuota.mockReset();
@@ -164,6 +167,13 @@ describe("GET /api/rooms/[code]/manage/edit", () => {
       { id: Q2, text: "題目2", requiredVotes: 2, locked: true },
     ]);
     expect(json.bill.items[0].name).toBe("鍋底");
+  });
+
+  it("讀到一半有題目在別台裝置刪掉，照樣打得開", async () => {
+    mocks.deletedQuestions = [Q1];
+    const { status, json } = await get(OWNER_KEY);
+    expect(status).toBe(200);
+    expect(json.questions.map((question: { id: string }) => question.id)).toEqual([Q2]);
   });
 });
 
