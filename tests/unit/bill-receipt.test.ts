@@ -155,6 +155,18 @@ describe("收據匯入解析與驗證", () => {
     }
   });
 
+  it("CSV 第三欄是數量，價格寫成 1,200 不會被當成數量", () => {
+    const res = parseReceiptInput("品項,價格,數量\n啤酒,240,6\n鍋底,300,\n總計,540,\n");
+    expect(res).toMatchObject({
+      ok: true,
+      receiptTotal: 540,
+      items: [{ name: "啤酒", price: 240, quantity: 6 }, { name: "鍋底", price: 300 }],
+    });
+    for (const price of ["1,200", "1,050"]) {
+      expect(parseReceiptInput(`合菜,${price}\n`)).toMatchObject({ ok: false, line: 1 });
+    }
+  });
+
   it("擋下 CSV 關引號後接亂碼、重複總計列，保留原始錯誤行號，並相容 [ 開頭品名", () => {
     expect(parseReceiptInput('"起司三明治"亂碼,120')).toMatchObject({
       ok: false,
