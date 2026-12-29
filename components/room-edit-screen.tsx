@@ -26,7 +26,7 @@ import {
   hasGoneEntry,
   restoreLockedQuestions,
 } from "@/components/client/signal-form";
-import { readBillDraft, savePayment } from "@/components/client/storage";
+import { clearBillDraft, readBillDraft, savePayment } from "@/components/client/storage";
 import { useBillSteps } from "@/components/client/use-bill-steps";
 import { EmptyState } from "@/components/empty-state";
 import { ManageForbiddenScreen } from "@/components/manage-forbidden-screen";
@@ -195,7 +195,8 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
     if (payload.type === "bill" && payload.payment) {
       savePayment(payload.payment);
     }
-    store.reset();
+    // 只清掉暫存。換頁動畫還沒開始前仍然看得到這一頁，清空草稿會閃過空白的表單
+    clearBillDraft(undefined, code);
     showToast("已儲存");
     // 沒按過下一步時，步驟紀錄是空的，但也是往前走了一頁
     leave(Math.max(1, finish()));
