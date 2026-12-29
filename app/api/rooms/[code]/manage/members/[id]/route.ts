@@ -1,5 +1,10 @@
 import { buildPublicBillDto } from "@/lib/bill/http";
-import { getBillByRoom, setMemberPaid } from "@/lib/db/bill";
+import {
+  getBillByRoom,
+  getBillFingerprint,
+  markMemberPaid,
+  setMemberPaid,
+} from "@/lib/db/bill";
 import { updateMemberPaidBodySchema } from "@/lib/validation/room";
 import { isValidUuid } from "@/lib/validation/vote";
 import {
@@ -7,6 +12,9 @@ import {
   jsonResponse,
   resolveAuthorizedRoom,
 } from "@/lib/vote/http";
+
+/** 讀完帳單到寫入之間，有人改了認領就重算，最多試這麼多次。 */
+const MAX_MARK_ATTEMPTS = 5;
 
 export async function PATCH(
   request: Request,
@@ -35,48 +43,40 @@ export async function PATCH(
   }
 
   const { paid, amount } = parsed.data;
+  const roomId = authCheck.room.id;
 
-  const findCurrent = async () => {
-    const billRes = await getBillByRoom(authCheck.room.id);
-    return billRes.ok
-      ? {
-          ok: true as const,
-          member: buildPublicBillDto(billRes.bill).members.find((member) => member.id === id),
-        }
-      : billRes;
-  };
-
-  // 別的裝置已經勾過的不重勾，金額對不上時也不能取消那一次
-  if (paid && amount !== undefined) {
-    const before = await findCurrent();
-    if (!before.ok) {
-      return dbErrorResponse(before.reason);
-    }
-    if (before.member?.paidAt) {
-      const { name, paidAt } = before.member;
-      return before.member.amount === amount
-        ? jsonResponse({ id, name, paidAt })
-        : dbErrorResponse("amount_changed");
-    }
+  if (!paid) {
+    const updateRes = await setMemberPaid(roomId, id, false);
+    return updateRes.ok
+      ? jsonResponse({ id, name: updateRes.member.name, paidAt: null })
+      : dbErrorResponse(updateRes.reason);
   }
 
-  const updateRes = await setMemberPaid(authCheck.room.id, id, paid);
-  if (!updateRes.ok) {
-    return dbErrorResponse(updateRes.reason);
-  }
-
-  // 勾了「已收到」之後金額就不會再變，這時才比對。和房主看到的不同就取消勾選
-  if (paid && amount !== undefined) {
-    const current = await findCurrent();
-    if (!current.ok || current.member?.amount !== amount) {
-      await setMemberPaid(authCheck.room.id, id, false);
-      return dbErrorResponse(current.ok ? "amount_changed" : current.reason);
+  for (let attempt = 0; attempt < MAX_MARK_ATTEMPTS; attempt += 1) {
+    // 指紋要在讀帳單之前拿，中間有變動時寫入才會被擋下
+    const fingerprintRes = await getBillFingerprint(roomId);
+    if (!fingerprintRes.ok) {
+      return dbErrorResponse(fingerprintRes.reason);
+    }
+    const billRes = await getBillByRoom(roomId);
+    if (!billRes.ok) {
+      return dbErrorResponse(billRes.reason);
+    }
+    const member = buildPublicBillDto(billRes.bill).members.find((entry) => entry.id === id);
+    if (!member) {
+      return dbErrorResponse("not_found");
+    }
+    if (amount !== undefined && member.amount !== amount) {
+      return dbErrorResponse("amount_changed");
+    }
+    const markRes = await markMemberPaid(roomId, id, fingerprintRes.fingerprint);
+    if (markRes.ok) {
+      return jsonResponse({ id, name: member.name, paidAt: markRes.paidAt });
+    }
+    if (markRes.reason !== "stale") {
+      return dbErrorResponse(markRes.reason);
     }
   }
 
-  return jsonResponse({
-    id: updateRes.member.id,
-    name: updateRes.member.name,
-    paidAt: updateRes.member.paidAt,
-  });
+  return dbErrorResponse("amount_changed");
 }

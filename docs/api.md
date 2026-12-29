@@ -285,7 +285,9 @@ Request Body 範例（`signal`）：
 房主勾選或取消某位成員已收到款項。
 
 - 必填 Header：`x-owner-key`
-- Body：`{ "paid": boolean, "amount": 120 }`。`amount` 選填，是房主勾選時看到的金額。勾選時金額已經不同，就不勾並回 `409`（`amount_changed`）。
+- Body：`{ "paid": boolean, "amount": 120 }`。`amount` 選填，是房主勾選時看到的金額。勾選時金額已經不同，就不勾並回 `409`（`amount_changed`）。別台裝置已經勾好的不會被取消。
+- 付款人不能勾，回 `400`。
+- 確認帳單沒變和寫入，在資料庫函式 `public.mark_member_paid` 的同一個交易內完成。
 - 成功回應（`200`）：
 
 ```json

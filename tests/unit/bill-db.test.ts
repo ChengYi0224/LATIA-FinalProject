@@ -362,6 +362,23 @@ describe("分帳資料層", () => {
     });
   });
 
+  it("markMemberPaid 帶著指紋，帳單變了回 stale，付款人被擋", async () => {
+    const mark = (outcome: QueryOutcome) => {
+      const fake = createFakeBillClient({ rpc: () => outcome });
+      return { fake, result: createBillDb(fake.client).markMemberPaid(ROOM_ID, MEMBER_ID, "fp") };
+    };
+    const paid = mark({ data: { status: "ok", paid_at: "2026-12-30T00:00:00Z" }, error: null });
+    expect(await paid.result).toEqual({ ok: true, paidAt: "2026-12-30T00:00:00Z" });
+    expect(paid.fake.rpcCalls).toEqual([
+      {
+        fn: "mark_member_paid",
+        params: { p_room_id: ROOM_ID, p_member_id: MEMBER_ID, p_fingerprint: "fp" },
+      },
+    ]);
+    expect(await mark({ data: { status: "stale" }, error: null }).result).toEqual({ ok: false, reason: "stale" });
+    expect(await mark({ data: null, error: { code: "23514" } }).result).toEqual({ ok: false, reason: "invalid_input" });
+  });
+
   it("createRoom 呼叫 RPC 並正確映射 23505 與 23514 錯誤", async () => {
     const hash = "a".repeat(64) as Sha256Hex;
     const baseInput = {

@@ -20,6 +20,8 @@ declare
   v_other_item uuid;
   v_bad jsonb;
   v_text text;
+  v_fp text;
+  v_paid timestamptz;
   r text;
 begin
   -- 1 建房：讓大家認領的品項可以都是 0 份，也可以先幫人填，沒寫 claimable 的照舊
@@ -177,6 +179,48 @@ begin
   if not has_function_privilege('service_role', 'public.claim_items(uuid, uuid, uuid[], int[])', 'execute') then
     raise exception 'FAIL 10b: 伺服器應該可以呼叫';
   end if; n := n + 1;
+
+  -- 11 勾「已收到」：帳單變了不勾，別人剛付款不影響，已經勾過的時間不變，付款人不能勾
+  v_other_room := (public.create_room(
+    'CHMEEE', '收款', 'bill', 3, v_hash, 0, null, null, v_names, 0,
+    '[{"name":"啤酒","price":240,"split_mode":"ratio","weights":[0,0,0],"claimable":true,"quantity":6}]'
+  ) ->> 'id')::uuid;
+  select id into v_other_item from public.items where room_id = v_other_room;
+  select id into v_a from public.members where room_id = v_other_room and name = '甲';
+  select id into v_b from public.members where room_id = v_other_room and name = '乙';
+  select id into v_c from public.members where room_id = v_other_room and name = '丙';
+  v_fp := public.bill_fingerprint(v_other_room);
+  perform public.claim_items(v_other_room, v_b, array[v_other_item], array[2]);
+  if public.mark_member_paid(v_other_room, v_b, v_fp) ->> 'status' <> 'stale'
+    or (select paid_at from public.members where id = v_b) is not null then
+    raise exception 'FAIL 11a: 帳單變了不能勾';
+  end if;
+  v_fp := public.bill_fingerprint(v_other_room);
+  if public.mark_member_paid(v_other_room, v_c, v_fp) ->> 'status' <> 'ok'
+    or public.mark_member_paid(v_other_room, v_b, v_fp) ->> 'status' <> 'ok' then
+    raise exception 'FAIL 11b: 別人付款不影響';
+  end if;
+  v_paid := now() - interval '1 day';
+  update public.members set paid_at = v_paid where id = v_b;
+  if (public.mark_member_paid(v_other_room, v_b, v_fp) ->> 'paid_at')::timestamptz <> v_paid then
+    raise exception 'FAIL 11c: 勾過的時間不能變';
+  end if;
+  v_ok := false;
+  begin
+    perform public.mark_member_paid(v_other_room, v_a, v_fp);
+  exception when check_violation then v_ok := true;
+  end;
+  if not v_ok then raise exception 'FAIL 11d: 付款人不能勾'; end if;
+  if public.mark_member_paid(v_room, v_b, public.bill_fingerprint(v_room)) ->> 'status' <> 'not_found' then
+    raise exception 'FAIL 11e: 別間房的人';
+  end if;
+  foreach r in array array['anon', 'authenticated'] loop
+    if has_function_privilege(r, 'public.mark_member_paid(uuid, uuid, text)', 'execute')
+      or has_function_privilege(r, 'public.bill_fingerprint(uuid)', 'execute') then
+      raise exception 'FAIL 11f: % 不能呼叫', r;
+    end if;
+  end loop;
+  n := n + 1;
 
   raise exception 'PASS: % 項檢查全部通過（資料已還原）', n;
 end;

@@ -4,6 +4,7 @@ import type {
   BillQueryResult,
   ClaimItemsResult,
   CloseRoomResult,
+  MarkMemberPaidResult,
   MemberRecord,
   UpdateMemberPaidResult,
 } from "@/lib/db/bill";
@@ -38,6 +39,9 @@ const state = vi.hoisted(() => ({
   members: new Map<string, MemberRecord>(),
   questionStatus: "voting" as "voting" | "revealed",
   claimResult: { ok: true } as ClaimItemsResult,
+  /** 讀完帳單、寫入之前發生的事，每次取一個。 */
+  beforeMark: [] as Array<() => void>,
+  version: 0,
 }));
 
 vi.mock("@/lib/db/vote", () => ({
@@ -125,6 +129,21 @@ vi.mock("@/lib/db/bill", () => ({
       return { ok: true, member: { ...member } };
     },
   ),
+  getBillFingerprint: vi.fn(async () => ({ ok: true as const, fingerprint: `v${state.version}` })),
+  markMemberPaid: vi.fn(
+    async (roomId: string, memberId: string, fingerprint: string): Promise<MarkMemberPaidResult> => {
+      state.beforeMark.shift()?.();
+      const member = state.members.get(memberId);
+      if (!member || member.roomId !== roomId) {
+        return { ok: false, reason: "not_found" };
+      }
+      if (fingerprint !== `v${state.version}`) {
+        return { ok: false, reason: "stale" };
+      }
+      member.paidAt ??= "2026-12-20T13:05:00.000Z";
+      return { ok: true, paidAt: member.paidAt };
+    },
+  ),
   claimItems: vi.fn(async (): Promise<ClaimItemsResult> => state.claimResult),
 }));
 
@@ -141,6 +160,8 @@ beforeEach(() => {
   state.members.clear();
   state.questionStatus = "voting";
   state.claimResult = { ok: true };
+  state.beforeMark = [];
+  state.version = 0;
   vi.mocked(claimItems).mockClear();
 
   state.rooms.set(BILL_ROOM_ID, {
@@ -550,6 +571,33 @@ describe("PATCH /api/rooms/[code]/manage/members/[id]", () => {
     expect((await mark(999)).status).toBe(409);
     expect(state.members.get(M_B)?.paidAt).toBe(paidAt);
     expect((await mark(33)).status).toBe(200);
+  });
+
+  it("讀完帳單才有人改認領：金額沒變就照勾，變了就不勾", async () => {
+    const mark = () =>
+      patchMember(
+        new Request("http://localhost/member", {
+          method: "PATCH",
+          headers: { "x-owner-key": OWNER_KEY },
+          body: JSON.stringify({ paid: true, amount: 33 }),
+        }),
+        { params: Promise.resolve({ code: "B2MMAA", id: M_B }) },
+      );
+    state.beforeMark = [
+      () => {
+        state.version += 1;
+        state.bills.get(BILL_ROOM_ID)!.items[0].price *= 2;
+      },
+    ];
+    const changed = await mark();
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toEqual({ error: "amount_changed" });
+    expect(state.members.get(M_B)?.paidAt).toBeNull();
+
+    state.bills.get(BILL_ROOM_ID)!.items[0].price /= 2;
+    state.beforeMark = [() => (state.version += 1)];
+    expect((await mark()).status).toBe(200);
+    expect(state.members.get(M_B)?.paidAt).not.toBeNull();
   });
 
   it("沒權限回 403、格式錯誤回 400、不存在或跨房成員回 404", async () => {

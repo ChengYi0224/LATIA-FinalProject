@@ -263,6 +263,8 @@
 | `question_turnout` | 只有 service role | 只回已投人數 |
 | `reveal_question` | 只有 service role | 檢查至少 3 票，數票，寫入結果並抽台詞 |
 | `claim_items` | 只有 service role | 鎖住房間，檢查成員和品項都屬於這間房、品項有讓大家認領、房間沒關閉、不會改變已收到款項的人的金額，再換掉這個成員認領的品項和個數 |
+| `bill_fingerprint` | 只有 service role | 回傳會影響金額的內容的指紋，用來判斷讀帳單之後有沒有人改過 |
+| `mark_member_paid` | 只有 service role | 鎖住房間，指紋和讀帳單之前相同才勾「已收到」。付款人不能勾，已經勾過的時間不變 |
 | `take_room_quota` | 只有 service role | 扣掉這個網路這小時的建房額度，超過回 `false`。額度是 5000 筆資料，一間房最少算 30 筆，最大的約 1200 筆 |
 | `admin_list_rooms` | 管理員 | 房間清單，不回傳未揭曉題目的票數 |
 | `admin_close_room`、`admin_delete_room` | 管理員 | 關閉或刪除房間 |

@@ -57,6 +57,10 @@ export type UpdateMemberPaidResult =
   | { ok: true; member: MemberRecord }
   | { ok: false; reason: DbMutationFailure };
 
+export type MarkMemberPaidResult =
+  | { ok: true; paidAt: string }
+  | { ok: false; reason: DbMutationFailure | "stale" };
+
 /** 認領某個品項幾個。 */
 export interface ItemClaim {
   itemId: string;
@@ -110,6 +114,14 @@ export interface BillDb {
     memberId: string,
     paid: boolean,
   ): Promise<UpdateMemberPaidResult>;
+  getBillFingerprint(
+    roomId: string,
+  ): Promise<{ ok: true; fingerprint: string } | DbErrorResult>;
+  markMemberPaid(
+    roomId: string,
+    memberId: string,
+    fingerprint: string,
+  ): Promise<MarkMemberPaidResult>;
   claimItems(
     roomId: string,
     memberId: string,
@@ -417,6 +429,48 @@ export function createBillDb(client?: SupabaseClient): BillDb {
     return { ok: true, member: toMemberRecord(data) };
   }
 
+  /** 決定每個人金額的內容的指紋。要在讀帳單之前拿。 */
+  async function getBillFingerprint(
+    roomId: string,
+  ): Promise<{ ok: true; fingerprint: string } | DbErrorResult> {
+    const { data, error } = await resolveClient().rpc("bill_fingerprint", {
+      p_room_id: roomId,
+    });
+    if (error) {
+      logDbError("bill_fingerprint", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+    return { ok: true, fingerprint: String(data) };
+  }
+
+  /** 勾「已收到」。拿指紋之後帳單有變動就回 stale，不寫入。 */
+  async function markMemberPaid(
+    roomId: string,
+    memberId: string,
+    fingerprint: string,
+  ): Promise<MarkMemberPaidResult> {
+    const { data, error } = await resolveClient().rpc("mark_member_paid", {
+      p_room_id: roomId,
+      p_member_id: memberId,
+      p_fingerprint: fingerprint,
+    });
+    if (error) {
+      logDbError("mark_member_paid", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+    const result = data as { status: string; paid_at?: string };
+    if (result.status === "ok" && result.paid_at) {
+      return { ok: true, paidAt: result.paid_at };
+    }
+    return {
+      ok: false,
+      reason:
+        result.status === "stale" || result.status === "not_found"
+          ? result.status
+          : "internal_error",
+    };
+  }
+
   /** 把這個成員認領的品項和個數換成傳進來的這些，由資料庫函式一次檢查完再寫入。 */
   async function claimItems(
     roomId: string,
@@ -445,6 +499,8 @@ export function createBillDb(client?: SupabaseClient): BillDb {
     getBillByRoom,
     closeRoom,
     setMemberPaid,
+    getBillFingerprint,
+    markMemberPaid,
     claimItems,
   };
 }
@@ -456,4 +512,6 @@ export const takeRoomQuota = defaultBillDb.takeRoomQuota;
 export const getBillByRoom = defaultBillDb.getBillByRoom;
 export const closeRoom = defaultBillDb.closeRoom;
 export const setMemberPaid = defaultBillDb.setMemberPaid;
+export const getBillFingerprint = defaultBillDb.getBillFingerprint;
+export const markMemberPaid = defaultBillDb.markMemberPaid;
 export const claimItems = defaultBillDb.claimItems;

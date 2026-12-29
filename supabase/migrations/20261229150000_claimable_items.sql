@@ -468,3 +468,60 @@ $$;
 
 revoke execute on function public.claim_items(uuid, uuid, uuid[], int[]) from public, anon, authenticated;
 grant execute on function public.claim_items(uuid, uuid, uuid[], int[]) to service_role;
+
+-- 每個人的金額由哪些內容決定。網站讀帳單之前先拿一份，寫入時不同就代表金額可能變了。
+-- 誰已經付款不影響金額，不算在內，同時勾好幾個人才不會互相擋到。
+create function public.bill_fingerprint(p_room_id uuid)
+returns text
+language sql stable security definer set search_path = ''
+as $$
+  select md5(jsonb_build_array(
+    (select jsonb_build_array(r.service_fee_pct, r.payer_member_id)
+      from public.rooms r where r.id = p_room_id),
+    (select jsonb_agg(jsonb_build_array(m.id, m.round_up) order by m.id)
+      from public.members m where m.room_id = p_room_id),
+    (select jsonb_agg(jsonb_build_array(i.id, i.price, i.claimable, i.quantity, i.sort_order) order by i.id)
+      from public.items i where i.room_id = p_room_id),
+    (select jsonb_agg(jsonb_build_array(s.item_id, s.member_id, s.weight) order by s.item_id, s.member_id)
+      from public.item_shares s
+      join public.items i on i.id = s.item_id
+      where i.room_id = p_room_id)
+  )::text);
+$$;
+
+-- 勾「已收到」。金額由網站算好比對過，這裡鎖住房間確認帳單沒變才寫入。
+-- 已經勾過的留著原本的時間。
+create function public.mark_member_paid(
+  p_room_id uuid,
+  p_member_id uuid,
+  p_fingerprint text
+)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_payer_id uuid;
+  v_paid_at timestamptz;
+begin
+  -- 和認領鎖同一列，兩件事一次只做一件
+  select payer_member_id into v_payer_id from public.rooms where id = p_room_id for update;
+  if not found then return jsonb_build_object('status', 'not_found'); end if;
+  if p_member_id = v_payer_id then
+    raise exception 'payer cannot be marked paid' using errcode = '23514';
+  end if;
+  if p_fingerprint is distinct from public.bill_fingerprint(p_room_id) then
+    return jsonb_build_object('status', 'stale');
+  end if;
+
+  update public.members set paid_at = coalesce(paid_at, now())
+  where id = p_member_id and room_id = p_room_id
+  returning paid_at into v_paid_at;
+  if not found then return jsonb_build_object('status', 'not_found'); end if;
+  return jsonb_build_object('status', 'ok', 'paid_at', v_paid_at);
+end;
+$$;
+
+revoke execute on function public.bill_fingerprint(uuid) from public, anon, authenticated;
+revoke execute on function public.mark_member_paid(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.bill_fingerprint(uuid) to service_role;
+grant execute on function public.mark_member_paid(uuid, uuid, text) to service_role;
