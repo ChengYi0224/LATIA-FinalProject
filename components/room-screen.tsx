@@ -13,6 +13,7 @@ import {
   type RoomResponseDto,
 } from "@/components/client/api";
 import { canClaimItems } from "@/components/client/claims";
+import { createLoadGuard } from "@/components/client/load-guard";
 import { useRoomRevealSync } from "@/components/client/realtime";
 import { keepLocalVotes } from "@/components/client/room-votes";
 import {
@@ -81,7 +82,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
   const [lastVote, setLastVote] = useState({ questionId: "", count: 0 });
   const selectedMemberIdRef = useRef<string | null>(null);
   const roleInitializedRef = useRef(false);
-  const loadSeqRef = useRef({ started: 0, applied: 0 });
+  const loadGuardRef = useRef(createLoadGuard());
   /** 已經在退回帳單了，不要再退一次。 */
   const leavingClaimRef = useRef(false);
   const localVotesRef = useRef(new Map<string, VoteAnswer>());
@@ -101,13 +102,11 @@ export function RoomScreen({ code }: RoomScreenProps) {
         return;
       }
 
-      const seq = ++loadSeqRef.current.started;
+      const ticket = loadGuardRef.current.startLoad();
       const res = await fetchRoom(normalizedCode, token);
-      // 比較早送出的查詢比較晚回來，不能蓋掉剛存好的認領
-      if (seq < loadSeqRef.current.applied) {
+      if (!loadGuardRef.current.finishLoad(ticket)) {
         return;
       }
-      loadSeqRef.current.applied = seq;
       if (!res.ok) {
         if (res.status === 404) {
           setState({ kind: "not_found" });
@@ -224,7 +223,10 @@ export function RoomScreen({ code }: RoomScreenProps) {
       return;
     }
     setClaiming(true);
+    // 儲存途中回來的查詢是舊的，丟掉才不會蓋回還沒選的樣子
+    loadGuardRef.current.startWrite();
     const res = await claimItems(normalizedCode, memberId, claims);
+    loadGuardRef.current.finishWrite();
     await loadRoom(voteToken);
     setClaiming(false);
     if (!res.ok) {

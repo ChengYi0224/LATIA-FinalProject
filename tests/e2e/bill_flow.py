@@ -585,6 +585,72 @@ def run_claim_flow(browser) -> None:
     print("PASS: claim flow")
 
 
+SLOW_MANAGE_API = """
+const paid = {};
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const reply = (body) => new Response(JSON.stringify(body), {
+  headers: { "content-type": "application/json" },
+});
+const realFetch = window.fetch;
+window.fetch = async (input, init = {}) => {
+  const url = String(input.url || input);
+  if (!url.includes("/api/rooms/")) return realFetch(input, init);
+  if (init.method === "PATCH") {
+    const id = url.split("/members/")[1];
+    await wait(300);
+    paid[id] = JSON.parse(init.body).paid ? "2026-12-29T00:00:00Z" : null;
+    const paidAt = paid[id];
+    await wait(300);
+    return reply({ id, name: id, paidAt });
+  }
+  // 伺服器先查好，過一陣子才回來
+  const room = JSON.parse(JSON.stringify(ROOM));
+  for (const member of room.bill.members) member.paidAt = paid[member.id] ?? null;
+  await wait(2500);
+  return reply(room);
+};
+"""
+
+
+def run_fast_paid_flow(browser) -> None:
+    """房主快速接著勾好幾個「已收到」，定期重新查詢不能把剛勾的蓋回去。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    page.add_init_script(SLOW_MANAGE_API.replace("ROOM", json.dumps(MOCK_100_BILL), 1))
+    page.goto(f"{BASE_URL}/manage/TSTXYZ?k=mock-owner-key-1234567890")
+    boxes = [page.get_by_role("checkbox", name=f"{name} 已收到") for name in ("乙", "丙")]
+    expect(boxes[0]).to_be_visible(timeout=10000)
+
+    def expect_steady(want: bool) -> None:
+        for _ in range(45):
+            seen = [box.get_attribute("aria-checked") == "true" for box in boxes]
+            assert seen == [want, want], f"勾選跳回去了：{seen}"
+            page.wait_for_timeout(100)
+
+    for want in (True, False):
+        # 等到有一次查詢正在路上才點
+        page.wait_for_timeout(3000)
+        for box in boxes:
+            box.click()
+        expect_steady(want)
+
+    # 同一個連點三下，停在最後點的樣子
+    for _ in range(3):
+        boxes[0].click()
+    expect(boxes[0]).to_be_checked()
+    page.wait_for_timeout(5000)
+    expect(boxes[0]).to_be_checked()
+
+    # 沒有網路時沒存成功，也查不到最新的，回到上次存成功的樣子
+    page.evaluate("() => { window.fetch = () => Promise.reject(new TypeError('offline')); }")
+    for box in boxes:
+        box.click()
+    expect(boxes[0]).to_be_checked()
+    expect(boxes[1]).not_to_be_checked()
+    context.close()
+    print("PASS: fast paid flow")
+
+
 def open_payment_step(page) -> None:
     page.goto(f"{BASE_URL}/new?step=bill-items")
     page.locator("#bill-room-name").fill("火鍋聚餐")
@@ -1257,6 +1323,7 @@ def main() -> int:
                 run_100_flow(browser)
                 run_batch_items_flow(browser)
                 run_claim_flow(browser)
+                run_fast_paid_flow(browser)
                 run_payment_history_flow(browser)
                 run_pending_item_flow(browser)
                 run_entry_retry_flow(browser)

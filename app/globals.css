@@ -86,6 +86,8 @@ select {
 
 button {
   cursor: pointer;
+  /* 快速點兩個靠得很近的按鈕時，手機不要當成點兩下放大 */
+  touch-action: manipulation;
 }
 
 /* Subtle dark atmospheric sheen so the viewport feels crafted, never flat */

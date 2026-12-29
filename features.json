@@ -72,7 +72,7 @@
     {"id":"M01","category":"房主","priority":"must","description":"房主頁沒帶金鑰，頁面和 API 都回 403","steps":["打開 /manage/代碼","顯示沒有權限","API 回 403"],"test":"auto","passes":true},
     {"id":"M02","category":"房主","priority":"must","description":"房主金鑰錯誤，頁面和 API 都回 403","steps":["帶錯金鑰","403"],"test":"auto","passes":true},
     {"id":"M03","category":"房主","priority":"must","description":"房主可以關閉房間，關閉後房間顯示已結束","steps":["按關閉並確認","房間狀態變已關閉"],"test":"auto","passes":true},
-    {"id":"M04","category":"房主","priority":"could","description":"房主可以勾選某位成員已收到款項，所有人看得到","steps":["在房主頁勾已收到","房間頁該成員顯示已收到"],"test":"auto","passes":true},
+    {"id":"M04","category":"房主","priority":"could","description":"房主可以勾選某位成員已收到款項，所有人看得到","steps":["在房主頁勾已收到","房間頁該成員顯示已收到","快速接著勾好幾個，每一個都停在最後點的樣子"],"test":"auto","passes":true},
     {"id":"A01","category":"後台","priority":"must","description":"未登入打開 /admin 被導向 /admin/login","steps":["沒登入開 /admin","到登入頁"],"test":"auto","passes":true},
     {"id":"A02","category":"後台","priority":"must","description":"未登入呼叫 /api/admin/* 回 401","steps":["不帶登入狀態呼叫","401"],"test":"auto","passes":true},
     {"id":"A03","category":"後台","priority":"must","description":"登入了但不是管理員，呼叫 /api/admin/* 回 403","steps":["用非管理員帳號呼叫","403"],"test":"auto","passes":false},
