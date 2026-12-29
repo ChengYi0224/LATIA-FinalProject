@@ -1035,6 +1035,49 @@ def run_egg_cat_flow(browser) -> None:
     print("PASS: egg cat flow")
 
 
+def run_receipt_quantity_flow(browser) -> None:
+    """貼上收據後，數量在預覽和品項清單都看得到，開放認領和儲存時也帶著。"""
+    receipts = {
+        "JSON": '{"items":[{"name":"啤酒","price":240,"quantity":6},{"name":"鍋底","price":300,"quantity":1}],"total":540}',
+        "CSV": "品項,價格,數量\n啤酒,240,6\n鍋底,300,\n總計,540",
+    }
+    for kind, text in receipts.items():
+        context = browser.new_context(viewport={"width": 360, "height": 780}, reduced_motion="reduce")
+        page = context.new_page()
+        captured = []
+        install_mock_routes(page, captured)
+        quantity = page.get_by_text("6 個", exact=True)
+        next_step = page.get_by_role("button", name="下一步")
+
+        page.goto(f"{BASE_URL}/new?step=bill-items", wait_until="networkidle")
+        page.get_by_label("房間名稱").fill("週五熱炒")
+        page.get_by_role("button", name="AI 讀收據", exact=True).click()
+        page.get_by_label("收據內容").fill(text)
+        page.get_by_role("button", name="預覽").click()
+        expect(quantity).to_be_visible()
+        maybe_shot(page, f"receipt_preview_{kind}.png")
+        page.get_by_role("button", name="套用").click()
+        expect(page.get_by_role("button", name="套用")).to_have_count(0)
+        expect(quantity).to_be_visible()
+        expect(page.get_by_text("1 個", exact=True)).to_have_count(0)
+        maybe_shot(page, f"receipt_items_{kind}.png")
+        next_step.click()
+        for name in ("甲", "乙"):
+            page.get_by_label("新增名字").fill(name)
+            page.get_by_label("新增名字").press("Enter")
+        next_step.click()
+        page.get_by_role("button", name="啤酒").click()
+        page.get_by_role("checkbox", name="啤酒 讓大家認領").click()
+        expect(page.get_by_role("textbox", name="啤酒 數量")).to_have_value("6")
+        next_step.click()
+        page.get_by_role("button", name="儲存").click()
+        page.wait_for_url("**step=share**")
+        beer = captured[0]["items"][0]
+        assert (beer["name"], beer["price"], beer["claimable"], beer["quantity"]) == ("啤酒", 240, True, 6), (kind, beer)
+        context.close()
+    print("PASS: receipt quantity flow")
+
+
 def run_paper_cat_flow(browser) -> None:
     """建立房間的貓會扯收據，扯完收據要回到原位，扯的時候也按得到。"""
     slip = "document.querySelector('.slip').style.translate"
@@ -1220,6 +1263,7 @@ def main() -> int:
                 run_scan_and_owner_flow(browser)
                 run_modal_scrim_flow(browser)
                 run_receipt_cat_flow(browser)
+                run_receipt_quantity_flow(browser)
                 run_egg_cat_flow(browser)
                 run_paper_cat_flow(browser)
                 run_reveal_cat_flow(browser)

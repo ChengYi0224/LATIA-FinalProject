@@ -76,6 +76,13 @@ export type BillStep =
   | "bill-split"
   | "bill-options";
 
+/** 品項有好幾個時寫出數量，只有一個就不寫。 */
+function ItemQuantity({ quantity = 1 }: { quantity?: number }) {
+  return quantity > 1 ? (
+    <span className="shrink-0 text-[12px] tabular-nums text-[var(--faint)]">{quantity} 個</span>
+  ) : null;
+}
+
 const BILL_STEPS: readonly BillStep[] = [
   "bill-items",
   "bill-members",
@@ -657,6 +664,7 @@ export function BillRoomFlow({
                       <span className="min-w-0 flex-1 text-[15px] text-[var(--text)] wrap-anywhere">
                         {item.name}
                       </span>
+                      <ItemQuantity quantity={item.quantity} />
                       <span className="shrink-0 text-[15px] text-[var(--muted)]">
                         {formatAmount(item.price)}
                       </span>
@@ -814,6 +822,7 @@ export function BillRoomFlow({
                           <span className="min-w-0 flex-1 text-[var(--text)] wrap-anywhere">
                             {item.name}
                           </span>
+                          <ItemQuantity quantity={item.quantity} />
                           <span className="shrink-0 text-[var(--muted)]">
                             {formatAmount(item.price)}
                           </span>
