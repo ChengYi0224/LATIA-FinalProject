@@ -197,6 +197,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
     memberId: string,
     nextPaid: boolean,
     amount: number,
+    savedPaidAt: string | null,
   ) => {
     if (!ownerKey) {
       return;
@@ -211,6 +212,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
     }
 
     loadGuardRef.current.startWrite();
+    let saved = savedPaidAt;
     for (;;) {
       const wanted = wantedPaidRef.current.get(memberId)!;
       const res = await updateMemberPaid(
@@ -221,11 +223,14 @@ export function ManageScreen({ code }: ManageScreenProps) {
         wanted.amount,
       );
       if (!res.ok) {
+        // 沒有網路時重新查詢也會失敗，所以先換回上次存成功的樣子
+        showMemberPaid(memberId, saved);
         showToast(res.message);
         break;
       }
+      saved = res.data.paidAt;
       if (wantedPaidRef.current.get(memberId) === wanted) {
-        showMemberPaid(memberId, res.data.paidAt);
+        showMemberPaid(memberId, saved);
         break;
       }
     }
@@ -413,7 +418,12 @@ export function ManageScreen({ code }: ManageScreenProps) {
                           aria-checked={isPaid}
                           aria-label={`${member.name} 已收到`}
                           onClick={() =>
-                            void handleToggleMemberPaid(member.id, !isPaid, member.amount)
+                            void handleToggleMemberPaid(
+                              member.id,
+                              !isPaid,
+                              member.amount,
+                              member.paidAt,
+                            )
                           }
                           className="flex min-w-0 items-center gap-2.5 text-left"
                         >

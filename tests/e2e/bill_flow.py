@@ -640,6 +640,13 @@ def run_fast_paid_flow(browser) -> None:
     expect(boxes[0]).to_be_checked()
     page.wait_for_timeout(5000)
     expect(boxes[0]).to_be_checked()
+
+    # 沒有網路時沒存成功，也查不到最新的，回到上次存成功的樣子
+    page.evaluate("() => { window.fetch = () => Promise.reject(new TypeError('offline')); }")
+    for box in boxes:
+        box.click()
+    expect(boxes[0]).to_be_checked()
+    expect(boxes[1]).not_to_be_checked()
     context.close()
     print("PASS: fast paid flow")
 
