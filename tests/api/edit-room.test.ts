@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   room: null as Record<string, unknown> | null,
   bill: null as unknown,
   turnout: {} as Record<string, number>,
+  getRoomEditVersion: vi.fn(),
   updateRoom: vi.fn(),
   getRoomFingerprint: vi.fn(),
   getBillByRoom: vi.fn(),
@@ -50,10 +51,12 @@ vi.mock("@/lib/db/bill", () => ({
 vi.mock("@/lib/db/edit", () => ({
   getRoomThresholds: vi.fn(async () => ({
     ok: true,
+    name: "剛改的名稱",
     expectedTotal: 3,
     questions: [Q1, Q2].map((id) => ({ id, requiredVotes: 2 })),
   })),
   getRoomFingerprint: mocks.getRoomFingerprint,
+  getRoomEditVersion: mocks.getRoomEditVersion,
   updateRoom: mocks.updateRoom,
 }));
 
@@ -85,6 +88,7 @@ function makeBill(paidIds: string[]): BillDataRecord {
 function makeBody(price = 300, extra: Record<string, unknown> = {}) {
   return {
     type: "bill",
+    version: "v1",
     name: "聚餐",
     members: [
       { id: A, name: "甲" },
@@ -134,6 +138,7 @@ beforeEach(() => {
     ownerKeyHash: hashOwnerKey(OWNER_KEY),
   };
   mocks.turnout = {};
+  mocks.getRoomEditVersion.mockReset().mockResolvedValue({ ok: true, version: "v1" });
   mocks.updateRoom.mockReset();
   mocks.takeRoomQuota.mockReset();
   mocks.getRoomFingerprint.mockReset().mockResolvedValue({ ok: true, fingerprint: "f1" });
@@ -151,6 +156,9 @@ describe("GET /api/rooms/[code]/manage/edit", () => {
     const { status, json } = await get(OWNER_KEY);
     expect(status).toBe(200);
     expect(json.expectedTotal).toBe(3);
+    expect(json.version).toBe("v1");
+    // 讀到一半改了名稱，要和版本同一份
+    expect(json.room.name).toBe("剛改的名稱");
     expect(json.questions).toEqual([
       { id: Q1, text: "題目1", requiredVotes: 2, locked: false },
       { id: Q2, text: "題目2", requiredVotes: 2, locked: true },
@@ -164,7 +172,7 @@ describe("PUT /api/rooms/[code]/manage/edit", () => {
     expect((await put("{")).status).toBe(400);
     expect((await put(makeBody(300, { payerIndex: 9 }))).status).toBe(400);
     expect(
-      (await put({ type: "signal", name: "x", expectedTotal: 3, questions: [{ text: "a", requiredVotes: 1 }] })).status,
+      (await put({ type: "signal", version: "v1", name: "x", expectedTotal: 3, questions: [{ text: "a", requiredVotes: 1 }] })).status,
     ).toBe(400);
     expect((await put(makeBody(), "wrong-key")).status).toBe(403);
     const { members, items } = makeBody();
@@ -184,6 +192,22 @@ describe("PUT /api/rooms/[code]/manage/edit", () => {
     expect((await put(makeBody(600))).status).toBe(200);
     const input = mocks.updateRoom.mock.calls[0][1] as UpdateRoomInput;
     expect(input).toMatchObject({ fingerprint: "f1", expectedTotal: 3, unpaidMemberIds: [] });
+  });
+
+  it("別台裝置存過就不寫入，沒帶版本也不行", async () => {
+    mocks.getRoomEditVersion.mockResolvedValue({ ok: true, version: "v2" });
+    expect(await put(makeBody(600))).toEqual({ status: 409, json: { error: "conflict" } });
+    expect((await put(makeBody(600, { version: undefined }))).status).toBe(400);
+    expect(mocks.updateRoom).not.toHaveBeenCalled();
+  });
+
+  it("比對完版本到寫入之間，別台裝置剛好存了，也不蓋掉", async () => {
+    mocks.getRoomEditVersion
+      .mockResolvedValueOnce({ ok: true, version: "v1" })
+      .mockResolvedValueOnce({ ok: true, version: "v2" });
+    reply({ ok: false, reason: "stale" });
+    expect(await put(makeBody(600))).toEqual({ status: 409, json: { error: "conflict" } });
+    expect(mocks.updateRoom).toHaveBeenCalledTimes(1);
   });
 
   it("會動到已收到的人時先回報是誰，確認後才存，並取消他們的已收到", async () => {

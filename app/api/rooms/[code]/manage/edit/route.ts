@@ -2,6 +2,7 @@ import { fillKeptClaims, findRepayMembers, hasStaleSplit } from "@/lib/bill/edit
 import { buildPublicBillDto } from "@/lib/bill/http";
 import { getBillByRoom, takeRoomQuota } from "@/lib/db/bill";
 import {
+  getRoomEditVersion,
   getRoomFingerprint,
   getRoomThresholds,
   updateRoom,
@@ -28,6 +29,12 @@ export async function GET(request: Request, { params }: RouteContext) {
     return authCheck.response;
   }
   const { room } = authCheck;
+
+  // 版本要在讀內容之前拿，讀到一半有人存過，儲存時才會被擋下
+  const versionRes = await getRoomEditVersion(room.id);
+  if (!versionRes.ok) {
+    return dbErrorResponse(versionRes.reason);
+  }
 
   const [questionsRes, thresholdsRes] = await Promise.all([
     getQuestionsByRoom(room.id),
@@ -62,7 +69,8 @@ export async function GET(request: Request, { params }: RouteContext) {
   }
 
   const body = {
-    room: toPublicRoomDto(room),
+    version: versionRes.version,
+    room: { ...toPublicRoomDto(room), name: thresholdsRes.name },
     expectedTotal: thresholdsRes.expectedTotal,
     questions,
   };
@@ -131,6 +139,14 @@ export async function PUT(request: Request, { params }: RouteContext) {
     const fingerprintRes = await getRoomFingerprint(room.id);
     if (!fingerprintRes.ok) {
       return dbErrorResponse(fingerprintRes.reason);
+    }
+
+    const versionRes = await getRoomEditVersion(room.id);
+    if (!versionRes.ok) {
+      return dbErrorResponse(versionRes.reason);
+    }
+    if (versionRes.version !== data.version) {
+      return dbErrorResponse("conflict");
     }
 
     let edit = wanted;

@@ -655,6 +655,7 @@ def make_edit_room() -> dict:
     """乙已收到款項、啤酒讓大家認領、第二題有人投過的房間。"""
     ids = {name: f"30000000-0000-4000-8000-00000000000{index}" for index, name in enumerate("甲乙丙", 1)}
     return {
+        "version": "v1",
         "room": {"code": "TSTEDT", "name": "火鍋聚餐", "type": "bill", "status": "open"},
         "expectedTotal": 3,
         "questions": [
@@ -830,7 +831,7 @@ def run_edit_room_flow(browser) -> None:
 
 
 def run_edit_conflict_flow(browser) -> None:
-    """別台裝置刪過品項時換成最新的內容；刪到剩兩個人又有匿名投票時，說明原因並帶回名單。"""
+    """別台裝置存過時換成最新的內容；刪到剩兩個人又有匿名投票時，說明原因並帶回名單。"""
     context = browser.new_context(viewport={"width": 390, "height": 844})
     page = context.new_page()
     room = make_edit_room()
@@ -842,9 +843,8 @@ def run_edit_conflict_flow(browser) -> None:
             route.fulfill(json={"templates": []})
         elif request.method == "PUT":
             body = json.loads(request.post_data or "{}")
-            known = {item["id"] for item in room["bill"]["items"]}
-            if any(item.get("id") not in known for item in body["items"]):
-                route.fulfill(status=409, json={"error": "gone"})
+            if body["version"] != room["version"]:
+                route.fulfill(status=409, json={"error": "conflict"})
                 return
             saved.append(body)
             route.fulfill(json={"status": "ok"})
@@ -859,16 +859,24 @@ def run_edit_conflict_flow(browser) -> None:
     for heading in ("名單", "分帳", "確認明細"):
         next_step.click()
         expect(page.get_by_role("heading", name=heading)).to_be_visible()
-    room["bill"]["items"].pop(0)
+    room["bill"]["items"][0]["name"] = "甜點"
+    room["version"] = "v2"
     page.get_by_role("button", name="儲存").click()
-    expect(page.get_by_text("房間在別的裝置改過，已換成最新的")).to_be_visible()
+    replaced = page.get_by_text("房間在別的裝置改過，已換成最新的")
+    expect(replaced).to_be_visible()
     assert saved == []
+
+    # 改到一半重新整理時別台裝置存過，也換成最新的
+    room["bill"]["items"][0]["name"] = "冰淇淋"
+    room["version"] = "v3"
+    page.reload()
+    expect(replaced).to_be_visible(timeout=10000)
 
     page.get_by_role("button", name="上一頁").click()
     page.get_by_role("button", name="上一頁").click()
     page.get_by_role("button", name="移除 丙").click()
     next_step.click()
-    expect(page.get_by_role("button", name="鍋底")).to_have_count(0)
+    expect(page.get_by_role("button", name="冰淇淋")).to_be_visible()
     next_step.click()
     page.get_by_role("button", name="儲存").click()
     page.get_by_role("button", name="回名單").click()

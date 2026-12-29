@@ -28,8 +28,8 @@
 | `409` | `paid_changed` | 編輯後有已收到款項的人要重新收款，`members` 列出是誰 |
 | `409` | `too_many_votes` | 編輯後的人數比已投的票少 |
 | `409` | `question_locked` | 編輯動到有人投過或已揭曉的題目 |
-| `409` | `gone` | 編輯送來的成員、品項或題目，已經在別台裝置刪掉 |
-| `409` | `conflict` | 編輯時帳單一直在變，請再試一次 |
+| `409` | `gone` | 編輯送來的成員、品項或題目不在這間房 |
+| `409` | `conflict` | 打開編輯之後別台裝置存過，要重新讀取再改。或存的時候帳單一直在變，再試一次 |
 | `429` | `too_many_rooms` | 同一個網路這小時建太多房間 |
 | `500` | `internal_error` | 未預期的伺服器或資料庫錯誤 |
 
@@ -294,6 +294,7 @@ Request Body 範例（`signal`）：
 
 ```json
 {
+  "version": "5d41402abc4b2a76b9719d911017c592",
   "room": { "code": "K7M2QX", "name": "週五熱炒", "type": "bill", "status": "open" },
   "expectedTotal": 3,
   "questions": [
@@ -308,6 +309,7 @@ Request Body 範例（`signal`）：
 }
 ```
 
+- `version` 是房間內容的版本，儲存時要帶回去。大家認領、付款、投票不會改變它。
 - `locked` 為 `true` 代表有人投過或已揭曉，不能改也不能刪。
 - 房間類型為 `"bill"` 時有 `bill`，結構和 `GET /api/rooms/[code]` 相同。`"signal"` 房間不含 `bill`。
 - 雙盲約束：`expectedTotal` 和 `requiredVotes` 是房主自己填的，只有這裡會回。不包含已投人數和任何答案。
@@ -318,8 +320,9 @@ Request Body 範例（`signal`）：
 把整間房換成送來的內容。透過資料庫函式 `public.update_room` 在單一交易內完成，失敗就全部不寫。
 
 - 必填 Header：`x-owner-key`
-- Body 和 `POST /api/rooms` 一樣，規則也一樣，多四個欄位：
-  - `members`、`items`、`questions` 的每一筆可以帶 `id`。有帶的是修改原本那一筆，沒帶的是新增，原本有而沒送來的會刪掉。同一個 `id` 不能送兩次，回 `400`。已經不在這間房的回 `409`（`gone`）。
+- Body 和 `POST /api/rooms` 一樣，規則也一樣，多五個欄位：
+  - `version`（必填）：`GET /manage/edit` 拿到的版本。和現在的不同代表別台裝置存過，回 `409`（`conflict`），不寫入。
+  - `members`、`items`、`questions` 的每一筆可以帶 `id`。有帶的是修改原本那一筆，沒帶的是新增，原本有而沒送來的會刪掉。同一個 `id` 不能送兩次，回 `400`。不在這間房的回 `409`（`gone`）。
   - `unpaidMemberIds`（成員 id 陣列，預設空的）：房主確認過要取消「已收到」的人。改完會讓已收到款項的人金額變動、被刪掉，或付款人換了人時，那些人都要在裡面才會存。少了任何一個就回 `409`（`paid_changed`），`members` 是所有要重新收款的人（`id`、`name`）。
 - 比原本多的筆數要扣建房額度，超過回 `429`。
 - `type` 不能和原本的房間不同。

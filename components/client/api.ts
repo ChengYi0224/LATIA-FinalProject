@@ -91,6 +91,8 @@ export interface EditableQuestionDto {
 }
 
 export interface EditRoomDto {
+  /** 儲存時要帶回去，用來判斷別台裝置有沒有存過。 */
+  version: string;
   room: PublicRoomDto;
   expectedTotal: number;
   questions: EditableQuestionDto[];
@@ -186,6 +188,7 @@ type WithSavedId<T> = T & { id?: string };
 
 /** 編輯房間的內容，和建房一樣，原本就有的多帶 id。 */
 export type EditRoomPayload = {
+  version: string;
   /** 房主確認過要取消「已收到」的人。 */
   unpaidMemberIds: string[];
 } & (

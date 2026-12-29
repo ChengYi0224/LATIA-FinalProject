@@ -357,6 +357,8 @@ function hasUniqueIds(entries: ReadonlyArray<{ id?: string }>): boolean {
 const editQuestionSchema = roomQuestionInputSchema.safeExtend(savedIdShape);
 
 const editRoomShape = {
+  /** 打開編輯時拿到的版本。和現在不同就是別台裝置存過，不會存。 */
+  version: z.string().min(1).max(64),
   /** 房主確認過要取消「已收到」的人。改完還有別人要重新收款時不會存。 */
   unpaidMemberIds: z.array(uuidSchema).max(EXPECTED_TOTAL_MAX).optional().default([]),
 };
