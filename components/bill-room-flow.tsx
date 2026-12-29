@@ -437,7 +437,9 @@ export function BillRoomFlow({
             ? { target: "bill-members" as BillStep, label: fieldErrors.payer, action: "回名單" }
             : fieldErrors.split
               ? { target: "bill-split" as BillStep, label: "有品項沒人分擔", action: "回分帳" }
-              : null;
+              : fieldErrors.signal && "members" in fieldErrors.signal
+                ? { target: "bill-members" as BillStep, label: fieldErrors.signal.members, action: "回名單" }
+                : null;
 
   const header = (
     <div className="mb-2 flex items-center justify-between">

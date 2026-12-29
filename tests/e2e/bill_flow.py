@@ -829,6 +829,55 @@ def run_edit_room_flow(browser) -> None:
     print("PASS: edit room flow")
 
 
+def run_edit_conflict_flow(browser) -> None:
+    """別台裝置刪過品項時換成最新的內容；刪到剩兩個人又有匿名投票時，說明原因並帶回名單。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    room = make_edit_room()
+    saved = []
+
+    def handle(route):
+        request = route.request
+        if "/api/templates" in request.url:
+            route.fulfill(json={"templates": []})
+        elif request.method == "PUT":
+            body = json.loads(request.post_data or "{}")
+            known = {item["id"] for item in room["bill"]["items"]}
+            if any(item.get("id") not in known for item in body["items"]):
+                route.fulfill(status=409, json={"error": "gone"})
+                return
+            saved.append(body)
+            route.fulfill(json={"status": "ok"})
+        else:
+            route.fulfill(json=room)
+
+    page.route("**/api/**", handle)
+    page.goto(f"{BASE_URL}/manage/TSTEDT/edit?k=mock-owner-key-1234567890&step=bill-items")
+    expect(page.get_by_role("button", name="修改 鍋底")).to_be_visible(timeout=10000)
+    next_step = page.get_by_role("button", name="下一步")
+
+    for heading in ("名單", "分帳", "確認明細"):
+        next_step.click()
+        expect(page.get_by_role("heading", name=heading)).to_be_visible()
+    room["bill"]["items"].pop(0)
+    page.get_by_role("button", name="儲存").click()
+    expect(page.get_by_text("房間在別的裝置改過，已換成最新的")).to_be_visible()
+    assert saved == []
+
+    page.get_by_role("button", name="上一頁").click()
+    page.get_by_role("button", name="上一頁").click()
+    page.get_by_role("button", name="移除 丙").click()
+    next_step.click()
+    expect(page.get_by_role("button", name="鍋底")).to_have_count(0)
+    next_step.click()
+    page.get_by_role("button", name="儲存").click()
+    page.get_by_role("button", name="回名單").click()
+    expect(page.get_by_role("heading", name="名單")).to_be_visible()
+    assert saved == []
+    context.close()
+    print("PASS: edit conflict flow")
+
+
 def open_payment_step(page) -> None:
     page.goto(f"{BASE_URL}/new?step=bill-items")
     page.locator("#bill-room-name").fill("火鍋聚餐")
@@ -1503,6 +1552,7 @@ def main() -> int:
                 run_claim_flow(browser)
                 run_fast_paid_flow(browser)
                 run_edit_room_flow(browser)
+                run_edit_conflict_flow(browser)
                 run_payment_history_flow(browser)
                 run_pending_item_flow(browser)
                 run_entry_retry_flow(browser)
