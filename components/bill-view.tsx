@@ -19,11 +19,12 @@ export function formatAmount(value: number): string {
   return decPart ? `${sign}${formattedInt}.${decPart}` : `${sign}${formattedInt}`;
 }
 
-/** 還有多少沒有人認領。全部都沒有人認領時不寫個數。 */
-function getUnclaimedLabel(item: PublicBillItemDto): string {
+/** 還有多少沒有人認領，或大家選的超過數量。全部都沒有人認領時不寫個數。 */
+function getClaimLabel(item: PublicBillItemDto): string {
   const left = countUnclaimed(item);
   if (left === 0) {
-    return "";
+    const claimed = Object.values(item.weights).reduce((sum, count) => sum + count, 0);
+    return item.claimable && claimed > item.quantity ? `大家共選 ${claimed} 個` : "";
   }
   return left === item.quantity ? "未認領" : `${left} 個未認領`;
 }
@@ -48,7 +49,7 @@ interface BillItemRowProps {
 
 function BillItemRow({ item, member, gridCols, onClaim }: BillItemRowProps) {
   const mine = member && item.claimable ? (item.weights[member.id] ?? 0) : 0;
-  const unclaimed = getUnclaimedLabel(item);
+  const claimLabel = getClaimLabel(item);
   const tagClass = "ml-2 text-[12px] whitespace-nowrap";
   // 還能點進去改的才用強調色
   const tagColor = onClaim ? "text-[var(--accent)]" : "text-[var(--faint)]";
@@ -62,9 +63,9 @@ function BillItemRow({ item, member, gridCols, onClaim }: BillItemRowProps) {
             {item.quantity === 1 && mine === 1 ? "已認領" : `認領 ${mine} 個`}
           </span>
         ) : null}
-        {unclaimed || (onClaim && mine === 0) ? (
+        {claimLabel || (onClaim && mine === 0) ? (
           <span className={`${tagClass} ${mine > 0 ? "text-[var(--faint)]" : tagColor}`}>
-            {unclaimed || "認領"}
+            {claimLabel || "認領"}
           </span>
         ) : null}
       </span>
@@ -134,7 +135,7 @@ export function BillItemsTable({
             <Collapsible
               key={item.id}
               label={item.name}
-              summary={[getUnclaimedLabel(item), formatAmount(item.price)]
+              summary={[getClaimLabel(item), formatAmount(item.price)]
                 .filter(Boolean)
                 .join("　")}
               variant="chevron"

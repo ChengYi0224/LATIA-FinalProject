@@ -109,7 +109,7 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
                   </span>
                   <span className="mt-0.5 block text-[13px] tabular-nums text-[var(--muted)]">
                     {formatAmount(item.price)}
-                    {item.quantity > 1 ? (
+                    {item.quantity > 1 || left < 0 ? (
                       <span className="ml-2 text-[12px] text-[var(--faint)]">
                         {item.quantity} 個
                         {left > 0 && left < item.quantity ? `，剩 ${left} 個` : ""}

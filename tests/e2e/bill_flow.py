@@ -568,9 +568,16 @@ def run_claim_flow(browser) -> None:
     expect(page.get_by_role("checkbox", name="可樂")).to_be_enabled()
     expect(page.get_by_role("button", name="全選")).to_have_count(0)
 
+    # 只有 1 個的品項兩個人都選，要看得出為什麼金額變少
+    claims["i-cola"] = {"m-b": 1, "m-c": 1}
+    page.reload(wait_until="networkidle")
+    expect(page.get_by_text("1 個，大家共選 2 個")).to_be_visible()
+
     # 停在「我的品項」時房主勾了已收到，畫面變成帳單，按一次上一頁就回到選身分
     page.goto("about:blank")
     page.goto(f"{BASE_URL}/r/TSTCMA", wait_until="networkidle")
+    # 停在帳單頁的人也看得到
+    expect(page.get_by_text("大家共選 2 個")).to_be_visible()
     edit.click()
     expect(title).to_be_visible()
     paid.add("m-b")
