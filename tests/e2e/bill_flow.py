@@ -561,9 +561,21 @@ def run_claim_flow(browser) -> None:
     claims["i-beer"]["m-c"] = 6
     page.reload(wait_until="networkidle")
     expect(beer).to_be_disabled()
+    expect(page.get_by_text("2 個", exact=True)).to_be_visible()
+    expect(page.get_by_text("大家共選 8 個")).to_be_visible()
     expect(page.get_by_role("checkbox", name="可樂")).to_be_enabled()
     expect(page.get_by_role("button", name="全選")).to_have_count(0)
+
+    # 停在「我的品項」時房主勾了已收到，畫面變成帳單，按一次上一頁就回到選身分
+    page.goto("about:blank")
+    page.goto(f"{BASE_URL}/r/TSTCMA", wait_until="networkidle")
+    edit.click()
+    expect(title).to_be_visible()
     paid.add("m-b")
+    expect(page.get_by_label("帳單明細")).to_be_visible(timeout=10_000)
+    page.wait_for_timeout(300)
+    page.get_by_role("button", name="上一頁").click()
+    expect(picker).to_be_visible()
     page.goto(f"{BASE_URL}/r/TSTCMA", wait_until="networkidle")
     expect(page.get_by_label("帳單明細")).to_be_visible()
     expect(edit).to_have_count(0)

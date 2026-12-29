@@ -82,6 +82,8 @@ export function RoomScreen({ code }: RoomScreenProps) {
   const selectedMemberIdRef = useRef<string | null>(null);
   const roleInitializedRef = useRef(false);
   const loadSeqRef = useRef({ started: 0, applied: 0 });
+  /** 已經在退回帳單了，不要再退一次。 */
+  const leavingClaimRef = useRef(false);
   const localVotesRef = useRef(new Map<string, VoteAnswer>());
 
   useEffect(() => {
@@ -159,6 +161,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
 
   useEffect(() => {
     const handlePopState = (event: PopStateEvent) => {
+      leavingClaimRef.current = false;
       const view = (event.state as BillHistoryState | null)?.billView;
       if (view) {
         setBillView(view);
@@ -236,12 +239,41 @@ export function RoomScreen({ code }: RoomScreenProps) {
       return;
     }
     if (readHistoryState().fromBill) {
+      leavingClaimRef.current = true;
       window.history.back();
       return;
     }
     pushBillView("claim", "bill");
     setBillView("bill");
   };
+
+  const claimEnded =
+    state.kind === "ready" &&
+    billView === "claim" &&
+    !claiming &&
+    state.data.bill !== undefined &&
+    state.data.bill.members.some(
+      (member) =>
+        member.id === selectedMemberId && !canClaimItems(state.data.bill!, member, isRoomOpen),
+    );
+
+  // 停在「我的品項」時房主勾了已收到，或關了房間，畫面會變成帳單。瀏覽器紀錄也要跟著換，
+  // 不然按上一頁會退到同樣的帳單，看起來像沒反應
+  useEffect(() => {
+    if (!claimEnded || leavingClaimRef.current || readHistoryState().billView !== "claim") {
+      return;
+    }
+    if (readHistoryState().fromBill) {
+      leavingClaimRef.current = true;
+      window.history.back();
+      return;
+    }
+    window.history.replaceState({ ...window.history.state, billView: "bill" }, "");
+    const timer = window.setTimeout(() => setBillView("bill"), 0);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [claimEnded]);
 
   const handleEditClaims = () => {
     pushBillView("bill", "claim");

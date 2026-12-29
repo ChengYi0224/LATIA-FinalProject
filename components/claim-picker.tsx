@@ -47,6 +47,7 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
       {movable.length > 1 ? (
         <div className="stagger-item flex min-h-[44px] items-center justify-end">
           <TextButton
+            disabled={busy}
             onClick={() =>
               setChanges(
                 Object.fromEntries(
@@ -112,6 +113,7 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
                       <span className="ml-2 text-[12px] text-[var(--faint)]">
                         {item.quantity} 個
                         {left > 0 && left < item.quantity ? `，剩 ${left} 個` : ""}
+                        {left < 0 ? `，大家共選 ${item.quantity - left} 個` : ""}
                       </span>
                     ) : null}
                   </span>
@@ -125,15 +127,22 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
               {/* 位置先留著，勾選時整列才不會跳動，連點下一項也不會點錯 */}
               <div
                 className={`flex w-[106px] shrink-0 flex-col items-end gap-0.5 ${
-                  picked && !locked ? "" : "invisible"
+                  picked ? "" : "invisible"
                 }`}
               >
-                <Stepper
-                  value={count}
-                  max={max}
-                  ariaLabel={`${item.name} 個數`}
-                  onChange={setCount}
-                />
+                {locked ? (
+                  <span className="pr-1 text-[15px] tabular-nums text-[var(--muted)]">
+                    {count} 個
+                  </span>
+                ) : (
+                  <Stepper
+                    value={count}
+                    max={max}
+                    disabled={busy}
+                    ariaLabel={`${item.name} 個數`}
+                    onChange={setCount}
+                  />
+                )}
                 <span className="pr-1 text-[12px] tabular-nums text-[var(--muted)]">
                   {formatAmount(getClaimAmount(item, member.id, count))}
                 </span>
