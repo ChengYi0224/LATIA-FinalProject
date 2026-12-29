@@ -528,11 +528,15 @@ export function removeBillItems(
 
 /**
  * 房間裡已經有人認領的品項，改回由開房的人分時，照認領的個數分，沒人認領的算付款人的，金額不變。
- * 沒有人認領就是原本的分法。
+ * 沒有人認領就是原本的分法。splitBefore 是之前照認領分過，後來大家都取消了，全部算付款人的。
  */
-function splitByClaims(item: BillItemDraft, payerId: string | null): BillItemDraft {
+function splitByClaims(
+  item: BillItemDraft,
+  payerId: string | null,
+  splitBefore = false,
+): BillItemDraft {
   const claimed = Object.values(item.claims).reduce((sum, count) => sum + count, 0);
-  if (!item.roomClaims || claimed === 0 || payerId === null) {
+  if (!item.roomClaims || payerId === null || (claimed === 0 && !splitBefore)) {
     return item;
   }
   const left = Math.max(0, item.quantity - claimed);
@@ -1111,7 +1115,11 @@ export function refreshBillDraft(
       };
       // 已經改回自己分，但又有人改了認領，照最新的再分一次
       return !item.claimable && !item.splitByHost && !isSameClaims(item.roomClaims, roomClaims)
-        ? splitByClaims(next, draft.payerId)
+        ? splitByClaims(
+            next,
+            draft.payerId,
+            Object.values(item.roomClaims ?? {}).some((count) => count > 0),
+          )
         : next;
     }),
     signalEnabled: draft.signalEnabled || questions.some((question) => question.locked),

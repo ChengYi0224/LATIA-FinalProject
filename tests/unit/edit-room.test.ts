@@ -388,6 +388,19 @@ describe("認領的品項改回自己分", () => {
     });
   });
 
+  it("改回自己分之後，唯一認領的人取消了，全部算付款人的", () => {
+    const latest = makeBill();
+    latest.shares = latest.shares.map((share) =>
+      share.itemId === BEER ? { ...share, weight: 0 } : share,
+    );
+    const room = makeRoom(latest);
+    const refreshed = refreshBillDraft(close(makeDraft()), room, room.bill)!;
+    expect(refreshed.items[1].weights).toEqual({ [A]: 6, [B]: 0, [C]: 0 });
+    for (const member of room.bill.members) {
+      expect(calculateBillDraftSummary(refreshed)?.memberTotals[member.id]).toBe(member.amount);
+    }
+  });
+
   it("草稿裡刪掉的人又認領，不會算進來", () => {
     const room = makeRoom(claimMore());
     const refreshed = refreshBillDraft(removeBillMemberDraft(makeDraft(), C), room, room.bill);
