@@ -442,7 +442,15 @@ export function createBillItemDraft(
   };
 }
 
-/** 新增成員並同步在既有品項中預設納入平分（weight = 1）。 */
+/** 全部的人平分。還沒有名單時也算。 */
+function isSharedByAll(
+  item: BillItemDraft,
+  members: ReadonlyArray<BillMemberDraft>,
+): boolean {
+  return item.splitMode === "equal" && members.every(({ id }) => (item.weights[id] ?? 0) > 0);
+}
+
+/** 新增成員。全部的人平分的品項算他一份，已經分好給某些人的品項不變。 */
 export function addBillMemberDraft(
   draft: BillDraft,
   id: string,
@@ -452,7 +460,7 @@ export function addBillMemberDraft(
   const nextPayerId = draft.payerId ?? id;
   const nextItems = draft.items.map((item) => ({
     ...item,
-    weights: { ...item.weights, [id]: 1 },
+    weights: { ...item.weights, [id]: isSharedByAll(item, draft.members) ? 1 : 0 },
   }));
   return {
     ...draft,

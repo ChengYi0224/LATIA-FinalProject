@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import type { EditRoomDto, PublicBillDto } from "@/components/client/api";
 import {
+  addBillMemberDraft,
   buildEditBillRoomPayload,
   calculateBillDraftSummary,
   createBillDraftFromRoom,
@@ -108,6 +109,13 @@ describe("把房間轉成編輯草稿", () => {
       questions: [{ id: Q, text: "續攤嗎", requiredVotes: 2 }],
     });
     expect(editRoomBodySchema.safeParse(payload).success).toBe(true);
+  });
+
+  it("名單補一個人，全部人平分的算他一份，已經分好給某些人的不變", () => {
+    const split = setItemCount(makeDraft(), BEER, B, 2);
+    const some = setItemCount(split, SOUP, C, 0);
+    expect(addBillMemberDraft(split, "m-9", "丁").items[0].weights["m-9"]).toBe(1);
+    expect(addBillMemberDraft(some, "m-9", "丁").items[0].weights).toEqual({ [A]: 1, [B]: 1, [C]: 0, "m-9": 0 });
   });
 
   it("預覽的金額照大家已經認領的個數算，和房間上的一樣", () => {
