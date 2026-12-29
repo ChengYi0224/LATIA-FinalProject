@@ -56,6 +56,7 @@ describe.skipIf(!anon)("手機（公開金鑰）碰不到資料", () => {
         p_counts: [],
       }),
       anon!.rpc("room_fingerprint", { p_room_id: FAKE_ID }),
+      anon!.rpc("room_edit_version", { p_room_id: FAKE_ID }),
       anon!.rpc("update_room", {
         p_room_id: FAKE_ID,
         p_fingerprint: "",

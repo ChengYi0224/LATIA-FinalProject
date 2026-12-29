@@ -44,19 +44,19 @@ function fail(operation: string, code: string | undefined): DbErrorResult {
 export function createEditDb(client?: SupabaseClient) {
   const resolveClient = () => client ?? getServiceRoleClient();
 
-  /** 預計人數和每題的門檻。只給房主編輯用，不能放進公開的回應。 */
+  /** 房間名稱、預計人數和每題的門檻。只給房主編輯用，不能放進公開的回應。 */
   async function getRoomThresholds(
     roomId: string,
   ): Promise<
-    | { ok: true; expectedTotal: number; questions: EditableQuestionRecord[] }
+    | { ok: true; name: string; expectedTotal: number; questions: EditableQuestionRecord[] }
     | DbErrorResult
   > {
     const [roomRes, questionRes] = await Promise.all([
       resolveClient()
         .from("rooms")
-        .select("expected_total")
+        .select("name, expected_total")
         .eq("id", roomId)
-        .maybeSingle<{ expected_total: number }>(),
+        .maybeSingle<{ name: string; expected_total: number }>(),
       resolveClient()
         .from("questions")
         .select("id, required_votes")
@@ -74,6 +74,7 @@ export function createEditDb(client?: SupabaseClient) {
     }
     return {
       ok: true,
+      name: roomRes.data.name,
       expectedTotal: roomRes.data.expected_total,
       questions: (questionRes.data ?? []).map((row) => ({
         id: row.id,
@@ -92,6 +93,19 @@ export function createEditDb(client?: SupabaseClient) {
       return fail("room_fingerprint", error.code);
     }
     return { ok: true, fingerprint: String(data) };
+  }
+
+  /** 房主能編輯的內容的版本，認領、付款、投票不會改變它。 */
+  async function getRoomEditVersion(
+    roomId: string,
+  ): Promise<{ ok: true; version: string } | DbErrorResult> {
+    const { data, error } = await resolveClient().rpc("room_edit_version", {
+      p_room_id: roomId,
+    });
+    if (error) {
+      return fail("room_edit_version", error.code);
+    }
+    return { ok: true, version: String(data) };
   }
 
   /** 由資料庫函式在同一個交易裡檢查並寫入整間房。 */
@@ -138,11 +152,12 @@ export function createEditDb(client?: SupabaseClient) {
     return mapped === "ok" ? { ok: true } : { ok: false, reason: mapped };
   }
 
-  return { getRoomThresholds, getRoomFingerprint, updateRoom };
+  return { getRoomThresholds, getRoomFingerprint, getRoomEditVersion, updateRoom };
 }
 
 const defaultEditDb = createEditDb();
 
 export const getRoomThresholds = defaultEditDb.getRoomThresholds;
 export const getRoomFingerprint = defaultEditDb.getRoomFingerprint;
+export const getRoomEditVersion = defaultEditDb.getRoomEditVersion;
 export const updateRoom = defaultEditDb.updateRoom;

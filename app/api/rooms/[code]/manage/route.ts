@@ -58,6 +58,10 @@ export async function GET(
     }
 
     const turnoutRes = await getQuestionTurnout(authCheck.room.id, question.id);
+    if (!turnoutRes.ok && turnoutRes.reason === "not_found") {
+      // 剛剛在別台裝置刪掉了
+      continue;
+    }
     if (!turnoutRes.ok) {
       return dbErrorResponse(turnoutRes.reason);
     }

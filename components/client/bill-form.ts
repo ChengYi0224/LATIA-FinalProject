@@ -14,7 +14,6 @@ import {
   createQuestionDraftFromRoom,
   restoreLockedQuestions,
   getSavedId,
-  hasGoneEntry,
   validateSignalDraft,
   type QuestionDraft,
   type SignalFieldErrors,
@@ -82,6 +81,8 @@ export interface BillDraft {
   account: string;
   /** 匯入收據時帶入的收據總額，用於比對品項加總是否一致。 */
   receiptTotal: number | null;
+  /** 編輯房間時才有，打開編輯當下的版本。 */
+  roomVersion?: string;
 }
 
 export interface BillFieldErrors {
@@ -339,6 +340,7 @@ export function parseBillDraft(raw: unknown): BillDraft | null {
     bankCode: raw.bankCode,
     account: raw.account,
     receiptTotal,
+    ...(typeof raw.roomVersion === "string" ? { roomVersion: raw.roomVersion } : {}),
   };
 }
 
@@ -1037,12 +1039,13 @@ function pickUntouchedClaims(
 
 /** 把房間現在的內容轉成可以編輯的草稿。 */
 export function createBillDraftFromRoom(
-  { room, expectedTotal, questions }: EditRoomDto,
+  { version, room, expectedTotal, questions }: EditRoomDto,
   bill: PublicBillDto,
 ): BillDraft {
   const members = bill.members.map(({ id, name }) => ({ id, name }));
   const draft: BillDraft = {
     ...createDefaultBillDraft(),
+    roomVersion: version,
     name: room.name,
     members,
     payerId: bill.payerMemberId,
@@ -1095,19 +1098,14 @@ function findRoundUpMode(
 
 /**
  * 編輯到一半重新整理時，留著改過的內容，認領和投票的狀態換成最新的。
- * 草稿裡有房間已經沒有的東西（在別的裝置刪掉了）就不能用，回傳 null。
+ * 別台裝置存過的話這份草稿就不能用，存進去會蓋掉對方改的，回傳 null。
  */
 export function refreshBillDraft(
   draft: BillDraft,
-  { questions, expectedTotal }: EditRoomDto,
+  { version, questions, expectedTotal }: EditRoomDto,
   bill: PublicBillDto,
 ): BillDraft | null {
-  if (
-    hasGoneEntry(
-      [...draft.members, ...draft.items, ...draft.questions],
-      [...bill.members, ...bill.items, ...questions],
-    )
-  ) {
+  if (draft.roomVersion !== version) {
     return null;
   }
 
@@ -1140,6 +1138,7 @@ export function buildEditBillRoomPayload(draft: BillDraft): EditRoomPayload {
   const payload = buildCreateBillRoomPayload(draft);
   return {
     ...payload,
+    version: draft.roomVersion ?? "",
     unpaidMemberIds: [],
     members: payload.members.map((member, index) => ({
       ...getSavedId(draft.members[index].id),

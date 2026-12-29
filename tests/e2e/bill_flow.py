@@ -568,9 +568,16 @@ def run_claim_flow(browser) -> None:
     expect(page.get_by_role("checkbox", name="可樂")).to_be_enabled()
     expect(page.get_by_role("button", name="全選")).to_have_count(0)
 
+    # 只有 1 個的品項兩個人都選，要看得出為什麼金額變少
+    claims["i-cola"] = {"m-b": 1, "m-c": 1}
+    page.reload(wait_until="networkidle")
+    expect(page.get_by_text("1 個，大家共選 2 個")).to_be_visible()
+
     # 停在「我的品項」時房主勾了已收到，畫面變成帳單，按一次上一頁就回到選身分
     page.goto("about:blank")
     page.goto(f"{BASE_URL}/r/TSTCMA", wait_until="networkidle")
+    # 停在帳單頁的人也看得到
+    expect(page.get_by_text("大家共選 2 個")).to_be_visible()
     edit.click()
     expect(title).to_be_visible()
     paid.add("m-b")
@@ -655,6 +662,7 @@ def make_edit_room() -> dict:
     """乙已收到款項、啤酒讓大家認領、第二題有人投過的房間。"""
     ids = {name: f"30000000-0000-4000-8000-00000000000{index}" for index, name in enumerate("甲乙丙", 1)}
     return {
+        "version": "v1",
         "room": {"code": "TSTEDT", "name": "火鍋聚餐", "type": "bill", "status": "open"},
         "expectedTotal": 3,
         "questions": [
@@ -830,7 +838,7 @@ def run_edit_room_flow(browser) -> None:
 
 
 def run_edit_conflict_flow(browser) -> None:
-    """別台裝置刪過品項時換成最新的內容；刪到剩兩個人又有匿名投票時，說明原因並帶回名單。"""
+    """別台裝置存過時換成最新的內容；刪到剩兩個人又有匿名投票時，說明原因並帶回名單。"""
     context = browser.new_context(viewport={"width": 390, "height": 844})
     page = context.new_page()
     room = make_edit_room()
@@ -842,9 +850,8 @@ def run_edit_conflict_flow(browser) -> None:
             route.fulfill(json={"templates": []})
         elif request.method == "PUT":
             body = json.loads(request.post_data or "{}")
-            known = {item["id"] for item in room["bill"]["items"]}
-            if any(item.get("id") not in known for item in body["items"]):
-                route.fulfill(status=409, json={"error": "gone"})
+            if body["version"] != room["version"]:
+                route.fulfill(status=409, json={"error": "conflict"})
                 return
             saved.append(body)
             route.fulfill(json={"status": "ok"})
@@ -859,16 +866,24 @@ def run_edit_conflict_flow(browser) -> None:
     for heading in ("名單", "分帳", "確認明細"):
         next_step.click()
         expect(page.get_by_role("heading", name=heading)).to_be_visible()
-    room["bill"]["items"].pop(0)
+    room["bill"]["items"][0]["name"] = "甜點"
+    room["version"] = "v2"
     page.get_by_role("button", name="儲存").click()
-    expect(page.get_by_text("房間在別的裝置改過，已換成最新的")).to_be_visible()
+    replaced = page.get_by_text("房間在別的裝置改過，已換成最新的")
+    expect(replaced).to_be_visible()
     assert saved == []
+
+    # 改到一半重新整理時別台裝置存過，也換成最新的
+    room["bill"]["items"][0]["name"] = "冰淇淋"
+    room["version"] = "v3"
+    page.reload()
+    expect(replaced).to_be_visible(timeout=10000)
 
     page.get_by_role("button", name="上一頁").click()
     page.get_by_role("button", name="上一頁").click()
     page.get_by_role("button", name="移除 丙").click()
     next_step.click()
-    expect(page.get_by_role("button", name="鍋底")).to_have_count(0)
+    expect(page.get_by_role("button", name="冰淇淋")).to_be_visible()
     next_step.click()
     page.get_by_role("button", name="儲存").click()
     page.get_by_role("button", name="回名單").click()
@@ -876,6 +891,53 @@ def run_edit_conflict_flow(browser) -> None:
     assert saved == []
     context.close()
     print("PASS: edit conflict flow")
+
+
+def run_vote_offline_flow(browser) -> None:
+    """投票時沒有網路或訊號很弱，題目要退回還沒投，連上之後能再投。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    question = {"id": "q-1", "text": "該散了嗎", "status": "voting", "myAnswer": None}
+    room = {"code": "TSTCAT", "name": "週五聚餐", "type": "signal", "status": "open"}
+    sent = []
+    offline = {"on": False, "stuck": False}
+    held = []
+
+    def handle(route) -> None:
+        request = route.request
+        if offline["on"]:
+            route.abort()
+        elif request.method != "GET":
+            if offline["stuck"]:
+                held.append(route)
+                return
+            sent.append(request.post_data_json["answer"])
+            question["myAnswer"] = sent[-1]
+            route.fulfill(json={"status": "ok", "myAnswer": sent[-1]})
+        else:
+            route.fulfill(json={"room": room, "questions": [question]})
+
+    page.route("**/api/**", handle)
+    page.goto(f"{BASE_URL}/r/TSTCAT")
+    yes = page.get_by_role("button", name="要", exact=True)
+    expect(yes).to_be_visible(timeout=10000)
+    offline["on"] = True
+    yes.click()
+    expect(page.get_by_text("連不上網路")).to_be_visible()
+    expect(yes).to_be_enabled()
+    offline["on"] = False
+    # 送出後一直沒有回應，不能停在已投票
+    offline["stuck"] = True
+    yes.click()
+    expect(yes).to_have_count(0)
+    expect(yes).to_be_enabled(timeout=15000)
+    offline["stuck"] = False
+    held.pop().abort()
+    yes.click()
+    expect(yes).to_have_count(0)
+    assert sent == ["yes"], sent
+    context.close()
+    print("PASS: vote offline flow")
 
 
 def open_payment_step(page) -> None:
@@ -1553,6 +1615,7 @@ def main() -> int:
                 run_fast_paid_flow(browser)
                 run_edit_room_flow(browser)
                 run_edit_conflict_flow(browser)
+                run_vote_offline_flow(browser)
                 run_payment_history_flow(browser)
                 run_pending_item_flow(browser)
                 run_entry_retry_flow(browser)

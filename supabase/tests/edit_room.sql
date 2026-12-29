@@ -1,4 +1,4 @@
--- 編輯房間測試：指紋 room_fingerprint 和寫入函式 update_room。
+-- 編輯房間測試：指紋 room_fingerprint、版本 room_edit_version 和寫入函式 update_room。
 -- 整段跑完會用例外收尾，所有測試資料都會還原。
 -- 結尾看到「PASS」開頭的訊息代表全過，其他訊息是失敗的原因。
 -- 在 Supabase 的 SQL Editor 貼上整段就能跑。
@@ -20,6 +20,8 @@ declare
   v_q1 uuid;
   v_q2 uuid;
   v_fp text;
+  v_version text;
+  v_sql text;
   v_members jsonb;
   v_items jsonb;
   v_questions jsonb;
@@ -93,7 +95,38 @@ begin
     <> array['回家嗎2', '再續攤嗎4'] then raise exception 'FAIL 1i: 題目存錯'; end if;
   n := n + 1;
 
-  -- 2 指紋：有人認領或勾已收到之後，舊的不能用。只投票不影響
+  -- 2-1 版本：認領、付款、投票不影響，房主能改的內容改了就不同
+  begin
+    v_version := public.room_edit_version(v_room);
+    perform public.claim_items(v_room, v_c, array[v_beer], array[1]);
+    update public.members set paid_at = now() where id = v_a;
+    perform public.cast_vote(v_q1, repeat('2', 64), 'yes');
+    if public.room_edit_version(v_room) <> v_version then raise exception 'FAIL 2-1a: 版本不該變'; end if;
+    foreach v_sql in array array[
+      'update public.rooms set name = ''別的'' where id = $1',
+      'update public.rooms set payment_bank_code = ''700'', payment_account = ''1234'' where id = $1',
+      'update public.members set name = ''別人'' where room_id = $1 and name = ''丙''',
+      'insert into public.members (room_id, name) values ($1, ''新人'')',
+      'update public.items set price = price + 1 where room_id = $1 and name = ''鍋底''',
+      'update public.item_shares set weight = weight + 1 where weight > 0 and item_id in
+        (select id from public.items where room_id = $1 and name = ''小菜'')',
+      'insert into public.items (room_id, name, price, sort_order) values ($1, ''甜點'', 300, 9)',
+      'delete from public.items where room_id = $1 and name = ''小菜''',
+      'update public.questions set required_votes = 2 where room_id = $1 and text = ''再續攤嗎'''
+    ] loop
+      v_version := public.room_edit_version(v_room);
+      v_fp := public.room_fingerprint(v_room);
+      execute v_sql using v_room;
+      if public.room_edit_version(v_room) = v_version or public.room_fingerprint(v_room) = v_fp then
+        raise exception 'FAIL 2-1b: 版本應該變 %', v_sql;
+      end if;
+    end loop;
+    raise exception 'undo' using errcode = 'UNDO1';
+  exception when sqlstate 'UNDO1' then
+    n := n + 1;
+  end;
+
+  -- 2-2 指紋：有人認領或勾已收到之後，舊的不能用。只投票不影響
   v_fp := public.room_fingerprint(v_room);
   perform public.claim_items(v_room, v_c, array[v_beer], array[1]);
   if public.update_room(v_room, v_fp, 'x', 4, 5, null, null, v_members, 1, v_items, '[]', '{}') <> 'stale' then
@@ -217,7 +250,8 @@ begin
 
   -- 8 手機和登入的人不能呼叫，伺服器可以
   foreach r in array array['anon', 'authenticated'] loop
-    if has_function_privilege(r, 'public.room_fingerprint(uuid)', 'execute') or has_function_privilege(
+    if has_function_privilege(r, 'public.room_fingerprint(uuid)', 'execute')
+      or has_function_privilege(r, 'public.room_edit_version(uuid)', 'execute') or has_function_privilege(
       r, 'public.update_room(uuid, text, text, int, numeric, text, text, jsonb, int, jsonb, jsonb, uuid[])', 'execute') then
       raise exception 'FAIL 8a: % 不能呼叫', r;
     end if;

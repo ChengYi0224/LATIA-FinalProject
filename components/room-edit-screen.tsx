@@ -23,7 +23,6 @@ import {
 import {
   buildEditQuestionPayload,
   createQuestionDraftFromRoom,
-  hasGoneEntry,
   restoreLockedQuestions,
 } from "@/components/client/signal-form";
 import { clearBillDraft, readBillDraft, savePayment } from "@/components/client/storage";
@@ -68,6 +67,8 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [store] = useState(() => createBillDraftStore(code));
   const signalForm = useSignalRoomForm();
+  /** 匿名投票房間打開編輯時的版本。分帳的跟著草稿存。 */
+  const signalVersionRef = useRef("");
   const cameFromManageRef = useRef(false);
   const leavingRef = useRef(false);
   /** 改完金額會變動、已收到要取消的人，等房主確認。 */
@@ -100,11 +101,13 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
     if (data.bill) {
       // 改到一半重新整理時接著改
       const saved = readBillDraft(undefined, code);
-      store.set(
-        (saved && refreshBillDraft(saved, data, data.bill)) ??
-          createBillDraftFromRoom(data, data.bill),
-      );
+      const refreshed = saved && refreshBillDraft(saved, data, data.bill);
+      store.set(refreshed ?? createBillDraftFromRoom(data, data.bill));
+      if (saved && !refreshed) {
+        showToast(ROOM_REPLACED_MESSAGE);
+      }
     } else {
+      signalVersionRef.current = data.version;
       signalForm.reset(createSignalValues(data));
     }
     setState({ kind: "ready", type: data.room.type, loadId: Date.now() });
@@ -151,20 +154,21 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
 
   /**
    * 編輯到一半有人投票或改了認領，換成最新的，其他改過的留著，就能再存一次。
-   * 草稿裡有別的裝置刪掉的東西時存不進去，整份換成房間現在的內容，回傳 true。
+   * 別台裝置存過時，整份換成房間現在的內容，回傳 true。
    */
   const refreshFromRoom = async (): Promise<boolean> => {
     const res = await fetchEditRoom(code, ownerKey);
     if (!res.ok) {
       return false;
     }
-    const { bill, questions, expectedTotal } = res.data;
+    const { version, bill, questions, expectedTotal } = res.data;
     if (bill) {
       const refreshed = refreshBillDraft(store.get(), res.data, bill);
       store.set(refreshed ?? createBillDraftFromRoom(res.data, bill));
       return refreshed === null;
     }
-    if (hasGoneEntry(signalForm.values.questions, questions)) {
+    if (version !== signalVersionRef.current) {
+      signalVersionRef.current = version;
       signalForm.reset(createSignalValues(res.data));
       return true;
     }
@@ -227,6 +231,7 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
   const handleSaveSignal = (values: SignalRoomValues) =>
     save({
       type: "signal",
+      version: signalVersionRef.current,
       name: values.name.trim(),
       expectedTotal: values.expectedTotal,
       questions: values.questions.map((question) =>

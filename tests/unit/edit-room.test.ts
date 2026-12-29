@@ -75,6 +75,7 @@ function makeRoom(
   questions: EditRoomDto["questions"] = [],
 ): EditRoomDto & { bill: PublicBillDto } {
   return {
+    version: "v1",
     room: { code: "TSTXYZ", name: "火鍋聚餐", type: "bill", status: "open" },
     expectedTotal: 3,
     questions,
@@ -241,12 +242,10 @@ describe("改到一半重新整理", () => {
     ]);
   });
 
-  it("草稿裡的人在別的裝置刪掉了，就不用這份草稿", () => {
-    const record = makeBill();
-    record.members = record.members.slice(0, 2);
-    record.shares = record.shares.filter((share) => share.memberId !== C);
-    const room = makeRoom(record);
+  it("別台裝置存過，就不用這份草稿", () => {
+    const room = { ...makeRoom(), version: "v2" };
     expect(refreshBillDraft(makeDraft(), room, room.bill)).toBeNull();
+    expect(buildEditBillRoomPayload(makeDraft()).version).toBe("v1");
   });
 
   it("編輯的草稿和建房的草稿分開放", () => {
@@ -260,6 +259,7 @@ describe("改到一半重新整理", () => {
     expect(readBillDraft(storage)).toBeNull();
     expect(readBillDraft(storage, "TSTABC")).toBeNull();
     expect(readBillDraft(storage, "TSTXYZ")?.items[1].claims).toMatchObject({ [B]: 2 });
+    expect(readBillDraft(storage, "TSTXYZ")?.roomVersion).toBe("v1");
   });
 });
 
@@ -486,7 +486,7 @@ describe("lib/db/edit", () => {
 });
 
 describe("editRoomBodySchema", () => {
-  const body = { type: "signal", name: "散會", expectedTotal: 3, questions: [{ text: "走嗎", requiredVotes: 2 }] };
+  const body = { type: "signal", version: "v1", name: "散會", expectedTotal: 3, questions: [{ text: "走嗎", requiredVotes: 2 }] };
 
   it("規則和建房一樣，多收 id 和 unpaidMemberIds", () => {
     expect(editRoomBodySchema.safeParse(body)).toMatchObject({ success: true, data: { unpaidMemberIds: [] } });

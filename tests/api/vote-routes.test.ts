@@ -167,6 +167,7 @@ vi.mock("@/lib/db/vote", () => ({
   }),
 }));
 
+import { getQuestionTurnout } from "@/lib/db/vote";
 import { GET as getManage } from "@/app/api/rooms/[code]/manage/route";
 import { POST as postReveal } from "@/app/api/rooms/[code]/manage/questions/[id]/reveal/route";
 import { PUT as putVote } from "@/app/api/rooms/[code]/questions/[id]/vote/route";
@@ -588,6 +589,18 @@ describe("GET /api/rooms/[code]/manage", () => {
       "text",
     ]);
     expect(revealedQ.myAnswer).toBeNull();
+  });
+});
+
+describe("GET /api/rooms/[code]/manage 遇到剛刪掉的題目", () => {
+  it("略過那一題，不回找不到房間", async () => {
+    vi.mocked(getQuestionTurnout).mockResolvedValueOnce({ ok: false, reason: "not_found" });
+    const res = await getManage(
+      new Request("http://localhost/manage", { headers: { "x-owner-key": OWNER_KEY } }),
+      { params: Promise.resolve({ code: "K7M2QX" }) },
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json()).questions.map((q: { id: string }) => q.id)).toEqual([Q_FULL_ID]);
   });
 });
 
