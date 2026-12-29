@@ -160,17 +160,18 @@ export function ManageScreen({ code }: ManageScreenProps) {
 
     setRevealing(true);
     setActionError(null);
+    loadGuardRef.current.startWrite();
     const res = await revealQuestion(normalizedCode, revealTarget.id, ownerKey);
+    const idle = loadGuardRef.current.finishWrite();
     setRevealing(false);
     setRevealTarget(null);
 
     if (!res.ok) {
       setActionError(res.message);
-      await loadRoom();
-      return;
     }
-
-    await loadRoom();
+    if (idle) {
+      await loadRoom();
+    }
   };
 
   const showMemberPaid = (memberId: string, paidAt: string | null) => {
@@ -247,7 +248,9 @@ export function ManageScreen({ code }: ManageScreenProps) {
 
     setClosing(true);
     setActionError(null);
+    loadGuardRef.current.startWrite();
     const res = await closeRoom(normalizedCode, ownerKey);
+    const idle = loadGuardRef.current.finishWrite();
     setClosing(false);
     setCloseModalOpen(false);
 
@@ -257,7 +260,9 @@ export function ManageScreen({ code }: ManageScreenProps) {
     }
 
     showToast("已關閉");
-    await loadRoom();
+    if (idle) {
+      await loadRoom();
+    }
   };
 
   if (state.kind === "loading") {

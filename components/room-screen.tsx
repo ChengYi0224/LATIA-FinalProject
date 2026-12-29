@@ -223,7 +223,10 @@ export function RoomScreen({ code }: RoomScreenProps) {
       return;
     }
     setClaiming(true);
+    // 儲存途中回來的查詢是舊的，丟掉才不會蓋回還沒選的樣子
+    loadGuardRef.current.startWrite();
     const res = await claimItems(normalizedCode, memberId, claims);
+    loadGuardRef.current.finishWrite();
     await loadRoom(voteToken);
     setClaiming(false);
     if (!res.ok) {
