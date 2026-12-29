@@ -42,7 +42,7 @@ import {
 } from "@/components/client/bill-form";
 import { createDraftQuestion, type SignalFieldErrors } from "@/components/client/signal-form";
 import { readSavedPayments } from "@/components/client/storage";
-import { BillItemEditor, BillMemberEditor } from "@/components/bill-row-editor";
+import { BillItemEditor, BillMemberEditor, getEditorId } from "@/components/bill-row-editor";
 import { Collapsible } from "@/components/collapsible";
 import { Copyable } from "@/components/copyable";
 import { EggCat } from "@/components/egg-cat";
@@ -117,7 +117,12 @@ export function BillRoomFlow({
   const [pickedItemIds, setPickedItemIds] = useState<ReadonlySet<string> | null>(null);
   const [clearItemsOpen, setClearItemsOpen] = useState(false);
   /** 正在改名稱或價格的品項、正在改名字的人。 */
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, setEditingIdState] = useState<string | null>(null);
+  const editingIdRef = useRef<string | null>(null);
+  const setEditingId = (id: string | null) => {
+    editingIdRef.current = id;
+    setEditingIdState(id);
+  };
 
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [receiptText, setReceiptText] = useState("");
@@ -167,7 +172,22 @@ export function BillRoomFlow({
     draft.receiptTotal !== null &&
     itemsTotal !== draft.receiptTotal;
 
+  /**
+   * 按下一步時先套用正在改的那一列。有些手機按按鈕時輸入框不會離開，要自己讓它離開。
+   * 填錯的話回傳 false，留在這一頁並回到那一列。
+   */
+  const finishEditing = (): boolean => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    const id = editingIdRef.current;
+    const row = id === null ? null : document.getElementById(getEditorId(id));
+    row?.querySelector("input")?.focus();
+    return row === null;
+  };
+
   const handleBack = () => {
+    setEditingId(null);
     if (stepIndex <= 0) {
       onNavigateStep("type", "back");
       return;
@@ -315,8 +335,7 @@ export function BillRoomFlow({
   };
 
   const handleNextFromItems = () => {
-    // 正在改的那一列填錯了，留在這一頁
-    if (draft.items.some((item) => item.id === editingId)) {
+    if (!finishEditing()) {
       return;
     }
     if (draft.name.trim().length === 0) {
@@ -342,7 +361,7 @@ export function BillRoomFlow({
   };
 
   const handleNextFromMembers = () => {
-    if (draft.members.some((member) => member.id === editingId)) {
+    if (!finishEditing()) {
       return;
     }
     // 打了名字但還沒按新增，下一步要一起算進去
@@ -575,7 +594,14 @@ export function BillRoomFlow({
                   </>
                 ) : (
                   <>
-                    <TextButton onClick={() => setPickedItemIds(new Set())}>選取</TextButton>
+                    <TextButton
+                      onClick={() => {
+                        setEditingId(null);
+                        setPickedItemIds(new Set());
+                      }}
+                    >
+                      選取
+                    </TextButton>
                     <TextButton onClick={() => setClearItemsOpen(true)}>全部清除</TextButton>
                   </>
                 )}
@@ -618,6 +644,7 @@ export function BillRoomFlow({
                           setDraft((prev) => updateBillItem(prev, item.id, patch));
                           setEditingId(null);
                         }}
+                        onCancel={() => setEditingId(null)}
                       />
                     );
                   }
@@ -900,6 +927,7 @@ export function BillRoomFlow({
                       setDraft((prev) => renameBillMember(prev, member.id, name));
                       setEditingId(null);
                     }}
+                    onCancel={() => setEditingId(null)}
                   />
                 );
               }

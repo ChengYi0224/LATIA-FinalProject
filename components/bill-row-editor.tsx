@@ -14,12 +14,22 @@ function isLeavingRow(event: FocusEvent<HTMLElement>): boolean {
   return !event.currentTarget.contains(event.relatedTarget);
 }
 
-function blurOnEnter(event: KeyboardEvent<HTMLInputElement>): void {
-  // 中文輸入法選字時按的 Enter 不算
-  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+/** Enter 套用，Escape 放棄。中文輸入法選字時按的不算。 */
+function handleRowKey(event: KeyboardEvent<HTMLInputElement>, onCancel: () => void): void {
+  if (event.nativeEvent.isComposing) {
+    return;
+  }
+  if (event.key === "Enter") {
     event.preventDefault();
     event.currentTarget.blur();
+  } else if (event.key === "Escape") {
+    onCancel();
   }
+}
+
+/** 正在改的那一列，按下一步時用來找到它。 */
+export function getEditorId(id: string): string {
+  return `edit-${id}`;
 }
 
 function RowError({ message }: { message: string }) {
@@ -33,16 +43,18 @@ function RowError({ message }: { message: string }) {
 interface BillItemEditorProps {
   item: BillItemDraft;
   onSave: (patch: { name: string; price: number }) => void;
+  onCancel: () => void;
 }
 
 /** 直接在品項那一列改名稱和價格。離開那一列才套用，填錯留在原地顯示原因。 */
-export function BillItemEditor({ item, onSave }: BillItemEditorProps) {
+export function BillItemEditor({ item, onSave, onCancel }: BillItemEditorProps) {
   const [name, setName] = useState(item.name);
   const [price, setPrice] = useState(String(item.price));
   const check = validateBillItemInput(name, price, 0);
 
   return (
     <div
+      id={getEditorId(item.id)}
       onBlur={(event) => {
         if (isLeavingRow(event) && check.ok) {
           onSave({ name: check.name, price: check.price });
@@ -56,7 +68,7 @@ export function BillItemEditor({ item, onSave }: BillItemEditorProps) {
           value={name}
           aria-label={`${item.name} 的名稱`}
           onChange={(event) => setName(event.target.value)}
-          onKeyDown={blurOnEnter}
+          onKeyDown={(event) => handleRowKey(event, onCancel)}
           className="input-field min-w-0 flex-1"
         />
         <div className="w-24 shrink-0">
@@ -66,7 +78,7 @@ export function BillItemEditor({ item, onSave }: BillItemEditorProps) {
             value={price}
             aria-label={`${item.name} 的價格`}
             onChange={(event) => setPrice(event.target.value)}
-            onKeyDown={blurOnEnter}
+            onKeyDown={(event) => handleRowKey(event, onCancel)}
             className="input-field text-right"
           />
         </div>
@@ -80,15 +92,22 @@ interface BillMemberEditorProps {
   member: BillMemberDraft;
   others: BillMemberDraft[];
   onSave: (name: string) => void;
+  onCancel: () => void;
 }
 
 /** 直接在名單那一列改名字。 */
-export function BillMemberEditor({ member, others, onSave }: BillMemberEditorProps) {
+export function BillMemberEditor({
+  member,
+  others,
+  onSave,
+  onCancel,
+}: BillMemberEditorProps) {
   const [name, setName] = useState(member.name);
   const check = validateBillMemberInput(name, others);
 
   return (
     <div
+      id={getEditorId(member.id)}
       onBlur={() => {
         if (check.ok) {
           onSave(check.name);
@@ -103,7 +122,7 @@ export function BillMemberEditor({ member, others, onSave }: BillMemberEditorPro
           maxLength={MEMBER_NAME_MAX_LENGTH + 4}
           aria-label={`${member.name} 的名字`}
           onChange={(event) => setName(event.target.value)}
-          onKeyDown={blurOnEnter}
+          onKeyDown={(event) => handleRowKey(event, onCancel)}
           className="input-field min-w-0 flex-1"
         />
       </div>
