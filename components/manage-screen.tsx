@@ -406,7 +406,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
                     key={member.id}
                     className="grid min-h-[50px] grid-cols-[1fr_76px] items-center gap-2 py-2 text-[15px]"
                   >
-                    <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5 self-stretch">
                       {member.isPayer ? (
                         <span className="flex min-w-0 items-center gap-2">
                           <span className="min-w-0 text-[var(--text)] wrap-anywhere">
@@ -430,7 +430,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
                               member.paidAt,
                             )
                           }
-                          className="flex min-w-0 items-center gap-2.5 text-left"
+                          className="-my-2 flex min-w-0 flex-1 items-center gap-2.5 self-stretch py-2 text-left"
                         >
                           <span
                             className={`flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-[6px] border-[1.5px] transition-all duration-150 ${
