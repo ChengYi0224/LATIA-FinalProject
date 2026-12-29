@@ -23,6 +23,11 @@ function mapItems(
   };
 }
 
+/** 份數只能是 0 到上限的整數，直接打字可能打出負數或太大的數字。 */
+export function clampCount(count: number): number {
+  return Math.max(0, Math.min(SHARE_WEIGHT_MAX, Math.round(count)));
+}
+
 /** 改一個人在一個品項的份數。 */
 export function setItemCount(
   draft: BillDraft,
@@ -30,7 +35,7 @@ export function setItemCount(
   memberId: string,
   count: number,
 ): BillDraft {
-  const next = Math.max(0, Math.min(SHARE_WEIGHT_MAX, Math.round(count)));
+  const next = clampCount(count);
   return mapItems(
     draft,
     (item) => setCounts(item, { ...getItemCounts(item), [memberId]: next }),
@@ -72,15 +77,17 @@ export function getMemberPicks(
   );
 }
 
-/** 好幾個品項的份數都一樣時回傳那份，不一樣回傳 null。 */
-export function getCommonWeights(
+/** 每個人在這幾個品項的份數，各個品項不一樣的是 mixed。 */
+export function getMemberCounts(
   items: ReadonlyArray<BillItemDraft>,
   members: ReadonlyArray<BillMemberDraft>,
-): Record<string, number> | null {
-  const [first, ...rest] = items.map(getItemCounts);
-  return members.every(({ id }) => rest.every((counts) => (counts[id] ?? 0) === (first?.[id] ?? 0)))
-    ? Object.fromEntries(members.map(({ id }) => [id, first?.[id] ?? 0]))
-    : null;
+): Record<string, number | "mixed"> {
+  return Object.fromEntries(
+    members.map(({ id }) => {
+      const counts = new Set(items.map((item) => getItemCounts(item)[id] ?? 0));
+      return [id, counts.size > 1 ? "mixed" : ([...counts][0] ?? 0)];
+    }),
+  );
 }
 
 /** 這個品項現在是平分。讓大家認領的，先填的個數都不超過 1 就算平分。 */
@@ -127,15 +134,31 @@ export function splitItemsBetween(
   );
 }
 
-/** 把好幾個品項改成同一個比例。 */
+/**
+ * 一次改好幾個品項的比例。mixed 的人維持各個品項原本的份數。
+ * 沒指定 toRatio 時，什麼都沒改到的品項維持原樣。
+ */
 export function setItemsWeights(
   draft: BillDraft,
   itemIds: Ids,
-  weights: Record<string, number>,
+  counts: Record<string, number | "mixed">,
+  toRatio = false,
 ): BillDraft {
   return mapItems(
     draft,
-    (item) => ({ ...item, claimable: false, splitMode: "ratio", weights: { ...weights } }),
+    (item) => {
+      const before = getItemCounts(item);
+      const weights = Object.fromEntries(
+        draft.members.map(({ id }) => {
+          const count = counts[id] ?? 0;
+          return [id, count === "mixed" ? (before[id] ?? 0) : clampCount(count)];
+        }),
+      );
+      const changed = draft.members.some(({ id }) => weights[id] !== (before[id] ?? 0));
+      return changed || toRatio
+        ? { ...item, claimable: false, splitMode: "ratio", weights }
+        : item;
+    },
     itemIds,
   );
 }

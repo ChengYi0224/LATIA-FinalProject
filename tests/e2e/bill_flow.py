@@ -371,6 +371,32 @@ def run_batch_items_flow(browser) -> None:
     dialog.get_by_role("checkbox", name="小美").click()
     dialog.get_by_role("button", name="套用").click()
 
+    # 份數直接打負數或太大，停在 0 和 99。比例不同的品項一起選，沒動到的人顯示「—」
+    def ratio(member):
+        return dialog.get_by_role("textbox", name=f"{member} 份數")
+
+    checkbox("湯").click()
+    button("選人").click()
+    dialog.get_by_role("button", name="平分").click()
+    ratio("阿志").fill("-1")
+    ratio("小安").fill("120")
+    dialog.get_by_role("button", name="套用").click()
+    expect(page.get_by_role("heading", name="分帳")).to_be_visible()
+    for name in ("合菜", "湯"):
+        checkbox(name).click()
+    button("選人").click()
+    expect(dialog.get_by_role("button", name="按比例")).to_be_visible()
+    expect(ratio("小安")).to_have_value("—")
+    ratio("小安").click()
+    ratio("小安").blur()
+    expect(ratio("小安")).to_have_value("—")
+    dialog.get_by_role("button", name="取消").click()
+    checkbox("合菜").click()
+    button("選人").click()
+    expect(ratio("小安")).to_have_value("99")
+    dialog.get_by_role("button", name="按比例").click()
+    dialog.get_by_role("button", name="套用").click()
+
     # 啤酒、可樂讓大家認領，先幫小安填 2 瓶
     for name in ("啤酒", "可樂"):
         checkbox(name).click()

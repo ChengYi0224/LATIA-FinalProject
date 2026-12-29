@@ -15,7 +15,7 @@ import {
 } from "@/components/client/bill-form";
 import {
   assignShares,
-  getCommonWeights,
+  getMemberCounts,
   getMemberPicks,
   getSplitLabel,
   hasAnyShare,
@@ -88,12 +88,28 @@ describe("分帳的批次操作", () => {
     draft = setItemCount(draft, "i-2", "m-1", 4);
     const split = splitItemsBetween(draft, ids("i-1", "i-2"), { "m-1": true, "m-2": true, "m-3": false });
     expect(table(split).slice(0, 2)).toEqual([[1, 1, 0], [4, 1, 0]]);
-    expect(getCommonWeights(split.items.slice(0, 2), split.members)).toBeNull();
+    expect(getMemberCounts(split.items.slice(0, 2), split.members)).toEqual({ "m-1": "mixed", "m-2": 1, "m-3": 0 });
 
     const weights = { "m-1": 2, "m-2": 1, "m-3": 0 };
     const ratio = setItemsWeights(split, ids("i-1", "i-2"), weights);
     expect(ratio.items.map((item) => item.splitMode)).toEqual(["ratio", "ratio", "equal"]);
-    expect(getCommonWeights(ratio.items.slice(0, 2), ratio.members)).toEqual(weights);
+    expect(getMemberCounts(ratio.items.slice(0, 2), ratio.members)).toEqual(weights);
+  });
+
+  it("比例不同的品項一起改一個人，其他人維持各自的份數，沒改就維持原樣", () => {
+    let draft = makeDraft();
+    draft = setItemsWeights(draft, ids("i-1"), { "m-1": 2, "m-2": 1, "m-3": 0 });
+    draft = setItemsWeights(draft, ids("i-2"), { "m-1": 3, "m-2": 1, "m-3": 0 });
+    const counts = getMemberCounts(draft.items.slice(0, 2), draft.members);
+    expect(setItemsWeights(draft, ids("i-1", "i-2"), counts)).toEqual(draft);
+    const next = setItemsWeights(draft, ids("i-1", "i-2"), { ...counts, "m-3": 1 });
+    expect(table(next).slice(0, 2)).toEqual([[2, 1, 1], [3, 1, 1]]);
+  });
+
+  it("直接打負數或太大的份數，會停在 0 和 99，還是算得出金額", () => {
+    const draft = setItemsWeights(makeDraft(), ids("i-1"), { "m-1": -1, "m-2": 120, "m-3": 1 });
+    expect(table(draft)[0]).toEqual([0, 99, 1]);
+    expect(calculateBillDraftSummary(draft)).not.toBeNull();
   });
 
   it("改成平分時，原本 4:1 的品項變成一人一份", () => {

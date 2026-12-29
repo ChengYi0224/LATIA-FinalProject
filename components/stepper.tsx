@@ -9,6 +9,8 @@ interface StepperProps {
   max?: number;
   step?: number;
   editable?: boolean;
+  /** 一次改好幾個、原本各不相同時顯示「—」，沒去動就不變。 */
+  mixed?: boolean;
   suffix?: string;
   ariaLabel: string;
   onChange: (value: number) => void;
@@ -21,6 +23,7 @@ export function Stepper({
   max = 99,
   step = 1,
   editable = false,
+  mixed = false,
   suffix,
   ariaLabel,
   onChange,
@@ -72,9 +75,9 @@ export function Stepper({
           type="text"
           inputMode="numeric"
           aria-label={ariaLabel}
-          value={draft ?? String(value)}
+          value={draft ?? (mixed ? "—" : String(value))}
           onFocus={(event) => {
-            setDraft(String(value));
+            setDraft(mixed ? "" : String(value));
             event.currentTarget.select();
           }}
           onChange={(event) => {

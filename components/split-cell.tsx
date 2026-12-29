@@ -45,6 +45,7 @@ export function SplitCell({
         {counted ? (
           <Stepper
             value={count === "mixed" ? 0 : count}
+            mixed={count === "mixed"}
             min={0}
             max={SHARE_WEIGHT_MAX}
             editable

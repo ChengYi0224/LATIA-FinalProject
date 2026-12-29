@@ -14,8 +14,9 @@ import {
 } from "@/components/client/bill-form";
 import {
   assignShares,
-  getCommonWeights,
+  clampCount,
   getItemCounts,
+  getMemberCounts,
   getMemberPicks,
   getSplitLabel,
   hasAnyShare,
@@ -90,35 +91,29 @@ interface AssignSheetProps {
 /** 把選好的品項一次分給好幾個人。原本不一樣的人先標成一半，沒去動就維持原樣。 */
 function AssignSheet({ items, draft, setDraft, onClose, onDone }: AssignSheetProps) {
   const { members } = draft;
-  /** 沒按過切換圖示就是 null，各個品項的分法不變。 */
-  const [mode, setMode] = useState<"equal" | "ratio" | null>(() =>
-    items.every((item) => !isEqualSplit(item) && !item.claimable) &&
-    getCommonWeights(items, members)
-      ? "ratio"
-      : null,
+  const startsAsRatio = !items.every(isEqualSplit);
+  const [isRatio, setIsRatio] = useState(startsAsRatio);
+  /** 按過切換圖示，套用時每個品項都換成畫面上的分法。沒按過就各自維持原本的。 */
+  const [switched, setSwitched] = useState(false);
+  const [counts, setCounts] = useState(() => getMemberCounts(items, members));
+  const originalPicks = getMemberPicks(items, members);
+  const picks = Object.fromEntries(
+    members.map(({ id }) => {
+      const count = counts[id];
+      return [id, count === "mixed" ? originalPicks[id] : count > 0];
+    }),
   );
-  const [picks, setPicks] = useState(() => getMemberPicks(items, members));
-  const [weights, setWeights] = useState<Record<string, number>>(
-    () =>
-      getCommonWeights(items, members) ??
-      Object.fromEntries(members.map(({ id }) => [id, picks[id] ? 1 : 0])),
-  );
+  const allPicked = members.every(({ id }) => picks[id] === true);
 
-  const isRatio = mode === "ratio";
-  const showsRatio = isRatio || (mode === null && !items.every(isEqualSplit));
-  const allPicked = members.every(({ id }) => (isRatio ? weights[id] > 0 : picks[id] === true));
-
-  const setCount = (id: string, count: number) => {
-    setPicks((prev) => ({ ...prev, [id]: count > 0 }));
-    setWeights((prev) => ({ ...prev, [id]: count }));
-  };
+  const setCount = (id: string, count: number) =>
+    setCounts((prev) => ({ ...prev, [id]: clampCount(count) }));
 
   const handleApply = () => {
     const ids = new Set(items.map((item) => item.id));
     setDraft((prev) =>
       isRatio
-        ? setItemsWeights(prev, ids, weights)
-        : splitItemsBetween(prev, ids, picks, mode === "equal"),
+        ? setItemsWeights(prev, ids, counts, switched)
+        : splitItemsBetween(prev, ids, picks, switched),
     );
     onDone();
   };
@@ -142,14 +137,21 @@ function AssignSheet({ items, draft, setDraft, onClose, onDone }: AssignSheetPro
       <div className="flex min-h-[44px] items-center justify-between gap-3">
         <TextButton
           onClick={() =>
-            members.forEach(({ id }) => setCount(id, allPicked ? 0 : Math.max(1, weights[id])))
+            members.forEach(({ id }) => {
+              if (allPicked || picks[id] !== true) {
+                setCount(id, allPicked ? 0 : 1);
+              }
+            })
           }
         >
           {allPicked ? "全部清除" : "全選"}
         </TextButton>
         <SplitModeButton
-          isRatio={showsRatio}
-          onClick={() => setMode(showsRatio ? "equal" : "ratio")}
+          isRatio={isRatio}
+          onClick={() => {
+            setIsRatio(!isRatio);
+            setSwitched(true);
+          }}
         />
       </div>
       <div className="-mx-2.5 max-h-[45dvh] divide-y divide-[var(--line)]/60 overflow-y-auto px-2.5">
@@ -159,7 +161,13 @@ function AssignSheet({ items, draft, setDraft, onClose, onDone }: AssignSheetPro
             label={member.name}
             tag={draft.payerId === member.id ? "我" : undefined}
             ariaLabel={member.name}
-            count={isRatio ? weights[member.id] : picks[member.id] === "mixed" ? "mixed" : Number(picks[member.id])}
+            count={
+              isRatio
+                ? counts[member.id]
+                : picks[member.id] === "mixed"
+                  ? "mixed"
+                  : Number(picks[member.id])
+            }
             counted={isRatio}
             onChange={(next) => setCount(member.id, next)}
           />
@@ -425,7 +433,7 @@ export function BillSplitStep({
           >
             全部清除
           </TextButton>
-        ) : (
+        ) : items.every((item) => item.claimable) ? null : (
           <TextButton
             onClick={() =>
               setDraft((prev) =>
