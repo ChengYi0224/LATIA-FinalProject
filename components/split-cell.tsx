@@ -59,7 +59,7 @@ export function SplitCell({
             aria-checked={count === "mixed" ? "mixed" : count > 0}
             aria-label={ariaLabel}
             onClick={() => onChange(count === "mixed" || count === 0 ? 1 : 0)}
-            className="transition-transform duration-150 active:scale-90"
+            className="-m-2.5 p-2.5 transition-transform duration-150 active:scale-90"
           >
             <CheckBox checked={count === "mixed" ? "mixed" : count > 0} />
           </button>

@@ -18,6 +18,7 @@ import {
   type ManageResponseDto,
   type ManageVotingQuestionDto,
 } from "@/components/client/api";
+import { createLoadGuard } from "@/components/client/load-guard";
 import { useRoomRevealSync } from "@/components/client/realtime";
 import { pushRecentRoom, removeRecentRoom, saveOwnerKey } from "@/components/client/storage";
 import { copyText } from "@/components/copyable";
@@ -66,11 +67,14 @@ export function ManageScreen({ code }: ManageScreenProps) {
   const [revealing, setRevealing] = useState(false);
   const [closeModalOpen, setCloseModalOpen] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [busyMemberIds, setBusyMemberIds] = useState<Record<string, boolean>>({});
 
   const watchedQuestions = useWatchedQuestions(
     state.kind === "ready" ? state.data.questions : [],
   );
+
+  const loadGuardRef = useRef(createLoadGuard());
+  /** 正在儲存「已收到」的人，和他最後點的結果。 */
+  const wantedPaidRef = useRef(new Map<string, { paid: boolean; amount: number }>());
 
   /** 已記住的房間代碼；重新查詢時不再寫入，否則首頁按「清除」後又會出現。 */
   const rememberedRef = useRef<string | null>(null);
@@ -85,7 +89,11 @@ export function ManageScreen({ code }: ManageScreenProps) {
       return;
     }
 
+    const ticket = loadGuardRef.current.startLoad();
     const res = await fetchManageRoom(normalizedCode, ownerKey);
+    if (!loadGuardRef.current.finishLoad(ticket)) {
+      return;
+    }
     if (!res.ok) {
       if (res.status === 403) {
         setState({ kind: "forbidden" });
@@ -165,78 +173,66 @@ export function ManageScreen({ code }: ManageScreenProps) {
     await loadRoom();
   };
 
+  const showMemberPaid = (memberId: string, paidAt: string | null) => {
+    setState((prev) => {
+      if (prev.kind !== "ready" || !prev.data.bill) {
+        return prev;
+      }
+      return {
+        kind: "ready",
+        data: {
+          ...prev.data,
+          bill: {
+            ...prev.data.bill,
+            members: prev.data.bill.members.map((member) =>
+              member.id === memberId ? { ...member, paidAt } : member,
+            ),
+          },
+        },
+      };
+    });
+  };
+
   const handleToggleMemberPaid = async (
     memberId: string,
     nextPaid: boolean,
     amount: number,
   ) => {
-    if (!ownerKey || busyMemberIds[memberId]) {
+    if (!ownerKey) {
       return;
     }
 
-    setBusyMemberIds((prev) => ({ ...prev, [memberId]: true }));
-    setState((prev) => {
-      if (prev.kind !== "ready" || !prev.data.bill) {
-        return prev;
+    showMemberPaid(memberId, nextPaid ? new Date().toISOString() : null);
+    const saving = wantedPaidRef.current.has(memberId);
+    wantedPaidRef.current.set(memberId, { paid: nextPaid, amount });
+    if (saving) {
+      // 前一次還在存，存完會接著存最後點的這次
+      return;
+    }
+
+    loadGuardRef.current.startWrite();
+    for (;;) {
+      const wanted = wantedPaidRef.current.get(memberId)!;
+      const res = await updateMemberPaid(
+        normalizedCode,
+        memberId,
+        ownerKey,
+        wanted.paid,
+        wanted.amount,
+      );
+      if (!res.ok) {
+        showToast(res.message);
+        break;
       }
-      return {
-        kind: "ready",
-        data: {
-          ...prev.data,
-          bill: {
-            ...prev.data.bill,
-            members: prev.data.bill.members.map((member) =>
-              member.id === memberId
-                ? {
-                    ...member,
-                    paidAt: nextPaid ? new Date().toISOString() : null,
-                  }
-                : member,
-            ),
-          },
-        },
-      };
-    });
-
-    const res = await updateMemberPaid(
-      normalizedCode,
-      memberId,
-      ownerKey,
-      nextPaid,
-      amount,
-    );
-
-    setBusyMemberIds((prev) => {
-      const next = { ...prev };
-      delete next[memberId];
-      return next;
-    });
-
-    if (!res.ok) {
-      showToast(res.message);
+      if (wantedPaidRef.current.get(memberId) === wanted) {
+        showMemberPaid(memberId, res.data.paidAt);
+        break;
+      }
+    }
+    wantedPaidRef.current.delete(memberId);
+    if (loadGuardRef.current.finishWrite()) {
       await loadRoom();
-      return;
     }
-
-    setState((prev) => {
-      if (prev.kind !== "ready" || !prev.data.bill) {
-        return prev;
-      }
-      return {
-        kind: "ready",
-        data: {
-          ...prev.data,
-          bill: {
-            ...prev.data.bill,
-            members: prev.data.bill.members.map((member) =>
-              member.id === res.data.id
-                ? { ...member, paidAt: res.data.paidAt }
-                : member,
-            ),
-          },
-        },
-      };
-    });
   };
 
   const handleConfirmClose = async () => {
@@ -394,7 +390,6 @@ export function ManageScreen({ code }: ManageScreenProps) {
             <div className="divide-y divide-[var(--line)]">
               {bill.members.map((member) => {
                 const isPaid = member.paidAt !== null;
-                const busy = Boolean(busyMemberIds[member.id]);
 
                 return (
                   <div
@@ -416,12 +411,11 @@ export function ManageScreen({ code }: ManageScreenProps) {
                           type="button"
                           role="checkbox"
                           aria-checked={isPaid}
-                          disabled={busy}
                           aria-label={`${member.name} 已收到`}
                           onClick={() =>
                             void handleToggleMemberPaid(member.id, !isPaid, member.amount)
                           }
-                          className="flex min-w-0 items-center gap-2.5 text-left transition-opacity disabled:opacity-50"
+                          className="flex min-w-0 items-center gap-2.5 text-left"
                         >
                           <span
                             className={`flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-[6px] border-[1.5px] transition-all duration-150 ${
