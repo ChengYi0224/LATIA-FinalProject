@@ -17,6 +17,7 @@ import {
   createBillDraftFromRoom,
   isBillStep,
   refreshBillDraft,
+  splitRepayMembers,
 } from "@/components/client/bill-form";
 import {
   buildEditQuestionPayload,
@@ -165,14 +166,17 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
     const res = await updateRoom(code, ownerKey, payload);
     if (!res.ok) {
       if (res.error === "paid_changed") {
+        // 確認的時候又有別人被勾已收到，視窗換成新的名單再問一次
         setRepay({ members: res.members ?? [], payload });
         return null;
       }
+      setRepay(null);
       if (res.error === "question_locked" || res.error === "conflict") {
         await refreshFromRoom();
       }
       return res.message;
     }
+    setRepay(null);
     if (payload.type === "bill" && payload.payment) {
       savePayment(payload.payment);
     }
@@ -193,11 +197,16 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
       unpaidMemberIds: repay.members.map((member) => member.id),
     });
     setConfirming(false);
-    setRepay(null);
     if (error) {
       showToast(error);
     }
   };
+
+  const { collect, refund } = repay
+    ? splitRepayMembers(repay.members, repay.payload)
+    : { collect: [], refund: [] };
+  const collectText = `儲存後要重新跟${collect.join("、")}收款`;
+  const refundText = `${refund.join("、")}已付過款，儲存後記得退款`;
 
   const handleSaveSignal = (values: SignalRoomValues) =>
     save({
@@ -277,7 +286,7 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
       )}
       <Modal
         open={repay !== null}
-        title={`儲存後要重新跟${repay?.members.map((member) => member.name).join("、")}收款`}
+        title={collect.length > 0 ? collectText : refundText}
         onClose={() => {
           if (!confirming) {
             setRepay(null);
@@ -303,7 +312,11 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
             </button>
           </>
         }
-      />
+      >
+        {collect.length > 0 && refund.length > 0 ? (
+          <p className="text-[15px] text-[var(--muted)] wrap-anywhere">{refundText}</p>
+        ) : null}
+      </Modal>
     </>
   );
 }

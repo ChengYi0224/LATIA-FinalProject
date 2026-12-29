@@ -698,9 +698,10 @@ def run_edit_room_flow(browser) -> None:
             route.fulfill(json={"templates": []})
         elif request.url.endswith("/manage/edit") and request.method == "PUT":
             body = json.loads(request.post_data or "{}")
-            paid = room["bill"]["members"][1]
-            if paid["id"] not in body["unpaidMemberIds"]:
-                route.fulfill(status=409, json={"error": "paid_changed", "members": [{"id": paid["id"], "name": "乙"}]})
+            paid = [m for m in room["bill"]["members"] if m["paidAt"]]
+            if any(m["id"] not in body["unpaidMemberIds"] for m in paid):
+                members = [{"id": m["id"], "name": m["name"]} for m in paid]
+                route.fulfill(status=409, json={"error": "paid_changed", "members": members})
                 return
             saved.append(body)
             room["room"]["name"] = body["name"]
@@ -789,7 +790,13 @@ def run_edit_room_flow(browser) -> None:
     expect(dialog).to_be_hidden()
     assert saved == []
 
+    # 確認的時候丙也付款了，要再問一次
     page.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("儲存後要重新跟乙收款")).to_be_visible()
+    room["bill"]["members"][2]["paidAt"] = "2026-12-29T10:05:00.000Z"
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("儲存後要重新跟乙、丙收款")).to_be_visible()
+    assert saved == []
     dialog.get_by_role("button", name="儲存").click()
     expect(page.get_by_role("heading", name="週六火鍋")).to_be_visible()
     expect(page).to_have_url(manage_url)

@@ -1141,6 +1141,20 @@ export function buildEditBillRoomPayload(draft: BillDraft): EditRoomPayload {
   };
 }
 
+/** 已收到款項、改完金額會變的人，分成要重新收款的，和刪掉或改當付款人、要退款的。 */
+export function splitRepayMembers(
+  members: ReadonlyArray<{ id: string; name: string }>,
+  payload: EditRoomPayload,
+): { collect: string[]; refund: string[] } {
+  const stillPays = ({ id }: { id: string }) =>
+    payload.type === "bill" &&
+    payload.members.some((member, index) => member.id === id && index !== payload.payerIndex);
+  return {
+    collect: members.filter(stillPays).map((member) => member.name),
+    refund: members.filter((member) => !stillPays(member)).map((member) => member.name),
+  };
+}
+
 /** 組成符合 POST /api/rooms 規格的分帳房間 payload。 */
 export function buildCreateBillRoomPayload(draft: BillDraft): CreateBillRoomPayload {
   const payerIndex = Math.max(

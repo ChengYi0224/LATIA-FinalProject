@@ -10,6 +10,7 @@ import {
   removeBillMemberDraft,
   renameBillMember,
   setBillItemsClaimable,
+  splitRepayMembers,
   updateBillItem,
 } from "@/components/client/bill-form";
 import {
@@ -252,6 +253,15 @@ describe("改到一半重新整理", () => {
     expect(readBillDraft(storage, "TSTABC")).toBeNull();
     expect(readBillDraft(storage, "TSTXYZ")?.items[1].claims).toMatchObject({ [B]: 2 });
   });
+});
+
+it("付過款的人，留在名單上的重新收款，刪掉或改當付款人的要退款", () => {
+  const members = [{ id: B, name: "乙" }, { id: C, name: "丙" }];
+  const draft = makeDraft();
+  const split = (next: typeof draft) => splitRepayMembers(members, buildEditBillRoomPayload(next));
+  expect(split(draft)).toEqual({ collect: ["乙", "丙"], refund: [] });
+  expect(split(removeBillMemberDraft(draft, C))).toEqual({ collect: ["乙"], refund: ["丙"] });
+  expect(split({ ...draft, payerId: B })).toEqual({ collect: ["丙"], refund: ["乙"] });
 });
 
 describe("有人投過的題目", () => {
