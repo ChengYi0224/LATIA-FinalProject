@@ -91,15 +91,18 @@ export function restoreLockedQuestions(
   return [...kept, ...missing];
 }
 
-/** 編輯時送出的題目，原本就有的帶 id。人數變少時，投過的題目門檻最多到全部的人。 */
+/** 編輯房間把人數改少時，房間原本就有的題目，門檻最多到全部的人。 */
+export function capSavedThreshold(question: QuestionDraft, expectedTotal: number): QuestionDraft {
+  return getSavedId(question.id).id && question.requiredVotes > expectedTotal
+    ? { ...question, requiredVotes: Math.max(1, expectedTotal) }
+    : question;
+}
+
+/** 編輯時送出的題目，原本就有的帶 id。 */
 export function buildEditQuestionPayload(question: QuestionDraft, expectedTotal: number) {
   return {
     ...getSavedId(question.id),
-    ...buildSignalQuestionPayload(
-      question.locked
-        ? { ...question, requiredVotes: Math.min(question.requiredVotes, expectedTotal) }
-        : question,
-    ),
+    ...buildSignalQuestionPayload(capSavedThreshold(question, expectedTotal)),
   };
 }
 
@@ -166,10 +169,11 @@ export function validateSignalDraft(
     errors.form = `最多 ${MAX_ROOM_QUESTIONS} 題`;
   }
 
-  for (const question of questions) {
-    if (question.locked) {
+  for (const saved of questions) {
+    if (saved.locked) {
       continue;
     }
+    const question = capSavedThreshold(saved, expectedTotal);
     const qErr: { text?: string; threshold?: string } = {};
     if (!question.templateId) {
       const trimmedText = question.text.trim();

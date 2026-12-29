@@ -287,6 +287,14 @@ describe("有人投過的題目", () => {
     });
   });
 
+  it("沒人投過的題目，人數變少時門檻也降到全部的人，新加的題目照舊提醒", () => {
+    const open = { ...locked, locked: false };
+    expect(validateSignalDraft("散會", 3, [open])).toBeNull();
+    expect(buildEditQuestionPayload(open, 3)).toMatchObject({ requiredVotes: 3 });
+    const added = { ...open, id: "q-2" };
+    expect(validateSignalDraft("散會", 3, [added])).not.toBeNull();
+  });
+
   it("新加的題目不帶 id", () => {
     const added = { ...createDraftQuestion("q-2"), text: "走嗎" };
     expect(buildEditQuestionPayload(added, 5)).not.toHaveProperty("id");

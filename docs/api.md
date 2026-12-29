@@ -318,7 +318,7 @@ Request Body 範例（`signal`）：
 把整間房換成送來的內容。透過資料庫函式 `public.update_room` 在單一交易內完成，失敗就全部不寫。
 
 - 必填 Header：`x-owner-key`
-- Body 和 `POST /api/rooms` 一樣，規則也一樣，多兩個欄位：
+- Body 和 `POST /api/rooms` 一樣，規則也一樣，多四個欄位：
   - `members`、`items`、`questions` 的每一筆可以帶 `id`。有帶的是修改原本那一筆，沒帶的是新增，原本有而沒送來的會刪掉。同一個 `id` 不能送兩次，回 `400`。已經不在這間房的回 `409`（`gone`）。
   - `unpaidMemberIds`（成員 id 陣列，預設空的）：房主確認過要取消「已收到」的人。改完會讓已收到款項的人金額變動、被刪掉，或付款人換了人時，那些人都要在裡面才會存。少了任何一個就回 `409`（`paid_changed`），`members` 是所有要重新收款的人（`id`、`name`）。
 - 比原本多的筆數要扣建房額度，超過回 `429`。
