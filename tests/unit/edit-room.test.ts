@@ -20,7 +20,7 @@ import {
   validateSignalDraft,
 } from "@/components/client/signal-form";
 import { readBillDraft, saveBillDraft } from "@/components/client/storage";
-import { setItemCount } from "@/components/client/bill-split";
+import { setItemCount, splitItemsBetween } from "@/components/client/bill-split";
 import { fillKeptClaims, findRepayMembers, hasStaleSplit } from "@/lib/bill/edit";
 import { buildPublicBillDto } from "@/lib/bill/http";
 import type { BillDataRecord } from "@/lib/db/bill";
@@ -369,6 +369,23 @@ describe("認領的品項改回自己分", () => {
     const room = makeRoom(claimMore());
     const refreshed = refreshBillDraft(close(makeDraft()), room, room.bill);
     expect(refreshed?.items[1].weights).toEqual({ [A]: 1, [B]: 2, [C]: 3 });
+  });
+
+  it.each([
+    ["用選人重新分", () => splitItemsBetween(makeDraft(), new Set([BEER]), { [A]: true, [B]: true, [C]: true }, true)],
+    ["改回自己分再逐人改", () => [A, B, C].reduce((draft, member) => setItemCount(draft, BEER, member, 1), close(makeDraft()))],
+  ])("房主%s之後又有人認領，留著房主的分法，也存得進去", (_label, split) => {
+    const room = makeRoom(claimMore());
+    const refreshed = refreshBillDraft(split(), room, room.bill)!;
+    expect(refreshed.items[1].weights).toEqual({ [A]: 1, [B]: 1, [C]: 1 });
+    const payload = editRoomBodySchema.parse(buildEditBillRoomPayload(split()));
+    if (payload.type !== "bill") throw new Error("not a bill");
+    expect(hasStaleSplit(claimMore(), payload.items, payload.members)).toBe(false);
+    // 又改成讓大家認領，沒改過的人仍然存最新的
+    const reopened = setBillItemsClaimable(refreshed, new Set([BEER]), true);
+    expect(buildEditBillRoomPayload(reopened)).toMatchObject({
+      items: [{}, { weights: [0, 2, 3], keepClaims: [0, 1, 2] }],
+    });
   });
 
   it("草稿裡刪掉的人又認領，不會算進來", () => {

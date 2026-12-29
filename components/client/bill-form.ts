@@ -57,6 +57,8 @@ export interface BillItemDraft {
   claims: Record<string, number>;
   /** 編輯房間時，房間裡存的認領。和 claims 一樣的人就是房主沒改過。 */
   roomClaims?: Record<string, number>;
+  /** 編輯房間時改回自己分，而且房主又動過分法。之後有人改認領也不重分。 */
+  splitByHost?: boolean;
 }
 
 /** 差額處理：付款人吸收、補到沒有缺額、無條件進位，會多付，或逐人自訂。 */
@@ -262,6 +264,7 @@ export function parseBillDraft(raw: unknown): BillDraft | null {
       quantity: isItemQuantity(entry.quantity) ? entry.quantity : 1,
       claims: isPlainRecord(entry.claims) ? parseCounts(entry.claims) : {},
       ...(isPlainRecord(entry.roomClaims) ? { roomClaims: parseCounts(entry.roomClaims) } : {}),
+      ...(entry.splitByHost === true ? { splitByHost: true } : {}),
     });
   }
 
@@ -550,7 +553,11 @@ export function setBillItemsClaimable(
     ...draft,
     items: draft.items.map((item) =>
       itemIds.has(item.id) && item.claimable !== claimable
-        ? { ...(claimable ? item : splitByClaims(item, draft.payerId)), claimable }
+        ? {
+            ...(claimable ? item : splitByClaims(item, draft.payerId)),
+            claimable,
+            splitByHost: undefined,
+          }
         : item,
     ),
   };
@@ -702,11 +709,16 @@ export function calculateBillDraftSummary(
   return first;
 }
 
+/** 認領過的品項由房主重新分好了，記下來，不要再照認領的個數分。 */
+export function markSplitByHost(item: BillItemDraft): BillItemDraft {
+  return item.roomClaims ? { ...item, splitByHost: true } : item;
+}
+
 /** 切換單一品項在平分與按比例之間的模式；切回平分時有份數者正規化為 1。 */
 export function toggleBillItemMode(item: BillItemDraft): BillItemDraft {
   if (item.splitMode === "equal") {
     return {
-      ...item,
+      ...markSplitByHost(item),
       splitMode: "ratio",
     };
   }
@@ -715,7 +727,7 @@ export function toggleBillItemMode(item: BillItemDraft): BillItemDraft {
     normalizedWeights[memberId] = weight > 0 ? 1 : 0;
   }
   return {
-    ...item,
+    ...markSplitByHost(item),
     splitMode: "equal",
     weights: normalizedWeights,
   };
@@ -1098,7 +1110,7 @@ export function refreshBillDraft(
         claims: { ...item.claims, ...pickUntouchedClaims(item, roomClaims) },
       };
       // 已經改回自己分，但又有人改了認領，照最新的再分一次
-      return !item.claimable && !isSameClaims(item.roomClaims, roomClaims)
+      return !item.claimable && !item.splitByHost && !isSameClaims(item.roomClaims, roomClaims)
         ? splitByClaims(next, draft.payerId)
         : next;
     }),
@@ -1127,7 +1139,7 @@ export function buildEditBillRoomPayload(draft: BillDraft): EditRoomPayload {
               isClaimUntouched(draft.items[index], member.id) ? [at] : [],
             ),
           }
-        : draft.items[index].roomClaims
+        : draft.items[index].roomClaims && !draft.items[index].splitByHost
           ? {
               seenClaims: draft.members.map(
                 (member) => draft.items[index].roomClaims?.[member.id] ?? 0,

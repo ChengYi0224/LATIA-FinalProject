@@ -1,4 +1,9 @@
-import type { BillDraft, BillItemDraft, BillMemberDraft } from "@/components/client/bill-form";
+import {
+  markSplitByHost,
+  type BillDraft,
+  type BillItemDraft,
+  type BillMemberDraft,
+} from "@/components/client/bill-form";
 import { SHARE_WEIGHT_MAX } from "@/lib/validation/room";
 
 type Ids = ReadonlySet<string>;
@@ -9,7 +14,7 @@ export function getItemCounts(item: BillItemDraft): Record<string, number> {
 }
 
 function setCounts(item: BillItemDraft, counts: Record<string, number>): BillItemDraft {
-  return item.claimable ? { ...item, claims: counts } : { ...item, weights: counts };
+  return item.claimable ? { ...item, claims: counts } : { ...markSplitByHost(item), weights: counts };
 }
 
 function mapItems(
@@ -119,7 +124,7 @@ export function splitItemsBetween(
       }
       const equal = toEqual || isEqualSplit(item);
       return {
-        ...item,
+        ...markSplitByHost(item),
         claimable: false,
         splitMode: equal ? "equal" : "ratio",
         weights: Object.fromEntries(
@@ -156,7 +161,7 @@ export function setItemsWeights(
       );
       const changed = draft.members.some(({ id }) => weights[id] !== (before[id] ?? 0));
       return changed || toRatio
-        ? { ...item, claimable: false, splitMode: "ratio", weights }
+        ? { ...markSplitByHost(item), claimable: false, splitMode: "ratio", weights }
         : item;
     },
     itemIds,
