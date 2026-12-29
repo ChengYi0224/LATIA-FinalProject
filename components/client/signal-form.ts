@@ -1,5 +1,6 @@
 import type {
   CreateSignalRoomQuestionPayload,
+  EditableQuestionDto,
   QuestionTemplateDto,
 } from "@/components/client/api";
 import {
@@ -9,6 +10,7 @@ import {
   QUESTION_TEXT_MAX_LENGTH,
   ROOM_NAME_MAX_LENGTH,
 } from "@/lib/validation/room";
+import { uuidSchema } from "@/lib/validation/vote";
 
 export type ThresholdMode = "pct" | "votes";
 
@@ -20,6 +22,8 @@ export interface QuestionDraft {
   thresholdMode: ThresholdMode;
   thresholdPct: number;
   requiredVotes: number;
+  /** 編輯房間時，有人投過或已揭曉的題目不能改也不能刪。 */
+  locked?: boolean;
 }
 
 export interface SignalFieldErrors {
@@ -39,6 +43,60 @@ export function createDraftQuestion(id: string): QuestionDraft {
     thresholdPct: 50,
     requiredVotes: 3,
   };
+}
+
+/** 把房間現有的題目轉成可以編輯的草稿。 */
+export function createQuestionDraftFromRoom(
+  question: EditableQuestionDto,
+  expectedTotal: number,
+): QuestionDraft {
+  return {
+    ...createDraftQuestion(question.id),
+    text: question.text,
+    thresholdMode: "votes",
+    thresholdPct: Math.max(
+      1,
+      Math.min(100, Math.round((question.requiredVotes * 100) / expectedTotal)),
+    ),
+    requiredVotes: question.requiredVotes,
+    locked: question.locked,
+  };
+}
+
+/** 編輯到一半有人投票時，那一題換回房間上的樣子，刪掉的也補回來。 */
+export function restoreLockedQuestions(
+  drafts: QuestionDraft[],
+  questions: EditableQuestionDto[],
+  expectedTotal: number,
+): QuestionDraft[] {
+  const locked = new Map(
+    questions
+      .filter((question) => question.locked)
+      .map((question) => [
+        question.id,
+        createQuestionDraftFromRoom(question, expectedTotal),
+      ]),
+  );
+  const kept = drafts.map((draft) => locked.get(draft.id) ?? draft);
+  const missing = [...locked.values()].filter(({ id }) => !drafts.some((draft) => draft.id === id));
+  return [...kept, ...missing];
+}
+
+/** 編輯時送出的題目，原本就有的帶 id。人數變少時，投過的題目門檻最多到全部的人。 */
+export function buildEditQuestionPayload(question: QuestionDraft, expectedTotal: number) {
+  return {
+    ...getSavedId(question.id),
+    ...buildSignalQuestionPayload(
+      question.locked
+        ? { ...question, requiredVotes: Math.min(question.requiredVotes, expectedTotal) }
+        : question,
+    ),
+  };
+}
+
+/** 草稿的 id 是資料庫給的才帶上，新加的是畫面自己編的。 */
+export function getSavedId(id: string): { id?: string } {
+  return uuidSchema.safeParse(id).success ? { id } : {};
 }
 
 /** 套用模板至題目草稿，同步帶入模板預設門檻。 */
@@ -100,6 +158,9 @@ export function validateSignalDraft(
   }
 
   for (const question of questions) {
+    if (question.locked) {
+      continue;
+    }
     const qErr: { text?: string; threshold?: string } = {};
     if (!question.templateId) {
       const trimmedText = question.text.trim();

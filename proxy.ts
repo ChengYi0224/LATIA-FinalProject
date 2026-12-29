@@ -48,7 +48,7 @@ async function handleManageRequest(request: NextRequest): Promise<NextResponse> 
     return rewriteManageForbidden(request);
   }
 
-  const decodedCode = decodeRoomCodeSegment(pathname.slice(MANAGE_PREFIX.length));
+  const decodedCode = decodeRoomCodeSegment(pathname.slice(MANAGE_PREFIX.length).split("/")[0]);
   if (decodedCode === null) {
     return NextResponse.next();
   }
@@ -90,5 +90,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin", "/manage/:code"],
+  matcher: ["/admin", "/manage/:code", "/manage/:code/edit"],
 };

@@ -82,6 +82,21 @@ export interface ManageResponseDto {
   bill?: PublicBillDto;
 }
 
+/** 房主編輯用的題目。locked 是有人投過或已揭曉，不能再改。 */
+export interface EditableQuestionDto {
+  id: string;
+  text: string;
+  requiredVotes: number;
+  locked: boolean;
+}
+
+export interface EditRoomDto {
+  room: PublicRoomDto;
+  expectedTotal: number;
+  questions: EditableQuestionDto[];
+  bill?: PublicBillDto;
+}
+
 export interface UpdateMemberPaidResponseDto {
   id: string;
   name: string;
@@ -167,9 +182,33 @@ export interface CreateBillRoomPayload {
   questions?: CreateSignalRoomQuestionPayload[];
 }
 
+type WithSavedId<T> = T & { id?: string };
+
+/** 編輯房間的內容，和建房一樣，原本就有的多帶 id。 */
+export type EditRoomPayload = {
+  /** 房主確認過要取消「已收到」的人。 */
+  unpaidMemberIds: string[];
+} & (
+  | (Omit<CreateSignalRoomPayload, "questions"> & {
+      questions: WithSavedId<CreateSignalRoomQuestionPayload>[];
+    })
+  | (Omit<CreateBillRoomPayload, "members" | "items" | "questions"> & {
+      members: WithSavedId<CreateBillRoomPayload["members"][number]>[];
+      items: WithSavedId<CreateBillRoomItemPayload & { keepClaims?: number[]; seenClaims?: number[] }>[];
+      questions: WithSavedId<CreateSignalRoomQuestionPayload>[];
+    })
+);
+
 export type ApiResult<T> =
   | { ok: true; status: number; data: T }
-  | { ok: false; status: number; error: string; message: string };
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      message: string;
+      /** 只有 paid_changed 會帶，要重新收款的人。 */
+      members?: Array<{ id: string; name: string }>;
+    };
 
 const ERROR_MESSAGES: Record<string, string> = {
   invalid_vote_token: "請重新整理",
@@ -183,6 +222,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   not_enough: "至少 3 人投票才能揭曉",
   claim_locked: "已收到款項，不能改",
   amount_changed: "金額變了，再看一次",
+  too_many_votes: "人數比已投的票少",
+  question_locked: "有人投過的題目不能改",
+  conflict: "剛剛有人改過，再存一次",
   too_many_rooms: "這個網路建太多房間了，一小時後再試",
   internal_error: "暫時連不上，晚點再試",
   network_error: "連不上網路",
@@ -231,6 +273,9 @@ async function apiFetch<T>(
         status: response.status,
         error: errorCode,
         message: getApiErrorMessage(errorCode),
+        ...(payload && typeof payload === "object" && "members" in payload
+          ? { members: payload.members as Array<{ id: string; name: string }> }
+          : {}),
       };
     }
 
@@ -392,6 +437,32 @@ export function updateMemberPaid(
         "x-owner-key": ownerKey,
       },
       body: JSON.stringify(paid ? { paid, amount } : { paid }),
+    },
+  );
+}
+
+export function fetchEditRoom(
+  rawCode: string,
+  ownerKey: string,
+): Promise<ApiResult<EditRoomDto>> {
+  const code = normalizeRoomCode(rawCode);
+  return apiFetch<EditRoomDto>(`/api/rooms/${encodeURIComponent(code)}/manage/edit`, {
+    headers: { "x-owner-key": ownerKey },
+  });
+}
+
+export function updateRoom(
+  rawCode: string,
+  ownerKey: string,
+  body: EditRoomPayload,
+): Promise<ApiResult<{ status: "ok" }>> {
+  const code = normalizeRoomCode(rawCode);
+  return apiFetch<{ status: "ok" }>(
+    `/api/rooms/${encodeURIComponent(code)}/manage/edit`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "x-owner-key": ownerKey },
+      body: JSON.stringify(body),
     },
   );
 }

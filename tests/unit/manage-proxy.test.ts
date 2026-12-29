@@ -83,6 +83,21 @@ describe("房主頁 proxy 金鑰檢查", () => {
     expect(res.headers.get("x-middleware-rewrite")).toBeNull();
   });
 
+  it("編輯頁也要檢查金鑰", async () => {
+    mockGetRoomByCode.mockResolvedValue({ ok: true, room: makeRoom() });
+
+    const allowed = await proxy(
+      makeRequest(`/manage/${VALID_CODE}/edit?k=${VALID_OWNER_KEY}`),
+    );
+    expect(mockGetRoomByCode).toHaveBeenCalledWith(VALID_CODE);
+    expect(allowed.headers.get("x-middleware-next")).toBe("1");
+
+    const denied = await proxy(makeRequest(`/manage/${VALID_CODE}/edit?k=wrong-key`));
+    expect(denied.headers.get("x-middleware-rewrite")).toBe(
+      "http://localhost:3000/manage/forbidden",
+    );
+  });
+
   it("房間不存在且有帶金鑰時放行交由頁面顯示找不到房間", async () => {
     mockGetRoomByCode.mockResolvedValue({ ok: true, room: null });
 

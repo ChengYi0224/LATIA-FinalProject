@@ -35,6 +35,12 @@ export function parseRoomLink(text: string, currentHost: string): RoomLink | nul
   return ownerKey ? { code, ownerKey } : null;
 }
 
+/** 房主編輯房間的站內路徑。 */
+export function editPath(code: string, ownerKey: string, step?: string): string {
+  const query = `k=${encodeURIComponent(ownerKey)}${step ? `&step=${step}` : ""}`;
+  return `/manage/${code}/edit?${query}`;
+}
+
 /** 房主頁面的站內路徑。 */
 export function managePath(code: string, ownerKey: string): string {
   return `/manage/${code}?k=${encodeURIComponent(ownerKey)}`;

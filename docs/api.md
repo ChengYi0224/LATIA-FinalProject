@@ -25,6 +25,10 @@
 | `409` | `not_enough` | 票數少於 3 票，不能揭曉 |
 | `409` | `claim_locked` | 認領會動到已收到款項的人的金額 |
 | `409` | `amount_changed` | 房主勾「已收到」時，金額和他看到的不同 |
+| `409` | `paid_changed` | 編輯後有已收到款項的人要重新收款，`members` 列出是誰 |
+| `409` | `too_many_votes` | 編輯後的人數比已投的票少 |
+| `409` | `question_locked` | 編輯動到有人投過或已揭曉的題目 |
+| `409` | `conflict` | 編輯時帳單一直在變，請再試一次 |
 | `429` | `too_many_rooms` | 同一個網路這小時建太多房間 |
 | `500` | `internal_error` | 未預期的伺服器或資料庫錯誤 |
 
@@ -39,7 +43,7 @@
 - 同一個網路每小時的額度是 5000 筆資料，一間房照寫入筆數扣，最少扣 30，所以最多約 160 間。超過回 `429`，下一個整點重算。
 - 分帳房 `expectedTotal` 省略時預設等於 `members.length`；有填時必須相等。`payerIndex` 為 0-based 名單索引。
 - 分帳房每個成員可選填 `roundUp`（布林值，預設 `false`），代表被捨去時是否改為無條件進位。付款人一律強制為 `false`。畫面上「差額處理」選「補到沒有缺額」或「無條件進位，會多付」時，由前端先算好每個人，後端只存結果。
-- 品項可選填 `claimable`（布林值，預設 `false`），代表讓成員自己認領。設為 `true` 時 `splitMode` 必須是 `ratio`，`weights` 是先幫每個人填幾個，可以全部是 0。`quantity`（1 到 99 的整數，預設 1）是數量。
+- 品項可選填 `claimable`（布林值，預設 `false`），代表讓成員自己認領。設為 `true` 時 `splitMode` 必須是 `ratio`，`weights` 是先幫每個人填幾個，可以全部是 0。`quantity`（1 到 99 的整數，預設 1）是數量，只有讓大家認領時會影響金額。
 - 題目支援啟用中的 `templateId` 或自訂 `text`（1 到 40 字），兩者互斥。門檻支援 `requiredVotes` 或 `thresholdPct`（1 到 100 整數，無條件進位）二選一；選模板且省略門檻時套用模板預設門檻。
 - 匿名投票房不能帶 `members`、`items`、`payerIndex`、`serviceFeePct`、`payment`，`questions` 至少 1 題。
 - 付款資訊 `payment` 須同時包含 3 碼數字 `bankCode` 與 4 到 20 碼數字 `account`，或省略／傳 `null`。
@@ -279,6 +283,54 @@ Request Body 範例（`signal`）：
 ```
 
 - 常見錯誤：`403`、`404`
+
+### `GET /api/rooms/[code]/manage/edit`
+
+房主編輯房間需要的內容。
+
+- 必填 Header：`x-owner-key`
+- 成功回應（`200`）：
+
+```json
+{
+  "room": { "code": "K7M2QX", "name": "週五熱炒", "type": "bill", "status": "open" },
+  "expectedTotal": 3,
+  "questions": [
+    {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "text": "續攤嗎",
+      "requiredVotes": 2,
+      "locked": false
+    }
+  ],
+  "bill": {}
+}
+```
+
+- `locked` 為 `true` 代表有人投過或已揭曉，不能改也不能刪。
+- 房間類型為 `"bill"` 時有 `bill`，結構和 `GET /api/rooms/[code]` 相同。`"signal"` 房間不含 `bill`。
+- 雙盲約束：`expectedTotal` 和 `requiredVotes` 是房主自己填的，只有這裡會回。不包含已投人數和任何答案。
+- 常見錯誤：`403`、`404`
+
+### `PUT /api/rooms/[code]/manage/edit`
+
+把整間房換成送來的內容。透過資料庫函式 `public.update_room` 在單一交易內完成，失敗就全部不寫。
+
+- 必填 Header：`x-owner-key`
+- Body 和 `POST /api/rooms` 一樣，規則也一樣，多兩個欄位：
+  - `members`、`items`、`questions` 的每一筆可以帶 `id`。有帶的是修改原本那一筆，沒帶的是新增，原本有而沒送來的會刪掉。
+  - `unpaidMemberIds`（成員 id 陣列，預設空的）：房主確認過要取消「已收到」的人。改完會讓已收到款項的人金額變動、被刪掉，或付款人換了人時，那些人都要在裡面才會存。少了任何一個就回 `409`（`paid_changed`），`members` 是所有要重新收款的人（`id`、`name`）。
+- 比原本多的筆數要扣建房額度，超過回 `429`。
+- `type` 不能和原本的房間不同。
+- 讓大家認領的品項，`keepClaims` 列出房主沒改過個數的人是名單的第幾個，從 0 開始。這些人存最新的認領，不看 `weights`。其他人照 `weights` 存。
+- 讓大家認領的品項改回自己分時，`seenClaims` 是照著算的認領，每個人幾個。和現在存的不同就回 `409`（`conflict`），不寫入。
+- 成功回應（`200`）：
+
+```json
+{ "status": "ok" }
+```
+
+- 常見錯誤：`400`、`403`、`404`、`409`（`paid_changed`、`too_many_votes`、`question_locked`、`room_closed`、`conflict`）、`429`
 
 ### `PATCH /api/rooms/[code]/manage/members/[id]`
 

@@ -12,28 +12,27 @@ import { BackButton } from "@/components/back-button";
 import { Banner } from "@/components/banner";
 import { formatAmount } from "@/components/bill-view";
 import {
-  createBillRoom,
   fetchTemplates,
-  type PublicRoomDto,
   type QuestionTemplateDto,
 } from "@/components/client/api";
+import type { BillDraftStore } from "@/components/client/bill-draft-store";
 import {
   addBillMemberDraft,
   applyReceiptItemsToDraft,
-  buildCreateBillRoomPayload,
   calculateBillDraftSummary,
   createBillItemDraft,
-  createDefaultBillDraft,
   getBillRoundUpMode,
   getNextDraftSeq,
   RECEIPT_PROMPT,
   removeBillItems,
   removeBillMemberDraft,
+  renameBillMember,
   resolveBillRoundUpMemberIds,
   setBillRoundUpMode,
   sumBillItems,
   sumUnclaimedItems,
   toggleBillMemberRoundUp,
+  updateBillItem,
   validateBillDraft,
   validateBillItemInput,
   validateBillMemberInput,
@@ -42,25 +41,21 @@ import {
   type BillRoundUpMode,
 } from "@/components/client/bill-form";
 import { createDraftQuestion, type SignalFieldErrors } from "@/components/client/signal-form";
-import {
-  clearBillDraft,
-  readBillDraft,
-  readSavedPayments,
-  saveBillDraft,
-  savePayment,
-} from "@/components/client/storage";
+import { readSavedPayments } from "@/components/client/storage";
+import { BillItemEditor, BillMemberEditor } from "@/components/bill-row-editor";
 import { Collapsible } from "@/components/collapsible";
 import { Copyable } from "@/components/copyable";
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { BillSplitStep } from "@/components/bill-split-step";
 import { CheckBox } from "@/components/check-box";
-import { CloseIcon } from "@/components/icons";
+import { CloseIcon, EditIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { PaymentFields } from "@/components/payment-fields";
 import { QuestionDraftList } from "@/components/question-draft-list";
 import { useReceiptCat } from "@/components/receipt-cat";
 import { TextButton } from "@/components/text-button";
+import { useToast } from "@/components/toast";
 import { parseReceiptInput, type ParseReceiptResult } from "@/lib/bill/receipt";
 import {
   MAX_ROOM_QUESTIONS,
@@ -92,73 +87,22 @@ const BILL_STEPS: readonly BillStep[] = [
 
 interface BillRoomFlowProps {
   step: BillStep;
+  store: BillDraftStore;
+  /** type 是第一步的上一頁。 */
   onNavigateStep: (next: BillStep | "type", mode: "forward" | "back") => void;
-  onCreated: (room: PublicRoomDto, ownerKey: string) => void;
+  /** 儲存。失敗時回傳要顯示的原因，成功時由外層換頁。 */
+  onSubmit: (draft: BillDraft) => Promise<string | null>;
 }
 
-const SERVER_BILL_DRAFT: BillDraft = createDefaultBillDraft();
-let billDraftLoaded = false;
-let billDraftCache: BillDraft = SERVER_BILL_DRAFT;
-const billDraftListeners = new Set<() => void>();
-
-function ensureBillDraftLoaded(): BillDraft {
-  if (!billDraftLoaded) {
-    billDraftLoaded = true;
-    billDraftCache = readBillDraft() ?? createDefaultBillDraft();
-  }
-  return billDraftCache;
-}
-
-function subscribeBillDraft(listener: () => void): () => void {
-  billDraftListeners.add(listener);
-  return () => {
-    billDraftListeners.delete(listener);
-  };
-}
-
-function getBillDraftSnapshot(): BillDraft {
-  return ensureBillDraftLoaded();
-}
-
-function getServerBillDraftSnapshot(): BillDraft {
-  return SERVER_BILL_DRAFT;
-}
-
-function setDraft(
-  nextOrUpdater: BillDraft | ((prev: BillDraft) => BillDraft),
-): void {
-  const prev = ensureBillDraftLoaded();
-  const next =
-    typeof nextOrUpdater === "function" ? nextOrUpdater(prev) : nextOrUpdater;
-  if (next === prev) {
-    return;
-  }
-  billDraftCache = next;
-  saveBillDraft(next);
-  for (const listener of billDraftListeners) {
-    listener();
-  }
-}
-
-function resetBillDraftStore(): void {
-  billDraftLoaded = true;
-  billDraftCache = createDefaultBillDraft();
-  clearBillDraft();
-  for (const listener of billDraftListeners) {
-    listener();
-  }
-}
-
+/** 分帳的四個步驟：品項、名單、分帳、確認明細。建房和編輯房間共用。 */
 export function BillRoomFlow({
   step,
+  store,
   onNavigateStep,
-  onCreated,
+  onSubmit,
 }: BillRoomFlowProps) {
-  const draft = useSyncExternalStore(
-    subscribeBillDraft,
-    getBillDraftSnapshot,
-    getServerBillDraftSnapshot,
-  );
+  const { set: setDraft } = store;
+  const draft = useSyncExternalStore(store.subscribe, store.get, store.getServer);
   const [fieldErrors, setFieldErrors] = useState<BillFieldErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -172,6 +116,8 @@ export function BillRoomFlow({
   /** 選取模式勾了哪些品項，null 是沒在選取。 */
   const [pickedItemIds, setPickedItemIds] = useState<ReadonlySet<string> | null>(null);
   const [clearItemsOpen, setClearItemsOpen] = useState(false);
+  /** 正在改名稱或價格的品項、正在改名字的人。 */
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [receiptText, setReceiptText] = useState("");
@@ -181,6 +127,7 @@ export function BillRoomFlow({
   > | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const receiptTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const { showToast } = useToast();
   const receiptCat = useReceiptCat();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -220,23 +167,6 @@ export function BillRoomFlow({
     draft.receiptTotal !== null &&
     itemsTotal !== draft.receiptTotal;
 
-  const resetAllDraft = () => {
-    resetBillDraftStore();
-    setFieldErrors({});
-    setSubmitError(null);
-    setItemNameInput("");
-    setItemPriceInput("");
-    setItemInputError(null);
-    setPickedItemIds(null);
-    setReceiptOpen(false);
-    setReceiptText("");
-    setReceiptPreview(null);
-    setReceiptError(null);
-    setMemberInput("");
-    setMemberInputError(null);
-    setOpenThresholdIds({});
-  };
-
   const handleBack = () => {
     if (stepIndex <= 0) {
       onNavigateStep("type", "back");
@@ -257,7 +187,7 @@ export function BillRoomFlow({
       return false;
     }
 
-    const currentDraft = ensureBillDraftLoaded();
+    const currentDraft = store.get();
     const id = `bi-${getNextDraftSeq(currentDraft.items, "bi-", 1)}`;
     const created = createBillItemDraft(
       id,
@@ -330,7 +260,7 @@ export function BillRoomFlow({
     if (!receiptPreview) {
       return;
     }
-    const currentDraft = ensureBillDraftLoaded();
+    const currentDraft = store.get();
     let nextSeq = getNextDraftSeq(currentDraft.items, "bi-", 1);
     const res = applyReceiptItemsToDraft(
       currentDraft,
@@ -360,7 +290,7 @@ export function BillRoomFlow({
       setMemberInputError(check.message);
       return false;
     }
-    const currentDraft = ensureBillDraftLoaded();
+    const currentDraft = store.get();
     const id = `bm-${getNextDraftSeq(currentDraft.members, "bm-", 1)}`;
     setDraft((prev) => addBillMemberDraft(prev, id, check.name));
     setMemberInput("");
@@ -385,6 +315,10 @@ export function BillRoomFlow({
   };
 
   const handleNextFromItems = () => {
+    // 正在改的那一列填錯了，留在這一頁
+    if (draft.items.some((item) => item.id === editingId)) {
+      return;
+    }
     if (draft.name.trim().length === 0) {
       setFieldErrors((prev) => ({ ...prev, name: "填房間名稱" }));
       return;
@@ -408,6 +342,9 @@ export function BillRoomFlow({
   };
 
   const handleNextFromMembers = () => {
+    if (draft.members.some((member) => member.id === editingId)) {
+      return;
+    }
     // 打了名字但還沒按新增，下一步要一起算進去
     const hasPendingName = memberInput.trim().length > 0;
     if (hasPendingName && !handleAddMember()) {
@@ -461,21 +398,8 @@ export function BillRoomFlow({
     setSubmitError(null);
     setSubmitting(true);
 
-    const payload = buildCreateBillRoomPayload(draft);
-    const res = await createBillRoom(payload);
+    setSubmitError(await onSubmit(draft));
     setSubmitting(false);
-
-    if (!res.ok) {
-      setSubmitError(res.message);
-      return;
-    }
-
-    const { room, ownerKey } = res.data;
-    if (payload.payment) {
-      savePayment(payload.payment);
-    }
-    resetAllDraft();
-    onCreated(room, ownerKey);
   };
 
   const signalErrors: SignalFieldErrors | null =
@@ -685,12 +609,28 @@ export function BillRoomFlow({
                       </button>
                     );
                   }
+                  if (editingId === item.id) {
+                    return (
+                      <BillItemEditor
+                        key={item.id}
+                        item={item}
+                        onSave={(patch) => {
+                          setDraft((prev) => updateBillItem(prev, item.id, patch));
+                          setEditingId(null);
+                        }}
+                      />
+                    );
+                  }
                   return (
-                    <div
-                      key={item.id}
-                      className="flex min-h-[50px] items-center justify-between gap-3 py-2"
-                    >
-                      {label}
+                    <div key={item.id} className="flex min-h-[50px] items-center gap-3">
+                      <button
+                        type="button"
+                        aria-label={`修改 ${item.name}`}
+                        onClick={() => setEditingId(item.id)}
+                        className="flex min-w-0 flex-1 items-center justify-between gap-3 self-stretch py-2 text-left"
+                      >
+                        {label}
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleRemoveItems(new Set([item.id]))}
@@ -950,10 +890,23 @@ export function BillRoomFlow({
           <div className="divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
             {draft.members.map((member) => {
               const isPayer = draft.payerId === member.id;
+              if (editingId === member.id) {
+                return (
+                  <BillMemberEditor
+                    key={member.id}
+                    member={member}
+                    others={draft.members.filter((entry) => entry.id !== member.id)}
+                    onSave={(name) => {
+                      setDraft((prev) => renameBillMember(prev, member.id, name));
+                      setEditingId(null);
+                    }}
+                  />
+                );
+              }
               return (
                 <div
                   key={member.id}
-                  className="flex min-h-[52px] items-center justify-between gap-2"
+                  className="flex min-h-[52px] items-center justify-between gap-1"
                 >
                   <button
                     type="button"
@@ -993,6 +946,14 @@ export function BillRoomFlow({
                         我
                       </span>
                     ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(member.id)}
+                    aria-label={`修改 ${member.name}`}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--faint)] transition-colors hover:bg-[var(--control)] hover:text-[var(--text)]"
+                  >
+                    <EditIcon className="h-4 w-4" />
                   </button>
                   <button
                     type="button"
@@ -1324,6 +1285,10 @@ export function BillRoomFlow({
             variant="switch"
             open={draft.signalEnabled}
             onOpenChange={(nextOpen) => {
+              if (!nextOpen && draft.questions.some((question) => question.locked)) {
+                showToast("有人投過了，不能關掉");
+                return;
+              }
               setDraft((prev) => ({ ...prev, signalEnabled: nextOpen }));
               if (!nextOpen && fieldErrors.signal) {
                 setFieldErrors((prev) => ({ ...prev, signal: undefined }));
@@ -1347,7 +1312,7 @@ export function BillRoomFlow({
                   questionErrors={signalErrors?.questions ?? {}}
                   formError={signalErrors?.form}
                   onAddQuestion={() => {
-                    const currentDraft = ensureBillDraftLoaded();
+                    const currentDraft = store.get();
                     if (currentDraft.questions.length >= MAX_ROOM_QUESTIONS) {
                       return;
                     }

@@ -49,6 +49,27 @@ describe.skipIf(!anon)("手機（公開金鑰）碰不到資料", () => {
       anon!.rpc("question_turnout", { p_question_id: FAKE_ID }),
       anon!.rpc("reveal_question", { p_question_id: FAKE_ID }),
       anon!.rpc("take_room_quota", { p_client_hash: FAKE_HASH, p_rows: 1 }),
+      anon!.rpc("claim_items", {
+        p_room_id: FAKE_ID,
+        p_member_id: FAKE_ID,
+        p_item_ids: [],
+        p_counts: [],
+      }),
+      anon!.rpc("room_fingerprint", { p_room_id: FAKE_ID }),
+      anon!.rpc("update_room", {
+        p_room_id: FAKE_ID,
+        p_fingerprint: "",
+        p_name: "x",
+        p_expected_total: 2,
+        p_service_fee_pct: 0,
+        p_payment_bank_code: null,
+        p_payment_account: null,
+        p_members: [],
+        p_payer_index: 0,
+        p_items: [],
+        p_questions: [],
+        p_unpaid_ids: [],
+      }),
     ];
     for (const { error } of await Promise.all(calls)) {
       expect(error?.code).toBe("42501");

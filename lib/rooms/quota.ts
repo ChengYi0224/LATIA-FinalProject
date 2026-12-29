@@ -39,11 +39,20 @@ export function hashClientNetwork(request: Request, now = Date.now()): string | 
     .digest("hex");
 }
 
+type RoomRows = Record<"members" | "items" | "questions", readonly unknown[]>;
+
+function countRows({ members, items, questions }: RoomRows): number {
+  return 1 + members.length + items.length * (1 + members.length) + questions.length;
+}
+
 /** 建這個房間要扣多少額度：會寫入的資料筆數，最少 30。 */
 export function countRoomRows(
   input: Pick<CreateRoomInput, "members" | "items" | "questions">,
 ): number {
-  const { members, items, questions } = input;
-  const rows = 1 + members.length + items.length * (1 + members.length) + questions.length;
-  return Math.max(MIN_ROOM_ROWS, rows);
+  return Math.max(MIN_ROOM_ROWS, countRows(input));
+}
+
+/** 編輯要扣多少額度：比原本多寫的筆數。沒算的話，先建小房間再改大就能繞過上限。 */
+export function countAddedRows(before: RoomRows, after: RoomRows): number {
+  return Math.max(0, countRows(after) - countRows(before));
 }
