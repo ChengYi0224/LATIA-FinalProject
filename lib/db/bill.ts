@@ -471,7 +471,7 @@ export function createBillDb(client?: SupabaseClient): BillDb {
     };
   }
 
-  /** 把這個成員認領的品項和個數換成傳進來的這些，由資料庫函式一次檢查完再寫入。 */
+  /** 改這個成員在這些品項各認領幾個，沒列出來的不變。由資料庫函式一次檢查完再寫入。 */
   async function claimItems(
     roomId: string,
     memberId: string,

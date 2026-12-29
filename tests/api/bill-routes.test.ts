@@ -725,7 +725,10 @@ describe("PUT /api/rooms/[code]/members/[id]/claims", () => {
     expect(claimItems).toHaveBeenCalledWith(BILL_ROOM_ID, M_B, [{ itemId: I_DRINKS, count: 2 }]);
   });
 
-  it("可以一個都不認領", async () => {
+  it("沒有改也可以送，0 是取消那一個", async () => {
+    const cancel = [{ itemId: I_DRINKS, count: 0 }];
+    expect((await put({ claims: cancel })).status).toBe(200);
+    expect(claimItems).toHaveBeenCalledWith(BILL_ROOM_ID, M_B, cancel);
     expect((await put({ claims: [] })).status).toBe(200);
     expect(claimItems).toHaveBeenCalledWith(BILL_ROOM_ID, M_B, []);
   });
@@ -737,7 +740,7 @@ describe("PUT /api/rooms/[code]/members/[id]/claims", () => {
       { claims: "x" },
       { claims: [{ itemId: "不是編號", count: 1 }] },
       { claims: [{ itemId: I_DRINKS }] },
-      ...[0, -1, 1.5, 100, "2"].map((count) => ({ claims: [{ itemId: I_DRINKS, count }] })),
+      ...[-1, 1.5, 100, "2"].map((count) => ({ claims: [{ itemId: I_DRINKS, count }] })),
       { claims: Array(2).fill({ itemId: I_DRINKS, count: 1 }) },
       { claims: [], memberId: M_A },
     ]) {

@@ -163,9 +163,10 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
           disabled={busy}
           onClick={() =>
             onSubmit(
+              // 只送有改的，沒動過的可能在別支手機剛改過
               items
-                .map((item) => ({ itemId: item.id, count: getCount(item) }))
-                .filter((claim) => claim.count > 0),
+                .filter((item) => getCount(item) !== (item.weights[member.id] ?? 0))
+                .map((item) => ({ itemId: item.id, count: getCount(item) })),
             )
           }
           className="btn-base btn-primary w-full"

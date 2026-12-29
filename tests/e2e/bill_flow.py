@@ -448,8 +448,8 @@ def run_claim_flow(browser) -> None:
             page.wait_for_timeout(slow["ms"])
             wanted = {claim["itemId"]: claim["count"] for claim in req.post_data_json["claims"]}
             sent.append((req.url.split("/api/")[1], wanted))
-            for item_id, takers in claims.items():
-                takers["m-b"] = wanted.get(item_id, 0)
+            for item_id, count in wanted.items():
+                claims[item_id]["m-b"] = count
             route.fulfill(json={"status": "ok"})
             return
         members = [("m-a", "阿志"), ("m-b", "小安"), ("m-c", "小美")]
@@ -522,6 +522,8 @@ def run_claim_flow(browser) -> None:
     done.click()
     expect(edit).to_be_visible()
     expect(page.get_by_text("已認領")).to_be_visible()
+    # 只送有改的，啤酒清掉又選回 2 個等於沒改
+    assert sent[-1][1] == {"i-cola": 1}, sent
     page.go_back()
     expect(title).to_be_visible()
     page.go_back()

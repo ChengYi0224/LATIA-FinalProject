@@ -69,18 +69,23 @@ begin
     if not v_ok then raise exception 'FAIL 2: 應該被擋 %', v_bad; end if;
   end loop; n := n + 1;
 
-  -- 3 認領、多人認領、換成別的、全部取消
+  -- 3 認領、多人認領、取消，沒列出來的品項不變
   if public.claim_items(v_room, v_b, array[v_beer, v_cola], array[1, 1]) <> 'ok' then raise exception 'FAIL 3a'; end if;
   if public.claim_items(v_room, v_c, array[v_beer], array[1]) <> 'ok' then raise exception 'FAIL 3b'; end if;
   if (select sum(weight) from public.item_shares where item_id = v_beer) <> 2 then
     raise exception 'FAIL 3c: 啤酒應該有兩個人';
   end if;
-  if public.claim_items(v_room, v_b, array[v_cola], array[1]) <> 'ok' then raise exception 'FAIL 3d'; end if;
+  if public.claim_items(v_room, v_b, array[v_beer], array[0]) <> 'ok' then raise exception 'FAIL 3d'; end if;
   if (select weight from public.item_shares where item_id = v_beer and member_id = v_b) <> 0
+    or (select weight from public.item_shares where item_id = v_cola and member_id = v_b) <> 1
     or (select weight from public.item_shares where item_id = v_beer and member_id = v_c) <> 1 then
-    raise exception 'FAIL 3e: 只能動自己的份';
+    raise exception 'FAIL 3e: 只能動自己列出來的份';
   end if;
-  if public.claim_items(v_room, v_b, '{}', '{}') <> 'ok' then raise exception 'FAIL 3f'; end if;
+  if public.claim_items(v_room, v_b, '{}', '{}') <> 'ok'
+    or (select weight from public.item_shares where item_id = v_cola and member_id = v_b) <> 1
+    or public.claim_items(v_room, v_b, array[v_cola], array[0]) <> 'ok' then
+    raise exception 'FAIL 3f: 沒列出來的不能變';
+  end if;
   if exists (
     select 1 from public.item_shares s join public.items i on i.id = s.item_id
     where s.member_id = v_b and i.claimable and s.weight > 0
@@ -107,7 +112,7 @@ begin
     perform public.claim_items(v_room, v_b, null, null);
   exception when check_violation then v_ok := true; end;
   if not v_ok then raise exception 'FAIL 4b: 空值應該被擋'; end if;
-  foreach v_text in array array['{}', '{0}', '{100}', '{NULL}', '{1,1}'] loop
+  foreach v_text in array array['{}', '{-1}', '{100}', '{NULL}', '{1,1}'] loop
     v_ok := false;
     begin
       perform public.claim_items(v_room, v_b, array[v_beer], v_text::int[]);
@@ -130,7 +135,7 @@ begin
 
   -- 6 已收到丙的款項：丙不能改，別人不能動丙認領的啤酒，其他品項照常
   update public.members set paid_at = now() where id = v_c;
-  if public.claim_items(v_room, v_c, '{}', '{}') <> 'claim_locked' then raise exception 'FAIL 6a'; end if;
+  if public.claim_items(v_room, v_c, array[v_beer], array[0]) <> 'claim_locked' then raise exception 'FAIL 6a'; end if;
   if public.claim_items(v_room, v_c, array[v_beer], array[1]) <> 'ok' then raise exception 'FAIL 6b: 沒有改變應該可以'; end if;
   if public.claim_items(v_room, v_b, array[v_beer], array[1]) <> 'claim_locked' then raise exception 'FAIL 6c'; end if;
   if public.claim_items(v_room, v_b, array[v_cola], array[1]) <> 'ok' then raise exception 'FAIL 6d'; end if;
@@ -139,7 +144,7 @@ begin
   -- 7 付款人自己認領的品項不會鎖住別人
   update public.members set paid_at = now() where id = v_a;
   if public.claim_items(v_room, v_a, array[v_cola], array[1]) <> 'ok' then raise exception 'FAIL 7a'; end if;
-  if public.claim_items(v_room, v_b, '{}', '{}') <> 'ok' then raise exception 'FAIL 7b'; end if;
+  if public.claim_items(v_room, v_b, array[v_cola], array[0]) <> 'ok' then raise exception 'FAIL 7b'; end if;
   n := n + 1;
 
   -- 8 各自幾個。有人付款後，別人只能動還沒有人認領的，付過的金額才不會變

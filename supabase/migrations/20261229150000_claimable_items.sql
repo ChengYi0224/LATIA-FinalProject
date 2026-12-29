@@ -374,7 +374,8 @@ begin
 end;
 $$;
 
--- 把一個成員認領的品項和個數換成傳進來的這些，沒列出來的就是不認領。
+-- 改一個成員認領的品項各幾個，0 是不認領。沒列出來的品項不變，
+-- 同一個人用兩支手機、或房主剛幫他改過時，才不會用舊的個數蓋掉。
 -- 已收到款項的人金額不能再變：他自己不能改，別人的改動也不能動到他的金額。
 create function public.claim_items(
   p_room_id uuid,
@@ -392,7 +393,7 @@ begin
     or cardinality(p_item_ids) <> cardinality(p_counts)
     or array_position(p_item_ids, null) is not null
     or (select count(distinct id) from unnest(p_item_ids) as t(id)) <> cardinality(p_item_ids)
-    or exists (select 1 from unnest(p_counts) as t(n) where n is null or n < 1 or n > 99) then
+    or exists (select 1 from unnest(p_counts) as t(n) where n is null or n < 0 or n > 99) then
     raise exception 'invalid claims' using errcode = '23514';
   end if;
 
@@ -427,7 +428,7 @@ begin
     select 1
     from public.items i
     join public.item_shares mine on mine.item_id = i.id and mine.member_id = p_member_id
-    left join unnest(p_item_ids, p_counts) as wanted(id, n) on wanted.id = i.id
+    join unnest(p_item_ids, p_counts) as wanted(id, n) on wanted.id = i.id
     cross join lateral (
       select sum(s.weight)::int as total from public.item_shares s where s.item_id = i.id
     ) as before
@@ -437,12 +438,12 @@ begin
       and m.id is distinct from v_room.payer_member_id
     where i.room_id = p_room_id
       and i.claimable
-      and mine.weight <> coalesce(wanted.n, 0)
+      and mine.weight <> wanted.n
       and (
         m.id = p_member_id
         or (
           greatest(i.quantity, before.total)
-            <> greatest(i.quantity, before.total - mine.weight + coalesce(wanted.n, 0))
+            <> greatest(i.quantity, before.total - mine.weight + wanted.n)
           and exists (
             select 1 from public.item_shares s
             where s.item_id = i.id and s.member_id = m.id and s.weight > 0
@@ -454,14 +455,10 @@ begin
   end if;
 
   update public.item_shares as mine
-  set weight = coalesce(
-    (select w.n from unnest(p_item_ids, p_counts) as w(id, n) where w.id = mine.item_id), 0
-  )
-  from public.items i
+  set weight = wanted.n
+  from unnest(p_item_ids, p_counts) as wanted(id, n)
   where mine.member_id = p_member_id
-    and i.id = mine.item_id
-    and i.room_id = p_room_id
-    and i.claimable;
+    and mine.item_id = wanted.id;
   return 'ok';
 end;
 $$;

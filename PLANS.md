@@ -192,7 +192,7 @@
 | `GET /api/templates` | 任何人 | 取得啟用中的題目模板 |
 | `GET /api/rooms/[code]` | 任何人 | 房間、帳單、題目狀態、自己的答案。揭曉後才含結果 |
 | `PUT /api/rooms/[code]/questions/[id]/vote` | 任何人 | 回覆，投過就不能再改 |
-| `PUT /api/rooms/[code]/members/[id]/claims` | 任何人 | 換掉這個成員認領的品項 |
+| `PUT /api/rooms/[code]/members/[id]/claims` | 任何人 | 改這個成員認領的品項，沒送的不變 |
 | `GET /api/rooms/[code]/manage` | 房主 | 同上，加上每題的已投人數 |
 | `POST /api/rooms/[code]/manage/questions/[id]/reveal` | 房主 | 揭曉 |
 | `POST /api/rooms/[code]/manage/close` | 房主 | 關閉房間 |
@@ -262,7 +262,7 @@
 | `my_vote` | 只有 service role | 回自己那一票的答案。投票表連伺服器都不能直接讀，要看自己的答案只能用這個 |
 | `question_turnout` | 只有 service role | 只回已投人數 |
 | `reveal_question` | 只有 service role | 檢查至少 3 票，數票，寫入結果並抽台詞 |
-| `claim_items` | 只有 service role | 鎖住房間，檢查成員和品項都屬於這間房、品項有讓大家認領、房間沒關閉、不會改變已收到款項的人的金額，再換掉這個成員認領的品項和個數 |
+| `claim_items` | 只有 service role | 鎖住房間，檢查成員和品項都屬於這間房、品項有讓大家認領、房間沒關閉、不會改變已收到款項的人的金額，再改這個成員在這些品項的個數，沒送的不變 |
 | `bill_fingerprint` | 只有 service role | 回傳會影響金額的內容的指紋，用來判斷讀帳單之後有沒有人改過 |
 | `mark_member_paid` | 只有 service role | 鎖住房間，指紋和讀帳單之前相同才勾「已收到」。付款人不能勾，已經勾過的時間不變 |
 | `take_room_quota` | 只有 service role | 扣掉這個網路這小時的建房額度，超過回 `false`。額度是 5000 筆資料，一間房最少算 30 筆，最大的約 1200 筆 |

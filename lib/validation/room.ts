@@ -324,7 +324,7 @@ export const updateMemberPaidBodySchema = z
   })
   .strict();
 
-/** 一個成員認領的全部品項和各自幾個，沒列出來的就是不認領。 */
+/** 一個成員改了哪些品項、各認領幾個，0 是不認領。沒列出來的不變。 */
 export const claimItemsBodySchema = z
   .object({
     claims: z
@@ -332,7 +332,7 @@ export const claimItemsBodySchema = z
         z
           .object({
             itemId: uuidSchema,
-            count: z.number().int().min(1).max(SHARE_WEIGHT_MAX),
+            count: z.number().int().min(0).max(SHARE_WEIGHT_MAX),
           })
           .strict(),
       )
