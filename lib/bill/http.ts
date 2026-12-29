@@ -19,6 +19,8 @@ export interface PublicBillItemDto {
   splitMode: SplitMode;
   shares: Record<string, number>;
   weights: Record<string, number>;
+  claimable: boolean;
+  quantity: number;
 }
 
 export interface PublicBillDto {
@@ -59,6 +61,8 @@ export function buildPublicBillDto(bill: BillDataRecord): PublicBillDto {
       id: item.id,
       price: item.price,
       shares: sharesByItem.get(item.id) ?? [],
+      claimable: item.claimable,
+      quantity: item.quantity,
     })),
   });
 
@@ -90,6 +94,8 @@ export function buildPublicBillDto(bill: BillDataRecord): PublicBillDto {
       splitMode: item.splitMode,
       shares: calcByItem.get(item.id)?.shares ?? {},
       weights,
+      claimable: item.claimable,
+      quantity: item.quantity,
     };
   });
 

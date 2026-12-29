@@ -21,19 +21,18 @@ import {
   addBillMemberDraft,
   applyReceiptItemsToDraft,
   buildCreateBillRoomPayload,
-  calculateBillDraftItemShares,
   calculateBillDraftSummary,
   createBillItemDraft,
   createDefaultBillDraft,
+  getBillRoundUpMode,
   getNextDraftSeq,
   RECEIPT_PROMPT,
+  removeBillItems,
   removeBillMemberDraft,
   resolveBillRoundUpMemberIds,
-  setBillItemRatioWeight,
   setBillRoundUpMode,
   sumBillItems,
-  toggleBillItemEqualMember,
-  toggleBillItemMode,
+  sumUnclaimedItems,
   toggleBillMemberRoundUp,
   validateBillDraft,
   validateBillItemInput,
@@ -54,12 +53,14 @@ import { Collapsible } from "@/components/collapsible";
 import { Copyable } from "@/components/copyable";
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
-import { CloseIcon, EqualIcon, RatioIcon } from "@/components/icons";
+import { BillSplitStep } from "@/components/bill-split-step";
+import { CheckBox } from "@/components/check-box";
+import { CloseIcon } from "@/components/icons";
+import { Modal } from "@/components/modal";
 import { PaymentFields } from "@/components/payment-fields";
 import { QuestionDraftList } from "@/components/question-draft-list";
 import { useReceiptCat } from "@/components/receipt-cat";
-import { Stepper } from "@/components/stepper";
-import { Tooltip } from "@/components/tooltip";
+import { TextButton } from "@/components/text-button";
 import { parseReceiptInput, type ParseReceiptResult } from "@/lib/bill/receipt";
 import {
   MAX_ROOM_QUESTIONS,
@@ -161,6 +162,9 @@ export function BillRoomFlow({
   const [itemInputError, setItemInputError] = useState<string | null>(null);
   const [itemComposing, setItemComposing] = useState(false);
   const itemNameRef = useRef<HTMLInputElement>(null);
+  /** 選取模式勾了哪些品項，null 是沒在選取。 */
+  const [pickedItemIds, setPickedItemIds] = useState<ReadonlySet<string> | null>(null);
+  const [clearItemsOpen, setClearItemsOpen] = useState(false);
 
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [receiptText, setReceiptText] = useState("");
@@ -177,9 +181,6 @@ export function BillRoomFlow({
   const [memberInput, setMemberInput] = useState("");
   const [memberInputError, setMemberInputError] = useState<string | null>(null);
   const [memberComposing, setMemberComposing] = useState(false);
-
-  // Step 3: 分帳展開狀態
-  const [openItemIds, setOpenItemIds] = useState<Record<string, boolean>>({});
 
   // Step 4: 匿名投票模板與門檻展開狀態
   const [templates, setTemplates] = useState<QuestionTemplateDto[]>([]);
@@ -219,13 +220,13 @@ export function BillRoomFlow({
     setItemNameInput("");
     setItemPriceInput("");
     setItemInputError(null);
+    setPickedItemIds(null);
     setReceiptOpen(false);
     setReceiptText("");
     setReceiptPreview(null);
     setReceiptError(null);
     setMemberInput("");
     setMemberInputError(null);
-    setOpenItemIds({});
     setOpenThresholdIds({});
   };
 
@@ -271,30 +272,20 @@ export function BillRoomFlow({
     }
   };
 
-  const handleRemoveItem = (id: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      items: prev.items.filter((item) => item.id !== id),
-    }));
-    setOpenItemIds((prev) => {
-      if (!(id in prev)) {
-        return prev;
+  const handleRemoveItems = (ids: ReadonlySet<string>) => {
+    setDraft((prev) => removeBillItems(prev, ids));
+    setPickedItemIds(null);
+    setClearItemsOpen(false);
+    setFieldErrors((prev) => ({ ...prev, items: undefined, split: undefined }));
+  };
+
+  const togglePickedItem = (id: string) => {
+    setPickedItemIds((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) {
+        next.add(id);
       }
-      const next = { ...prev };
-      delete next[id];
       return next;
-    });
-    setFieldErrors((prev) => {
-      if (!prev.split?.[id]) {
-        return { ...prev, items: undefined };
-      }
-      const nextSplit = { ...prev.split };
-      delete nextSplit[id];
-      return {
-        ...prev,
-        items: undefined,
-        split: Object.keys(nextSplit).length > 0 ? nextSplit : undefined,
-      };
     });
   };
 
@@ -386,20 +377,6 @@ export function BillRoomFlow({
     }));
   };
 
-  const clearSplitError = (itemId: string) => {
-    setFieldErrors((prev) => {
-      if (!prev.split?.[itemId]) {
-        return prev;
-      }
-      const nextSplit = { ...prev.split };
-      delete nextSplit[itemId];
-      return {
-        ...prev,
-        split: Object.keys(nextSplit).length > 0 ? nextSplit : undefined,
-      };
-    });
-  };
-
   const handleNextFromItems = () => {
     if (draft.name.trim().length === 0) {
       setFieldErrors((prev) => ({ ...prev, name: "填房間名稱" }));
@@ -438,32 +415,6 @@ export function BillRoomFlow({
     }
     setFieldErrors((prev) => ({ ...prev, members: undefined }));
     onNavigateStep("bill-split", "forward");
-  };
-
-  const handleNextFromSplit = () => {
-    const splitErrors: Record<string, string> = {};
-    for (const item of draft.items) {
-      const totalWeight = draft.members.reduce(
-        (sum, member) => sum + (item.weights[member.id] ?? 0),
-        0,
-      );
-      if (draft.members.length > 0 && totalWeight <= 0) {
-        splitErrors[item.id] = "至少要有一個人";
-      }
-    }
-    if (Object.keys(splitErrors).length > 0) {
-      setFieldErrors((prev) => ({ ...prev, split: splitErrors }));
-      setOpenItemIds((prev) => {
-        const next = { ...prev };
-        for (const id of Object.keys(splitErrors)) {
-          next[id] = true;
-        }
-        return next;
-      });
-      return;
-    }
-    setFieldErrors((prev) => ({ ...prev, split: undefined }));
-    onNavigateStep("bill-options", "forward");
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -559,6 +510,8 @@ export function BillRoomFlow({
   );
 
   if (step === "bill-items") {
+    const pickedItems = draft.items.filter((item) => pickedItemIds?.has(item.id));
+    const allItemsPicked = pickedItems.length === draft.items.length;
     return (
       <div key="bill-items" className="flex flex-1 flex-col page-enter">
         {header}
@@ -673,33 +626,80 @@ export function BillRoomFlow({
           {draft.items.length === 0 ? (
             <EmptyState title="沒有品項" />
           ) : (
-            <div className="divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
-              {draft.items.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex min-h-[50px] items-center justify-between gap-3 py-2"
-                >
-                  <span className="min-w-0 flex-1 text-[15px] text-[var(--text)] wrap-anywhere">
-                    {item.name}
+            <div>
+              <div className="flex min-h-[44px] items-center justify-end gap-5">
+                {pickedItemIds ? (
+                  <>
+                    <TextButton
+                      className="mr-auto"
+                      onClick={() =>
+                        setPickedItemIds(
+                          new Set(allItemsPicked ? [] : draft.items.map((item) => item.id)),
+                        )
+                      }
+                    >
+                      {allItemsPicked ? "取消全選" : "全選"}
+                    </TextButton>
+                    <TextButton onClick={() => setPickedItemIds(null)}>取消</TextButton>
+                  </>
+                ) : (
+                  <>
+                    <TextButton onClick={() => setPickedItemIds(new Set())}>選取</TextButton>
+                    <TextButton onClick={() => setClearItemsOpen(true)}>全部清除</TextButton>
+                  </>
+                )}
+              </div>
+              <div className="divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
+                {draft.items.map((item) => {
+                  const picked = pickedItemIds?.has(item.id) ?? false;
+                  const label = (
+                    <>
+                      <span className="min-w-0 flex-1 text-[15px] text-[var(--text)] wrap-anywhere">
+                        {item.name}
+                      </span>
+                      <span className="shrink-0 text-[15px] text-[var(--muted)]">
+                        {formatAmount(item.price)}
+                      </span>
+                    </>
+                  );
+                  if (pickedItemIds) {
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={picked}
+                        onClick={() => togglePickedItem(item.id)}
+                        className="flex min-h-[50px] w-full items-center gap-3 py-2 text-left"
+                      >
+                        <CheckBox checked={picked} />
+                        {label}
+                      </button>
+                    );
+                  }
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex min-h-[50px] items-center justify-between gap-3 py-2"
+                    >
+                      {label}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItems(new Set([item.id]))}
+                        aria-label={`移除 ${item.name}`}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--faint)] transition-colors hover:bg-[var(--control)] hover:text-[var(--text)]"
+                      >
+                        <CloseIcon className="h-4 w-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+                <div className="flex min-h-[46px] items-center justify-between py-2 text-[14px]">
+                  <span className="text-[var(--faint)]">小計</span>
+                  <span className="font-semibold text-[var(--text)]">
+                    {formatAmount(itemsTotal)}
                   </span>
-                  <span className="shrink-0 text-[15px] text-[var(--muted)]">
-                    {formatAmount(item.price)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveItem(item.id)}
-                    aria-label={`移除 ${item.name}`}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--faint)] transition-colors hover:bg-[var(--control)] hover:text-[var(--text)]"
-                  >
-                    <CloseIcon className="h-4 w-4" />
-                  </button>
                 </div>
-              ))}
-              <div className="flex min-h-[46px] items-center justify-between py-2 text-[14px]">
-                <span className="text-[var(--faint)]">小計</span>
-                <span className="font-semibold text-[var(--text)]">
-                  {formatAmount(itemsTotal)}
-                </span>
               </div>
             </div>
           )}
@@ -875,14 +875,51 @@ export function BillRoomFlow({
         <div className="flex-1" />
 
         <div className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
-          <button
-            type="button"
-            onClick={handleNextFromItems}
-            className="btn-base btn-primary w-full"
-          >
-            下一步
-          </button>
+          {pickedItemIds ? (
+            <button
+              type="button"
+              disabled={pickedItems.length === 0}
+              onClick={() => handleRemoveItems(new Set(pickedItems.map((item) => item.id)))}
+              className="btn-base btn-danger w-full"
+            >
+              刪除
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleNextFromItems}
+              className="btn-base btn-primary w-full"
+            >
+              下一步
+            </button>
+          )}
         </div>
+
+        <Modal
+          open={clearItemsOpen}
+          title={`清除 ${draft.items.length} 筆品項`}
+          onClose={() => setClearItemsOpen(false)}
+          actions={
+            <>
+              <button
+                type="button"
+                onClick={() => setClearItemsOpen(false)}
+                className="btn-base flex-1"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handleRemoveItems(new Set(draft.items.map((item) => item.id)))
+                }
+                className="btn-base btn-danger flex-1"
+              >
+                全部清除
+              </button>
+            </>
+          }
+        />
       </div>
     );
   }
@@ -1022,193 +1059,16 @@ export function BillRoomFlow({
 
   if (step === "bill-split") {
     return (
-      <div key="bill-split" className="relative flex flex-1 flex-col page-enter">
-        <EggCat />
-        {header}
-
-        <h1
-          className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em]"
-          style={{ ["--i" as string]: 0 }}
-        >
-          分帳
-        </h1>
-
-        <div className="stagger-item pb-24" style={{ ["--i" as string]: 1 }}>
-          {draft.items.length === 0 ? (
-            <EmptyState
-              title="沒有品項"
-              action={
-                <button
-                  type="button"
-                  onClick={() => onNavigateStep("bill-items", "back")}
-                  className="btn-base"
-                >
-                  回品項
-                </button>
-              }
-            />
-          ) : (
-            <div className="divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
-              {draft.items.map((item) => {
-                const isRatio = item.splitMode === "ratio";
-                const itemShares = calculateBillDraftItemShares(
-                  item,
-                  draft.members,
-                  draft.payerId,
-                );
-                const splitError = fieldErrors.split?.[item.id];
-                const isAllZero = itemShares === null && draft.members.length > 0;
-
-                return (
-                  <div key={item.id} className="py-1">
-                    <Collapsible
-                      label={item.name}
-                      summary={formatAmount(item.price)}
-                      open={Boolean(openItemIds[item.id])}
-                      onOpenChange={(nextOpen) =>
-                        setOpenItemIds((prev) => ({
-                          ...prev,
-                          [item.id]: nextOpen,
-                        }))
-                      }
-                    >
-                      <div className="pb-2">
-                        <div className="mb-2 flex items-center justify-between gap-2">
-                          <span className="text-[13px] text-[var(--bad)]" role="alert">
-                            {splitError ?? (isAllZero ? "至少要有一個人" : "")}
-                          </span>
-                          <Tooltip
-                            content={isRatio ? "按比例" : "平分"}
-                            align="end"
-                          >
-                            <button
-                              type="button"
-                              aria-label={isRatio ? "按比例" : "平分"}
-                              onClick={() => {
-                                setDraft((prev) => ({
-                                  ...prev,
-                                  items: prev.items.map((entry) =>
-                                    entry.id === item.id
-                                      ? toggleBillItemMode(entry)
-                                      : entry,
-                                  ),
-                                }));
-                              }}
-                              className="inline-flex h-8 w-10 items-center justify-center rounded-full bg-[var(--control)] text-[var(--text)] transition-all duration-150 hover:bg-[var(--control-hover)] active:scale-90"
-                            >
-                              {isRatio ? (
-                                <RatioIcon className="h-[15px] w-[15px]" />
-                              ) : (
-                                <EqualIcon className="h-[15px] w-[15px]" />
-                              )}
-                            </button>
-                          </Tooltip>
-                        </div>
-
-                        <div className="divide-y divide-[var(--line)]/60">
-                          {draft.members.map((member) => {
-                            const weight = item.weights[member.id] ?? 0;
-                            const shareAmount = itemShares
-                              ? (itemShares[member.id] ?? 0)
-                              : null;
-
-                            return (
-                              <div
-                                key={member.id}
-                                className="flex min-h-[44px] items-center justify-between gap-2 py-1.5"
-                              >
-                                <span className="min-w-0 flex-1 truncate text-[14px] text-[var(--text)]">
-                                  {member.name}
-                                  {draft.payerId === member.id ? (
-                                    <span className="ml-1.5 text-[12px] text-[var(--faint)]">
-                                      我
-                                    </span>
-                                  ) : null}
-                                </span>
-
-                                <div className="flex shrink-0 items-center gap-2.5">
-                                  <span className="min-w-[56px] text-right text-[13px] tabular-nums text-[var(--muted)]">
-                                    {shareAmount === null
-                                      ? "—"
-                                      : formatAmount(shareAmount)}
-                                  </span>
-
-                                  {isRatio ? (
-                                    <Stepper
-                                      value={weight}
-                                      min={0}
-                                      max={99}
-                                      editable
-                                      ariaLabel={`${item.name} ${member.name} 份數`}
-                                      onChange={(next) => {
-                                        setDraft((prev) => ({
-                                          ...prev,
-                                          items: prev.items.map((entry) =>
-                                            entry.id === item.id
-                                              ? setBillItemRatioWeight(
-                                                  entry,
-                                                  member.id,
-                                                  next,
-                                                )
-                                              : entry,
-                                          ),
-                                        }));
-                                        clearSplitError(item.id);
-                                      }}
-                                    />
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      role="checkbox"
-                                      aria-checked={weight > 0}
-                                      aria-label={`${item.name} ${member.name}`}
-                                      onClick={() => {
-                                        setDraft((prev) => ({
-                                          ...prev,
-                                          items: prev.items.map((entry) =>
-                                            entry.id === item.id
-                                              ? toggleBillItemEqualMember(
-                                                  entry,
-                                                  member.id,
-                                                )
-                                              : entry,
-                                          ),
-                                        }));
-                                        clearSplitError(item.id);
-                                      }}
-                                      className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] border-[1.5px] transition-all duration-150 active:scale-90 ${
-                                        weight > 0
-                                          ? "border-[var(--text)] bg-[var(--text)]"
-                                          : "border-[var(--faint)] bg-transparent"
-                                      }`}
-                                    />
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </Collapsible>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="flex-1" />
-
-        <div data-cat="home" className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
-          <button
-            type="button"
-            onClick={handleNextFromSplit}
-            className="btn-base btn-primary w-full"
-          >
-            下一步
-          </button>
-        </div>
-      </div>
+      <BillSplitStep
+        draft={draft}
+        setDraft={setDraft}
+        header={header}
+        onBackToItems={() => onNavigateStep("bill-items", "back")}
+        onNext={() => {
+          setFieldErrors((prev) => ({ ...prev, split: undefined }));
+          onNavigateStep("bill-options", "forward");
+        }}
+      />
     );
   }
 
@@ -1216,6 +1076,12 @@ export function BillRoomFlow({
   const eligibleRoundUpSet = new Set(
     draftSummary?.roundUpEligibleMemberIds ?? [],
   );
+  const unclaimedTotal = sumUnclaimedItems(draft);
+  const hasClaimable = draft.items.some((item) => item.claimable);
+  const roundUpMode = getBillRoundUpMode(draft);
+  const roundUpModes = hasClaimable
+    ? (["payer", "all"] as const)
+    : (["payer", "fill", "all"] as const);
   const activeRoundUpIds = draftSummary
     ? resolveBillRoundUpMemberIds(draft, draftSummary)
     : [];
@@ -1266,7 +1132,7 @@ export function BillRoomFlow({
                   </span>
                   {isPayer ? (
                     <span className="shrink-0 text-[12px] text-[var(--faint)]">
-                      我
+                      我{unclaimedTotal > 0 ? `　含未認領 ${formatAmount(unclaimedTotal)}` : ""}
                     </span>
                   ) : canRoundUp ? (
                     <span className="shrink-0 text-[12px] tabular-nums text-[var(--faint)]">
@@ -1302,12 +1168,13 @@ export function BillRoomFlow({
         className="stagger-item divide-y divide-[var(--line)] border-t border-b border-[var(--line)] pb-2"
         style={{ ["--i" as string]: 2 }}
       >
-        {draftSummary && draftSummary.roundUpEligibleMemberIds.length > 0 ? (
+        {draftSummary &&
+        (hasClaimable || draftSummary.roundUpEligibleMemberIds.length > 0) ? (
           <div className="py-1">
             <Collapsible
               label="差額處理"
               prominent
-              summary={roundUpModeLabel[draft.roundUpMode]}
+              summary={roundUpModeLabel[roundUpMode]}
             >
               <div className="pb-2">
                 <div
@@ -1315,8 +1182,8 @@ export function BillRoomFlow({
                   aria-label="差額處理"
                   className="divide-y divide-[var(--line)]"
                 >
-                  {(["payer", "fill", "all"] as const).map((mode) => {
-                    const selected = draft.roundUpMode === mode;
+                  {roundUpModes.map((mode) => {
+                    const selected = roundUpMode === mode;
                     return (
                       <button
                         key={mode}
@@ -1344,51 +1211,53 @@ export function BillRoomFlow({
                     );
                   })}
                 </div>
-                <div className="mt-2 divide-y divide-[var(--line)] border-t border-[var(--line)] pl-4">
-                  {draft.members
-                    .filter(
-                      (member) =>
-                        member.id !== draft.payerId &&
-                        eligibleRoundUpSet.has(member.id),
-                    )
-                    .map((member) => {
-                      const checked = activeRoundUpIds.includes(member.id);
-                      return (
-                        <button
-                          key={member.id}
-                          type="button"
-                          role="checkbox"
-                          aria-checked={checked}
-                          onClick={() =>
-                            setDraft((prev) =>
-                              toggleBillMemberRoundUp(
-                                prev,
-                                member.id,
-                                activeRoundUpIds,
-                              ),
-                            )
-                          }
-                          className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left text-[14px] text-[var(--text)]"
-                        >
-                          <span className="min-w-0 truncate">{member.name}</span>
-                          <span className="flex shrink-0 items-center gap-3">
-                            <span className="text-[13px] tabular-nums text-[var(--faint)]">
-                              {formatAmount(
-                                draftSummary.memberRawTotals[member.id] ?? 0,
-                              )}
+                {hasClaimable ? null : (
+                  <div className="mt-2 divide-y divide-[var(--line)] border-t border-[var(--line)] pl-4">
+                    {draft.members
+                      .filter(
+                        (member) =>
+                          member.id !== draft.payerId &&
+                          eligibleRoundUpSet.has(member.id),
+                      )
+                      .map((member) => {
+                        const checked = activeRoundUpIds.includes(member.id);
+                        return (
+                          <button
+                            key={member.id}
+                            type="button"
+                            role="checkbox"
+                            aria-checked={checked}
+                            onClick={() =>
+                              setDraft((prev) =>
+                                toggleBillMemberRoundUp(
+                                  prev,
+                                  member.id,
+                                  activeRoundUpIds,
+                                ),
+                              )
+                            }
+                            className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left text-[14px] text-[var(--text)]"
+                          >
+                            <span className="min-w-0 truncate">{member.name}</span>
+                            <span className="flex shrink-0 items-center gap-3">
+                              <span className="text-[13px] tabular-nums text-[var(--faint)]">
+                                {formatAmount(
+                                  draftSummary.memberRawTotals[member.id] ?? 0,
+                                )}
+                              </span>
+                              <span
+                                className={`flex h-[20px] w-[20px] items-center justify-center rounded-[6px] border-[1.5px] transition-all duration-150 ${
+                                  checked
+                                    ? "border-[var(--text)] bg-[var(--text)]"
+                                    : "border-[var(--faint)] bg-transparent"
+                                }`}
+                              />
                             </span>
-                            <span
-                              className={`flex h-[20px] w-[20px] items-center justify-center rounded-[6px] border-[1.5px] transition-all duration-150 ${
-                                checked
-                                  ? "border-[var(--text)] bg-[var(--text)]"
-                                  : "border-[var(--faint)] bg-transparent"
-                              }`}
-                            />
-                          </span>
-                        </button>
-                      );
-                    })}
-                </div>
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
               </div>
             </Collapsible>
           </div>

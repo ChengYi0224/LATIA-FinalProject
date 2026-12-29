@@ -20,9 +20,11 @@
 | `404` | `not_found` | 房間不存在、題目不存在，或題目不屬於該房間 |
 | `409` | `already_voted` | 同一題已投過，不能改答案或重複投票 |
 | `409` | `revealed` | 題目已揭曉，不能投票 |
-| `409` | `room_closed` | 房間已關閉，不能投票或揭曉未揭曉題目 |
+| `409` | `room_closed` | 房間已關閉，不能投票、認領品項或揭曉未揭曉題目 |
 | `409` | `full` | 此題投票人數已達上限 |
 | `409` | `not_enough` | 票數少於 3 票，不能揭曉 |
+| `409` | `claim_locked` | 認領會動到已收到款項的人的金額 |
+| `409` | `amount_changed` | 房主勾「已收到」時，金額和他看到的不同 |
 | `429` | `too_many_rooms` | 同一個網路這小時建太多房間 |
 | `500` | `internal_error` | 未預期的伺服器或資料庫錯誤 |
 
@@ -37,6 +39,7 @@
 - 同一個網路每小時的額度是 5000 筆資料，一間房照寫入筆數扣，最少扣 30，所以最多約 160 間。超過回 `429`，下一個整點重算。
 - 分帳房 `expectedTotal` 省略時預設等於 `members.length`；有填時必須相等。`payerIndex` 為 0-based 名單索引。
 - 分帳房每個成員可選填 `roundUp`（布林值，預設 `false`），代表被捨去時是否改為無條件進位。付款人一律強制為 `false`。畫面上「差額處理」選「補到沒有缺額」或「無條件進位，會多付」時，由前端先算好每個人，後端只存結果。
+- 品項可選填 `claimable`（布林值，預設 `false`），代表讓成員自己認領。設為 `true` 時 `splitMode` 必須是 `ratio`，`weights` 是先幫每個人填幾個，可以全部是 0。`quantity`（1 到 99 的整數，預設 1）是數量。
 - 題目支援啟用中的 `templateId` 或自訂 `text`（1 到 40 字），兩者互斥。門檻支援 `requiredVotes` 或 `thresholdPct`（1 到 100 整數，無條件進位）二選一；選模板且省略門檻時套用模板預設門檻。
 - 匿名投票房不能帶 `members`、`items`、`payerIndex`、`serviceFeePct`、`payment`，`questions` 至少 1 題。
 - 付款資訊 `payment` 須同時包含 3 碼數字 `bankCode` 與 4 到 20 碼數字 `account`，或省略／傳 `null`。
@@ -51,7 +54,8 @@ Request Body 範例（`bill`）：
   "members": [{ "name": "小明" }, { "name": "小華", "roundUp": true }, { "name": "小美" }],
   "payerIndex": 0,
   "items": [
-    { "name": "飲料", "price": 180, "splitMode": "ratio", "weights": [4, 1, 1] }
+    { "name": "飲料", "price": 180, "splitMode": "ratio", "weights": [4, 1, 1] },
+    { "name": "小菜", "price": 60, "splitMode": "ratio", "weights": [0, 0, 0], "claimable": true, "quantity": 6 }
   ],
   "serviceFeePct": 10,
   "payment": { "bankCode": "812", "account": "1234567890" },
@@ -147,7 +151,7 @@ Request Body 範例（`signal`）：
 }
 ```
 
-- `room.type` 為 `"bill"` 時額外包含（品項 `shares` 為未進位到整數前的實際份額，最多兩位小數；`members[].roundUp` 為儲存的無條件進位設定，`canRoundUp` 為該成員是否符合被捨去且非付款人）：
+- `room.type` 為 `"bill"` 時額外包含（品項 `shares` 為未進位到整數前的實際份額，最多兩位小數；`members[].roundUp` 為儲存的無條件進位設定，`canRoundUp` 為該成員是否符合被捨去且非付款人。`items[].claimable` 為是否讓大家認領，`quantity` 是數量，`weights` 是每個人認領幾個，還沒有人認領的部分 `shares` 算付款人的）：
 
 ```json
 {
@@ -162,7 +166,9 @@ Request Body 範例（`signal`）：
         "price": 180,
         "splitMode": "ratio",
         "shares": { "30000000-0000-0000-0000-000000000001": 120 },
-        "weights": { "30000000-0000-0000-0000-000000000001": 4 }
+        "weights": { "30000000-0000-0000-0000-000000000001": 4 },
+        "claimable": false,
+        "quantity": 1
       }
     ],
     "payerMemberId": "30000000-0000-0000-0000-000000000001",
@@ -186,6 +192,18 @@ Request Body 範例（`signal`）：
 - Body：`{ "answer": "yes" | "no" }`
 - 成功回應（`200`）：`{ "status": "ok", "myAnswer": "yes" }`
 - 常見錯誤：`400`、`404`、`409`（`already_voted`、`room_closed`、`revealed`、`full`）
+
+### `PUT /api/rooms/[code]/members/[id]/claims`
+
+把一個成員認領的品項和個數換成傳進來的這些，沒列出來的就是不認領。檢查和寫入都在資料庫函式 `public.claim_items` 的同一個交易內完成。
+
+- Body：`{ "claims": [{ "itemId": "<品項 id>", "count": 2 }] }`，最多 100 個，可以是空陣列。`count` 是 1 到 99 的整數，同一個品項只能寫一次。不接受其他欄位。
+- 每個人付 `價格 × 自己的個數 ÷ 數量`。認領的總數超過 `quantity` 時，除數改成認領的總數。
+- 不需要、也不使用 `x-vote-token`，伺服器才不會把成員和投票對起來。
+- 只接受從本站頁面送出的請求，別的網站代送回 `403`（`forbidden`）。
+- 只有實際改變的品項會檢查 `claim_locked`：成員自己已收到款項，或這次改動會讓已收到款項的人金額改變。付款人不算在內。
+- 成功回應（`200`）：`{ "status": "ok" }`
+- 常見錯誤：`400`（`invalid_input`，含品項不屬於這間房或不能認領）、`403`、`404`（成員不屬於這間房）、`409`（`room_closed`、`claim_locked`）
 
 ### `GET /api/rooms/[code]/manage`
 
@@ -267,7 +285,7 @@ Request Body 範例（`signal`）：
 房主勾選或取消某位成員已收到款項。
 
 - 必填 Header：`x-owner-key`
-- Body：`{ "paid": boolean }`
+- Body：`{ "paid": boolean, "amount": 120 }`。`amount` 選填，是房主勾選時看到的金額。勾選時金額已經不同，就不勾並回 `409`（`amount_changed`）。
 - 成功回應（`200`）：
 
 ```json

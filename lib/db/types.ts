@@ -33,6 +33,8 @@ export type DbMutationFailure =
   | "room_closed"
   | "full"
   | "not_enough"
+  | "claim_locked"
+  | "amount_changed"
   | "conflict"
   | "invalid_input"
   | "unauthorized"

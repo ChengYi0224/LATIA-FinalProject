@@ -9,6 +9,7 @@ export const ITEM_PRICE_MIN = 0;
 export const ITEM_PRICE_MAX = 100000;
 export const SHARE_WEIGHT_MIN = 0;
 export const SHARE_WEIGHT_MAX = 99;
+export const ITEM_QUANTITY_MAX = 99;
 export const EXPECTED_TOTAL_MAX = 200;
 export const MAX_BILL_ITEMS = 100;
 /** 品項數乘以人數的上限。Supabase 一次最多回 1,000 列，超過的房間份數讀不完整，金額會算錯。 */
@@ -29,6 +30,15 @@ export function calculateRequiredVotes(
   thresholdPct: number,
 ): number {
   return Math.floor((expectedTotal * thresholdPct + 99) / 100);
+}
+
+/** 品項數量要是 1 到 99 的整數。 */
+export function isItemQuantity(value: unknown): value is number {
+  return (
+    Number.isInteger(value) &&
+    (value as number) >= 1 &&
+    (value as number) <= ITEM_QUANTITY_MAX
+  );
 }
 
 /** 資料庫存不了空字元和半個 emoji，先擋下才會回 400。 */
@@ -137,9 +147,23 @@ const billItemInputSchema = z
     price: z.number().int().min(ITEM_PRICE_MIN).max(ITEM_PRICE_MAX),
     splitMode: z.enum(["equal", "ratio"]),
     weights: z.array(z.number().int().min(SHARE_WEIGHT_MIN).max(SHARE_WEIGHT_MAX)),
+    claimable: z.boolean().optional().default(false),
+    /** 數量，讓大家認領時才用到。 */
+    quantity: z.number().int().min(1).max(ITEM_QUANTITY_MAX).optional().default(1),
   })
   .strict()
   .superRefine((item, ctx) => {
+    // 讓大家認領的品項可以先幫人填幾個，也可以都不填
+    if (item.claimable) {
+      if (item.splitMode !== "ratio") {
+        ctx.addIssue({
+          code: "custom",
+          message: "Claimable items must be ratio split",
+          path: ["claimable"],
+        });
+      }
+      return;
+    }
     if (item.splitMode === "equal") {
       const hasInvalidWeight = item.weights.some((w) => w > 1);
       if (hasInvalidWeight) {
@@ -295,6 +319,28 @@ export type CreateRoomBody = z.infer<typeof createRoomBodySchema>;
 export const updateMemberPaidBodySchema = z
   .object({
     paid: z.boolean(),
+    /** 房主勾選時畫面上的金額。 */
+    amount: z.number().int().optional(),
+  })
+  .strict();
+
+/** 一個成員認領的全部品項和各自幾個，沒列出來的就是不認領。 */
+export const claimItemsBodySchema = z
+  .object({
+    claims: z
+      .array(
+        z
+          .object({
+            itemId: uuidSchema,
+            count: z.number().int().min(1).max(SHARE_WEIGHT_MAX),
+          })
+          .strict(),
+      )
+      .max(MAX_BILL_ITEMS)
+      .refine(
+        (claims) => new Set(claims.map((claim) => claim.itemId)).size === claims.length,
+        "Duplicate itemId",
+      ),
   })
   .strict();
 

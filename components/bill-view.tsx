@@ -2,8 +2,10 @@
 
 import type {
   PublicBillDto,
+  PublicBillItemDto,
   PublicBillMemberDto,
 } from "@/components/client/api";
+import { countUnclaimed } from "@/components/client/claims";
 import { Collapsible } from "@/components/collapsible";
 import { Copyable } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
@@ -17,13 +19,77 @@ export function formatAmount(value: number): string {
   return decPart ? `${sign}${formattedInt}.${decPart}` : `${sign}${formattedInt}`;
 }
 
+/** 還有多少沒有人認領。全部都沒有人認領時不寫個數。 */
+function getUnclaimedLabel(item: PublicBillItemDto): string {
+  const left = countUnclaimed(item);
+  if (left === 0) {
+    return "";
+  }
+  return left === item.quantity ? "未認領" : `${left} 個未認領`;
+}
+
 interface BillItemsTableProps {
   bill: PublicBillDto;
   /** 傳入選中的成員時顯示三欄（品項、總價、負擔）；未傳入則顯示兩欄（品項、總價）。 */
   selectedMember?: PublicBillMemberDto | null;
   /** 房主頁可點開每個品項查看各成員的實際份額（最多兩位小數）。 */
   expandableShares?: boolean;
+  /** 還能認領時傳入。讓大家認領的品項整列可以點，點了回到「我的品項」。 */
+  onClaim?: () => void;
   className?: string;
+}
+
+interface BillItemRowProps {
+  item: PublicBillItemDto;
+  member: PublicBillMemberDto | null;
+  gridCols: string;
+  onClaim?: () => void;
+}
+
+function BillItemRow({ item, member, gridCols, onClaim }: BillItemRowProps) {
+  const mine = member && item.claimable ? (item.weights[member.id] ?? 0) : 0;
+  const unclaimed = getUnclaimedLabel(item);
+  const tagClass = "ml-2 text-[12px] whitespace-nowrap";
+  // 還能點進去改的才用強調色
+  const tagColor = onClaim ? "text-[var(--accent)]" : "text-[var(--faint)]";
+  const className = `grid ${gridCols} min-h-[50px] w-full items-center gap-2 py-2 text-left text-[15px]`;
+  const content = (
+    <>
+      <span className="min-w-0 text-[var(--text)] wrap-anywhere">
+        {item.name}
+        {mine > 0 ? (
+          <span className={`${tagClass} ${tagColor}`}>
+            {item.quantity === 1 && mine === 1 ? "已認領" : `認領 ${mine} 個`}
+          </span>
+        ) : null}
+        {unclaimed || (onClaim && mine === 0) ? (
+          <span className={`${tagClass} ${mine > 0 ? "text-[var(--faint)]" : tagColor}`}>
+            {unclaimed || "認領"}
+          </span>
+        ) : null}
+      </span>
+      <span className="text-right tabular-nums text-[var(--muted)]">
+        {formatAmount(item.price)}
+      </span>
+      {member ? (
+        <span className="text-right tabular-nums text-[var(--text)]">
+          {formatAmount(item.shares[member.id] ?? 0)}
+        </span>
+      ) : null}
+    </>
+  );
+  return onClaim ? (
+    <button
+      type="button"
+      onClick={onClaim}
+      aria-label={`${item.name} 認領`}
+      className={`${className} transition-colors hover:bg-[var(--surface)]/70`}
+    >
+      {content}
+    </button>
+  ) : (
+    <div className={className}>{content}</div>
+  );
 }
 
 /**
@@ -33,6 +99,7 @@ export function BillItemsTable({
   bill,
   selectedMember = null,
   expandableShares = false,
+  onClaim,
   className = "",
 }: BillItemsTableProps) {
   if (bill.items.length === 0) {
@@ -67,7 +134,9 @@ export function BillItemsTable({
             <Collapsible
               key={item.id}
               label={item.name}
-              summary={formatAmount(item.price)}
+              summary={[getUnclaimedLabel(item), formatAmount(item.price)]
+                .filter(Boolean)
+                .join("　")}
               variant="chevron"
               className="py-1"
             >
@@ -86,6 +155,11 @@ export function BillItemsTable({
                             付款
                           </span>
                         ) : null}
+                        {item.claimable && item.weights[member.id] > 0 ? (
+                          <span className="ml-1.5 text-[12px] text-[var(--faint)]">
+                            {item.weights[member.id]} 個
+                          </span>
+                        ) : null}
                       </span>
                       <span className="shrink-0 tabular-nums text-[var(--text)]">
                         {formatAmount(share)}
@@ -96,22 +170,13 @@ export function BillItemsTable({
               </div>
             </Collapsible>
           ) : (
-            <div
+            <BillItemRow
               key={item.id}
-              className={`grid ${gridCols} min-h-[50px] items-center gap-2 py-2 text-[15px]`}
-            >
-              <span className="min-w-0 text-[var(--text)] wrap-anywhere">
-                {item.name}
-              </span>
-              <span className="text-right tabular-nums text-[var(--muted)]">
-                {formatAmount(item.price)}
-              </span>
-              {showShareColumn && selectedMember ? (
-                <span className="text-right tabular-nums text-[var(--text)]">
-                  {formatAmount(item.shares[selectedMember.id] ?? 0)}
-                </span>
-              ) : null}
-            </div>
+              item={item}
+              member={selectedMember}
+              gridCols={gridCols}
+              onClaim={item.claimable ? onClaim : undefined}
+            />
           ),
         )}
 

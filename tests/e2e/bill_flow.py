@@ -300,6 +300,251 @@ def run_100_flow(browser) -> None:
     print("PASS: 100/3 flow")
 
 
+def run_batch_items_flow(browser) -> None:
+    """品項批次刪除；分帳時好幾個品項一次分給好幾個人、一個人一次勾他的品項、全部清除。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    captured = []
+    install_mock_routes(page, captured)
+
+    def button(name):
+        return page.get_by_role("button", name=name, exact=True)
+
+    def checkbox(name):
+        return page.get_by_role("checkbox", name=name, exact=True)
+
+    def add_items(*items):
+        for name, price in items:
+            page.get_by_label("品項名稱").fill(name)
+            page.get_by_label("品項價格").fill(price)
+            button("新增").click()
+
+    page.goto(f"{BASE_URL}/new?step=bill-items", wait_until="networkidle")
+    page.get_by_label("房間名稱").fill("週五熱炒")
+    add_items(("打錯", "1"), ("也打錯", "2"))
+
+    dialog = page.get_by_role("dialog")
+    button("全部清除").click()
+    dialog.get_by_role("button", name="取消").click()
+    expect(page.get_by_text("也打錯")).to_be_visible()
+    button("全部清除").click()
+    dialog.get_by_role("button", name="全部清除").click()
+    expect(page.get_by_text("沒有品項")).to_be_visible()
+
+    add_items(("合菜", "900"), ("湯", "300"), ("啤酒", "240"), ("可樂", "60"), ("多打的", "5"))
+    button("選取").click()
+    expect(button("刪除")).to_be_disabled()
+    page.get_by_role("checkbox", name="多打的").click()
+    button("刪除").click()
+    expect(page.get_by_text("多打的")).to_have_count(0)
+    button("選取").click()
+    button("全選").click()
+    expect(button("取消全選")).to_be_visible()
+    button("取消").click()
+    button("下一步").click()
+    for name in ("阿志", "小安", "小美"):
+        page.get_by_label("新增名字").fill(name)
+        page.get_by_label("新增名字").press("Enter")
+    button("下一步").click()
+    expect(page.get_by_role("heading", name="分帳")).to_be_visible()
+
+    # 全部清除只清誰分到什麼，品項都在；沒分完按下一步會停在還沒分的品項
+    button("全部清除").click()
+    expect(page.get_by_text("沒人")).to_have_count(4)
+    button("下一步").click()
+    expect(page.get_by_role("button", name="合菜 沒人")).to_have_attribute("aria-expanded", "true")
+    expect(page.get_by_text("至少要有一個人").first).to_be_visible()
+
+    # 好幾個品項一次分給好幾個人，沒動到的人維持原樣
+    button("選取").click()
+    for name in ("合菜", "湯"):
+        checkbox(name).click()
+    button("選人").click()
+    for name in ("阿志", "小安"):
+        dialog.get_by_role("checkbox", name=name).click()
+    dialog.get_by_role("button", name="套用").click()
+    expect(page.get_by_text("2 人")).to_have_count(2)
+    for name in ("合菜", "啤酒"):
+        checkbox(name).click()
+    button("選人").click()
+    expect(dialog.get_by_role("checkbox", name="阿志")).to_have_attribute("aria-checked", "mixed")
+    dialog.get_by_role("checkbox", name="小美").click()
+    dialog.get_by_role("button", name="套用").click()
+
+    # 啤酒、可樂讓大家認領，先幫小安填 2 瓶
+    for name in ("啤酒", "可樂"):
+        checkbox(name).click()
+    button("讓大家認領").click()
+    button("取消").click()
+    page.get_by_role("button", name="啤酒").click()
+    page.get_by_role("textbox", name="啤酒 數量").fill("6")
+    page.get_by_role("textbox", name="啤酒 小安 份數").fill("2")
+
+    # 點一個人，一次勾他的品項
+    button("依人分").click()
+    page.get_by_role("button", name="小美").click()
+    expect(checkbox("小美 合菜")).to_be_checked()
+    checkbox("小美 湯").click()
+    page.get_by_role("button", name="阿志").click()
+    button("阿志 全選").click()
+    button("阿志 全部清除").click()
+    checkbox("阿志 合菜").click()
+
+    button("下一步").click()
+    expect(page.get_by_text("含未認領 220")).to_be_visible()
+    button("儲存").click()
+    page.wait_for_url("**step=share**")
+
+    items = {item["name"]: item for item in captured[0]["items"]}
+    assert list(items) == ["合菜", "湯", "啤酒", "可樂"], items
+    weights = {name: item["weights"] for name, item in items.items()}
+    assert weights == {"合菜": [1, 1, 1], "湯": [0, 1, 1], "啤酒": [0, 2, 0], "可樂": [0, 0, 0]}, items
+    assert [items[name].get("claimable") for name in items] == [None, None, True, True], items
+    assert [items[name].get("quantity") for name in items] == [None, None, 6, 1], items
+    context.close()
+    print("PASS: batch items flow")
+
+
+def run_claim_flow(browser) -> None:
+    """選完身分後選自己的品項，各選幾個，改認領後退回帳單，收款後不能再改。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    claims = {"i-beer": {"m-c": 1}, "i-cola": {}}
+    prices = {"i-beer": ("啤酒", 240, 6), "i-cola": ("可樂", 60, 1)}
+    paid = set()
+    sent = []
+    slow = {"ms": 0}
+
+    def handle(route):
+        req = route.request
+        if req.method == "PUT":
+            assert "x-vote-token" not in req.headers, "認領不能帶投票代號"
+            page.wait_for_timeout(slow["ms"])
+            wanted = {claim["itemId"]: claim["count"] for claim in req.post_data_json["claims"]}
+            sent.append((req.url.split("/api/")[1], wanted))
+            for item_id, takers in claims.items():
+                takers["m-b"] = wanted.get(item_id, 0)
+            route.fulfill(json={"status": "ok"})
+            return
+        members = [("m-a", "阿志"), ("m-b", "小安"), ("m-c", "小美")]
+        items = []
+        for item_id, (name, price, quantity) in prices.items():
+            weights = {m: claims[item_id].get(m, 0) for m, _ in members}
+            total = max(quantity, sum(weights.values()))
+            left = {"m-a": total - sum(weights.values())}
+            items.append({
+                "id": item_id, "name": name, "price": price, "splitMode": "ratio",
+                "claimable": True, "quantity": quantity, "weights": weights,
+                "shares": {m: price * (weights[m] + left.get(m, 0)) / total for m, _ in members},
+            })
+        route.fulfill(json={
+            "room": {"code": "TSTCMA", "name": "週五熱炒", "type": "bill", "status": "open"},
+            "questions": [],
+            "bill": {
+                "members": [
+                    {"id": m, "name": name, "isPayer": m == "m-a", "roundUp": False, "canRoundUp": False,
+                     "paidAt": "2026-12-29T00:00:00Z" if m in paid else None,
+                     "amount": sum(item["shares"][m] for item in items)}
+                    for m, name in members
+                ],
+                "items": items, "payerMemberId": "m-a", "serviceFeePct": 0, "payment": None,
+                "subtotal": 300, "serviceFee": 0, "total": 300,
+            },
+        })
+
+    page.route("**/api/**", handle)
+    title = page.get_by_role("heading", name="我的品項")
+    edit = page.get_by_role("button", name="啤酒 認領")
+    beer = page.get_by_role("checkbox", name="啤酒")
+    done = page.get_by_role("button", name="下一步")
+
+    page.goto(f"{BASE_URL}/r/TSTCMA", wait_until="networkidle")
+    page.get_by_role("radio", name="小安").click()
+    expect(title).to_be_visible()
+    expect(beer).not_to_be_checked()
+    beer.click()
+    count = page.get_by_role("group", name="啤酒 個數")
+    expect(count.get_by_role("status")).to_have_text("1")
+    page.get_by_role("button", name="增加啤酒 個數").click()
+    expect(count.get_by_role("status")).to_have_text("2")
+    expect(page.get_by_text("80", exact=True)).to_be_visible()
+    # 減到 0 等於沒選，再勾回來是 1 個
+    page.get_by_role("button", name="減少啤酒 個數").click()
+    page.get_by_role("button", name="減少啤酒 個數").click()
+    expect(beer).not_to_be_checked()
+    # 還沒按下一步就重新整理，仍然停在這一步
+    page.reload(wait_until="networkidle")
+    expect(title).to_be_visible()
+    beer.click()
+    page.get_by_role("button", name="增加啤酒 個數").click()
+    done.click()
+    expect(edit).to_be_visible()
+    expect(page.get_by_text("認領 2 個")).to_be_visible()
+    expect(page.get_by_text("3 個未認領")).to_be_visible()
+    assert sent == [("rooms/TSTCMA/members/m-b/claims", {"i-beer": 2})], sent
+
+    # 從帳單改完會退回帳單，再按上一頁是我的品項，再上一頁是選身分
+    edit.click()
+    page.get_by_role("button", name="全選").click()
+    expect(page.get_by_role("checkbox", name="可樂")).to_be_checked()
+    expect(count.get_by_role("status")).to_have_text("2")
+    page.get_by_role("button", name="全部清除").click()
+    expect(beer).not_to_be_checked()
+    beer.click()
+    page.get_by_role("button", name="增加啤酒 個數").click()
+    page.get_by_role("checkbox", name="可樂").click()
+    done.click()
+    expect(edit).to_be_visible()
+    expect(page.get_by_text("已認領")).to_be_visible()
+    page.go_back()
+    expect(title).to_be_visible()
+    page.go_back()
+    expect(page.get_by_role("radiogroup", name="選擇身分")).to_be_visible()
+
+    # 儲存還沒完成就退回去，留在選身分，不會被帶到帳單
+    picker = page.get_by_role("radiogroup", name="選擇身分")
+    page.get_by_role("radio", name="小安").click()
+    slow["ms"] = 600
+    done.click()
+    page.go_back()
+    page.wait_for_timeout(1200)
+    expect(picker).to_be_visible()
+    slow["ms"] = 0
+
+    # 選過身分的人重新打開連結，改完認領後，上一頁仍然回到選身分
+    page.goto("about:blank")
+    page.goto(f"{BASE_URL}/r/TSTCMA", wait_until="networkidle")
+    edit.click()
+    done.click()
+    expect(edit).to_be_visible()
+    page.get_by_role("button", name="上一頁").click()
+    expect(picker).to_be_visible()
+    page.get_by_role("radio", name="小安").click()
+    done.click()
+    expect(edit).to_be_visible()
+
+    # 已收到小美的款項，還可以選剩下的，選完就不能再加
+    paid.add("m-c")
+    page.reload(wait_until="networkidle")
+    edit.click()
+    for _ in range(3):
+        page.get_by_role("button", name="增加啤酒 個數").click()
+    expect(count.get_by_role("status")).to_have_text("5")
+    expect(page.get_by_role("button", name="增加啤酒 個數")).to_be_disabled()
+    # 認領的總數已經超過數量，誰改都會動到她付過的金額
+    claims["i-beer"]["m-c"] = 6
+    page.reload(wait_until="networkidle")
+    expect(beer).to_be_disabled()
+    expect(page.get_by_role("checkbox", name="可樂")).to_be_enabled()
+    expect(page.get_by_role("button", name="全選")).to_have_count(0)
+    paid.add("m-b")
+    page.goto(f"{BASE_URL}/r/TSTCMA", wait_until="networkidle")
+    expect(page.get_by_label("帳單明細")).to_be_visible()
+    expect(edit).to_have_count(0)
+    context.close()
+    print("PASS: claim flow")
+
+
 def open_payment_step(page) -> None:
     page.goto(f"{BASE_URL}/new?step=bill-items")
     page.locator("#bill-room-name").fill("火鍋聚餐")
@@ -927,6 +1172,8 @@ def main() -> int:
             try:
                 run_599_flow(browser)
                 run_100_flow(browser)
+                run_batch_items_flow(browser)
+                run_claim_flow(browser)
                 run_payment_history_flow(browser)
                 run_pending_item_flow(browser)
                 run_entry_retry_flow(browser)

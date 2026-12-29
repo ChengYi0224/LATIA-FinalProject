@@ -5,7 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 interface TooltipProps {
   content: string;
   disabled?: boolean;
-  align?: "center" | "end";
+  align?: "start" | "center" | "end";
   children: ReactNode;
 }
 
@@ -93,7 +93,11 @@ export function Tooltip({
         id={id}
         role="tooltip"
         className={`pointer-events-none absolute bottom-[calc(100%+8px)] z-40 w-max max-w-[220px] rounded-[8px] border border-[var(--line-bright)] bg-[var(--control)] px-2.5 py-1.5 text-[12px] leading-[1.35] text-[var(--text)] shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-all duration-150 ${
-          align === "end" ? "right-0" : "left-1/2 -translate-x-1/2"
+          align === "end"
+            ? "right-0"
+            : align === "start"
+              ? "left-0"
+              : "left-1/2 -translate-x-1/2"
         } ${open ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"}`}
       >
         {content}

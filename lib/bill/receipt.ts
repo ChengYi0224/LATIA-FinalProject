@@ -2,11 +2,14 @@ import {
   ITEM_NAME_MAX_LENGTH,
   ITEM_PRICE_MAX,
   ITEM_PRICE_MIN,
+  isItemQuantity,
 } from "@/lib/validation/room";
 
 export interface ParsedReceiptItem {
   name: string;
   price: number;
+  /** 收據上的數量，沒寫或看不懂時省略。 */
+  quantity?: number;
 }
 
 export type ParseReceiptResult =
@@ -153,7 +156,11 @@ function parseReceiptJson(text: string): ParseReceiptResult {
         line: i + 1,
       };
     }
-    items.push({ name, price });
+    items.push(
+      isItemQuantity(record.quantity)
+        ? { name, price, quantity: record.quantity }
+        : { name, price },
+    );
   }
 
   return buildSuccess("json", items, receiptTotal);

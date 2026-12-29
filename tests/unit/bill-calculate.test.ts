@@ -555,6 +555,45 @@ describe("分帳計算", () => {
     ).toThrow(/price/);
   });
 
+  it("讓大家認領但沒有人認領的品項算付款人的，沒有付款人時仍然拋出錯誤", () => {
+    const input = {
+      memberIds: ["a", "b"],
+      payerMemberId: "a" as string | null,
+      serviceFeePct: 10,
+      items: [
+        { id: "i-1", price: 100, claimable: true, shares: [] },
+        { id: "i-2", price: 60, claimable: true, shares: [{ memberId: "b", weight: 1 }] },
+      ],
+    };
+    const result = calculateBill(input);
+    expect(result.memberTotals).toEqual({ a: 110, b: 66 });
+    expect(result.total).toBe(176);
+    expect(() => calculateBill({ ...input, payerMemberId: null })).toThrow();
+  });
+
+  it("讓大家認領的品項照各自的個數分，沒有人選的算付款人的", () => {
+    const run = (quantity: number, weights: Record<string, number>) =>
+      calculateBill({
+        memberIds: ["a", "b", "c"],
+        payerMemberId: "a",
+        serviceFeePct: 0,
+        items: [
+          {
+            id: "i-1",
+            price: 240,
+            claimable: true,
+            quantity,
+            shares: Object.entries(weights).map(([memberId, weight]) => ({ memberId, weight })),
+          },
+        ],
+      }).memberTotals;
+    expect(run(6, { b: 2, c: 1 })).toEqual({ a: 120, b: 80, c: 40 });
+    expect(run(6, { a: 1, b: 2 })).toEqual({ a: 160, b: 80, c: 0 });
+    expect(run(6, { b: 2, c: 4 })).toEqual({ a: 0, b: 80, c: 160 });
+    expect(run(2, { a: 1, b: 1, c: 1 })).toEqual({ a: 80, b: 80, c: 80 });
+    expect(run(1, { b: 1, c: 3 })).toEqual({ a: 0, b: 60, c: 180 });
+  });
+
   it("小數兩位顯示全站一致", () => {
     expect(formatAmount(146.3333333)).toBe("146.33");
     expect(formatAmount(299.5)).toBe("299.5");

@@ -7,7 +7,7 @@
 - 檔案：[components/tooltip.tsx](../../components/tooltip.tsx)
 - 用途：滑鼠移入、鍵盤聚焦或手機輕點時顯示一句以內的短說明，包住停用按鈕時仍可觸發。
 - 取代：瀏覽器內建 `title` 提示、寫在畫面上的常駐說明小字。
-- 目前使用：房主頁停用的「揭曉」按鈕、分帳頁平分與按比例切換圖示按鈕。
+- 目前使用：房主頁停用的「揭曉」按鈕、分帳頁平分與按比例、依品項分與依人分的切換圖示按鈕。
 
 ## Popover
 
@@ -22,20 +22,38 @@
 - 用途：底部滑出的確認視窗（支援 Escape 與點遮罩關閉）。
 - 規則：掛在 `document.body` 底下，遮罩才會蓋滿整個畫面，不受頁面外框限制。
 - 取代：瀏覽器內建 `alert`、`confirm`。
-- 目前使用：房主頁揭曉確認、關閉房間確認、後台的題目與房間管理、首頁的 QR code 掃描。
+- 目前使用：房主頁揭曉確認、關閉房間確認、品項和分帳的全部清除確認、一次把好幾個品項分給好幾個人、後台的題目與房間管理、首頁的 QR code 掃描。
 
 ## Collapsible
 
 - 檔案：[components/collapsible.tsx](../../components/collapsible.tsx)
 - 用途：可收合區塊，支援箭頭展開（`chevron`）與開關展開（`switch`），預設收起。
 - 取代：把低頻設定直接攤開在畫面上。
-- 目前使用：建房頁每題的「門檻」設定、分帳建房的「AI 讀收據」、每個品項的分帳展開、確認明細（服務費、匿名投票、付款資訊）。
+- 目前使用：建房頁每題的「門檻」設定、分帳建房的「AI 讀收據」、分帳頁每個品項和每個人的展開、確認明細（服務費、匿名投票、付款資訊）。
+
+## CheckBox
+
+- 檔案：[components/check-box.tsx](../../components/check-box.tsx)
+- 用途：勾選框的外觀，放在 `role="checkbox"` 的按鈕裡，整列都可以點。`checked="mixed"` 是一次選好幾個品項時，有的有分給他、有的沒有。
+- 目前使用：品項和分帳的選取、分帳頁勾選每個人和「讓大家認領」、付錢的人的「我的品項」。
 
 ## Stepper
 
 - 檔案：[components/stepper.tsx](../../components/stepper.tsx)
 - 用途：「− 數字 ＋」微調元件，支援上下限、動畫與可選的直接輸入模式。
-- 目前使用：建房頁的預計人數、成立門檻、分帳按比例時的個人份數。
+- 目前使用：建房頁的預計人數、成立門檻、分帳按比例時的個人份數、讓大家認領的品項數量、「我的品項」各自幾個。
+
+## TextButton
+
+- 檔案：[components/text-button.tsx](../../components/text-button.tsx)
+- 用途：清單上方的文字按鈕。
+- 目前使用：「選取」「全選」「全部清除」「取消」。
+
+## SplitCell
+
+- 檔案：[components/split-cell.tsx](../../components/split-cell.tsx)
+- 用途：一個人在一個品項的份數。平分是勾選框，按比例和認領是 Stepper。
+- 目前使用：分帳頁依品項分、依人分，一次分好幾個品項的視窗。
 
 ## Copyable
 
@@ -96,6 +114,8 @@
 | QuestionRevealCard | [components/question-reveal-card.tsx](../../components/question-reveal-card.tsx) | 揭曉結果卡片，只顯示題目、成立或不成立與台詞，共用在房間頁與房主頁。開著頁面時揭曉的題目加 `live`，由貓把結果吐出來 |
 | QuestionDraftList | [components/question-draft-list.tsx](../../components/question-draft-list.tsx) | 題目草稿與模板篩選選單，共用在匿名投票建房與分帳確認明細 |
 | BillItemsTable / BillPaymentInfo | [components/bill-view.tsx](../../components/bill-view.tsx) | 帳單明細表（兩欄房主版與三欄付錢的人版）與分開複製的付款資訊，共用在房間頁與房主頁 |
+| BillSplitStep | [components/bill-split-step.tsx](../../components/bill-split-step.tsx) | 分帳頁。可以逐個品項分、逐個人勾，或選取好幾個品項一次分 |
+| ClaimPicker | [components/claim-picker.tsx](../../components/claim-picker.tsx) | 付錢的人選完身分後，勾選讓大家認領的品項哪些是自己的，各幾個 |
 | PaymentFields | [components/payment-fields.tsx](../../components/payment-fields.tsx) | 確認明細的銀行代碼和帳號，點帳號會列出用過的，可以選或逐筆刪除 |
 | BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（站內導覽優先 `router.back()`，直接開網址則回退並搭配 `nav-back` 轉場動畫） |
 | PageTransition | [components/page-transition.tsx](../../components/page-transition.tsx) | 頁面外框，整合 React `ViewTransition` 與載入進場動畫，支援 `wide` 寬版容器給後台使用 |
@@ -110,4 +130,4 @@
 | CrumpledPaper | [components/crumpled-paper.tsx](../../components/crumpled-paper.tsx) | 揉成一團的收據，建立房間頁的「匿名投票」 |
 | useReceiptCat | [components/receipt-cat.tsx](../../components/receipt-cat.tsx) | 分帳品項頁讀收據的演出順序。貓變成機器貓，點一下可以跳過 |
 | LiveCat | [components/live-cat-engine.ts](../../components/live-cat-engine.ts) | 活貓的骨架與行為。用 `data-cat` 標出牠可以站的元素 |
-| Icons | [components/icons.tsx](../../components/icons.tsx) | 統一線寬的 SVG 圖示集合（含平分與按比例切換圖示） |
+| Icons | [components/icons.tsx](../../components/icons.tsx) | 統一線寬的 SVG 圖示集合（含平分與按比例、依品項與依人切換圖示） |

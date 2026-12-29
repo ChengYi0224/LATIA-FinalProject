@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { mapPgErrorCode } from "@/lib/db/errors";
+import { mapDbResultString, mapPgErrorCode } from "@/lib/db/errors";
 import { getServiceRoleClient } from "@/lib/db/supabase";
 import type {
   DbErrorResult,
@@ -31,6 +31,8 @@ export interface ItemRecord {
   price: number;
   splitMode: SplitMode;
   sortOrder: number;
+  claimable: boolean;
+  quantity: number;
 }
 
 export interface BillDataRecord {
@@ -53,6 +55,16 @@ export type CloseRoomResult =
 
 export type UpdateMemberPaidResult =
   | { ok: true; member: MemberRecord }
+  | { ok: false; reason: DbMutationFailure };
+
+/** 認領某個品項幾個。 */
+export interface ItemClaim {
+  itemId: string;
+  count: number;
+}
+
+export type ClaimItemsResult =
+  | { ok: true }
   | { ok: false; reason: DbMutationFailure };
 
 export interface CreateRoomQuestionInput {
@@ -78,6 +90,8 @@ export interface CreateRoomInput {
     price: number;
     splitMode: SplitMode;
     weights: number[];
+    claimable?: boolean;
+    quantity?: number;
   }>;
   questions: CreateRoomQuestionInput[];
 }
@@ -96,6 +110,11 @@ export interface BillDb {
     memberId: string,
     paid: boolean,
   ): Promise<UpdateMemberPaidResult>;
+  claimItems(
+    roomId: string,
+    memberId: string,
+    claims: ItemClaim[],
+  ): Promise<ClaimItemsResult>;
 }
 
 interface RoomBillRow {
@@ -120,6 +139,8 @@ interface ItemRow {
   price: number;
   split_mode: SplitMode;
   sort_order: number;
+  claimable: boolean;
+  quantity: number;
 }
 
 interface ItemShareRow {
@@ -155,6 +176,8 @@ function toItemRecord(row: ItemRow): ItemRecord {
     price: row.price,
     splitMode: row.split_mode,
     sortOrder: row.sort_order,
+    claimable: Boolean(row.claimable),
+    quantity: row.quantity,
   };
 }
 
@@ -187,6 +210,8 @@ export function createBillDb(client?: SupabaseClient): BillDb {
         price: item.price,
         split_mode: item.splitMode,
         weights: item.weights,
+        claimable: Boolean(item.claimable),
+        quantity: item.quantity ?? 1,
       })),
       p_questions: input.questions.map((question) => ({
         template_id: question.templateId ?? null,
@@ -246,7 +271,7 @@ export function createBillDb(client?: SupabaseClient): BillDb {
         .returns<MemberRow[]>(),
       supabase
         .from("items")
-        .select("id, room_id, name, price, split_mode, sort_order")
+        .select("id, room_id, name, price, split_mode, sort_order, claimable, quantity")
         .eq("room_id", roomId)
         .order("sort_order", { ascending: true })
         .returns<ItemRow[]>(),
@@ -392,12 +417,35 @@ export function createBillDb(client?: SupabaseClient): BillDb {
     return { ok: true, member: toMemberRecord(data) };
   }
 
+  /** 把這個成員認領的品項和個數換成傳進來的這些，由資料庫函式一次檢查完再寫入。 */
+  async function claimItems(
+    roomId: string,
+    memberId: string,
+    claims: ItemClaim[],
+  ): Promise<ClaimItemsResult> {
+    const { data, error } = await resolveClient().rpc("claim_items", {
+      p_room_id: roomId,
+      p_member_id: memberId,
+      p_item_ids: claims.map((claim) => claim.itemId),
+      p_counts: claims.map((claim) => claim.count),
+    });
+
+    if (error) {
+      logDbError("claim_items", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+
+    const mapped = mapDbResultString(String(data));
+    return mapped === "ok" ? { ok: true } : { ok: false, reason: mapped };
+  }
+
   return {
     createRoom,
     takeRoomQuota,
     getBillByRoom,
     closeRoom,
     setMemberPaid,
+    claimItems,
   };
 }
 
@@ -408,3 +456,4 @@ export const takeRoomQuota = defaultBillDb.takeRoomQuota;
 export const getBillByRoom = defaultBillDb.getBillByRoom;
 export const closeRoom = defaultBillDb.closeRoom;
 export const setMemberPaid = defaultBillDb.setMemberPaid;
+export const claimItems = defaultBillDb.claimItems;

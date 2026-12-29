@@ -13,16 +13,16 @@ import {
   ITEM_NAME_MAX_LENGTH,
   ITEM_PRICE_MAX,
   ITEM_PRICE_MIN,
+  ITEM_QUANTITY_MAX,
   MAX_BILL_ITEMS,
   MAX_BILL_SHARES,
   MEMBER_NAME_MAX_LENGTH,
   MIN_BILL_MEMBERS,
   MIN_QUESTION_MEMBERS,
+  isItemQuantity,
   ROOM_NAME_MAX_LENGTH,
   SERVICE_FEE_MAX,
   SERVICE_FEE_MIN,
-  SHARE_WEIGHT_MAX,
-  SHARE_WEIGHT_MIN,
 } from "@/lib/validation/room";
 
 export type BillSplitMode = "equal" | "ratio";
@@ -38,6 +38,12 @@ export interface BillItemDraft {
   price: number;
   splitMode: BillSplitMode;
   weights: Record<string, number>;
+  /** 讓大家自己認領。份數留著，關掉時才回得到原本的分法。 */
+  claimable: boolean;
+  /** 數量，讓大家認領時才用到。 */
+  quantity: number;
+  /** 讓大家認領時，開房的人先幫每個人填的個數。 */
+  claims: Record<string, number>;
 }
 
 /** 差額處理：付款人吸收、補到沒有缺額、無條件進位，會多付，或逐人自訂。 */
@@ -76,7 +82,8 @@ export interface BillFieldErrors {
 
 export const RECEIPT_PROMPT = `請把這張收據的品項與價格整理成 JSON，不要加任何說明文字。
 格式：
-{"items":[{"name":"品項名稱","price":整數元}],"total":收據總額整數}
+{"items":[{"name":"品項名稱","price":整數元,"quantity":數量}],"total":收據總額整數}
+price 是這個品項全部數量加起來的價格，不是單價。
 價格與總額只填整數元；如果收據沒有總額，請省略 total。
 引號一律用英文的直引號 "，不要用中文的彎引號 “ ”。`;
 
@@ -170,6 +177,16 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function parseCounts(raw: Record<string, unknown>): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const [memberId, count] of Object.entries(raw)) {
+    if (typeof count === "number" && Number.isFinite(count) && count >= 0) {
+      counts[memberId] = Math.round(count);
+    }
+  }
+  return counts;
+}
+
 /** 驗證並還原暫存的分帳草稿；格式不符時回傳 null。 */
 export function parseBillDraft(raw: unknown): BillDraft | null {
   if (!isPlainRecord(raw)) {
@@ -222,18 +239,15 @@ export function parseBillDraft(raw: unknown): BillDraft | null {
       return null;
     }
     itemIds.add(entry.id);
-    const weights: Record<string, number> = {};
-    for (const [memberId, weight] of Object.entries(entry.weights)) {
-      if (typeof weight === "number" && Number.isFinite(weight) && weight >= 0) {
-        weights[memberId] = Math.round(weight);
-      }
-    }
     items.push({
       id: entry.id,
       name: entry.name,
       price: entry.price,
       splitMode: entry.splitMode,
-      weights,
+      weights: parseCounts(entry.weights),
+      claimable: entry.claimable === true,
+      quantity: isItemQuantity(entry.quantity) ? entry.quantity : 1,
+      claims: isPlainRecord(entry.claims) ? parseCounts(entry.claims) : {},
     });
   }
 
@@ -392,6 +406,7 @@ export function createBillItemDraft(
   name: string,
   price: number,
   members: ReadonlyArray<BillMemberDraft>,
+  quantity = 1,
 ): BillItemDraft {
   const weights: Record<string, number> = {};
   for (const member of members) {
@@ -403,6 +418,9 @@ export function createBillItemDraft(
     price,
     splitMode: "equal",
     weights,
+    claimable: false,
+    quantity,
+    claims: {},
   };
 }
 
@@ -435,9 +453,11 @@ export function removeBillMemberDraft(
   const nextPayerId =
     draft.payerId === memberId ? (nextMembers[0]?.id ?? null) : draft.payerId;
   const nextItems = draft.items.map((item) => {
-    const nextWeights = { ...item.weights };
-    delete nextWeights[memberId];
-    return { ...item, weights: nextWeights };
+    const weights = { ...item.weights };
+    const claims = { ...item.claims };
+    delete weights[memberId];
+    delete claims[memberId];
+    return { ...item, weights, claims };
   });
   return {
     ...draft,
@@ -448,6 +468,82 @@ export function removeBillMemberDraft(
     ),
     items: nextItems,
   };
+}
+
+/** 一次刪掉好幾個品項。全部刪光時，之前匯入的收據總額也一起清掉。 */
+export function removeBillItems(
+  draft: BillDraft,
+  itemIds: ReadonlySet<string>,
+): BillDraft {
+  const items = draft.items.filter((item) => !itemIds.has(item.id));
+  return {
+    ...draft,
+    items,
+    receiptTotal: items.length > 0 ? draft.receiptTotal : null,
+  };
+}
+
+/** 一次讓大家認領好幾個品項，或改回由開房的人分。 */
+export function setBillItemsClaimable(
+  draft: BillDraft,
+  itemIds: ReadonlySet<string>,
+  claimable: boolean,
+): BillDraft {
+  return {
+    ...draft,
+    items: draft.items.map((item) =>
+      itemIds.has(item.id) ? { ...item, claimable } : item,
+    ),
+  };
+}
+
+/** 改一個品項的數量。 */
+export function setBillItemQuantity(
+  draft: BillDraft,
+  itemId: string,
+  quantity: number,
+): BillDraft {
+  return {
+    ...draft,
+    items: draft.items.map((item) =>
+      item.id === itemId
+        ? { ...item, quantity: Math.max(1, Math.min(ITEM_QUANTITY_MAX, quantity)) }
+        : item,
+    ),
+  };
+}
+
+/** 這個品項由開房的人分，但沒有分給任何人。 */
+export function isBillItemUnassigned(
+  item: BillItemDraft,
+  members: ReadonlyArray<BillMemberDraft>,
+): boolean {
+  return (
+    !item.claimable &&
+    members.every((member) => (item.weights[member.id] ?? 0) <= 0)
+  );
+}
+
+/** 還沒有人認領的要付多少，含服務費。這些都先算付款人的。 */
+export function sumUnclaimedItems(draft: BillDraft): number {
+  const fee = parseServiceFeePct(draft.serviceFeeEnabled, draft.serviceFeeText);
+  let price = 0;
+  for (const item of draft.items.filter((entry) => entry.claimable)) {
+    const claimed = Object.values(item.claims).reduce((sum, count) => sum + count, 0);
+    price += (item.price * Math.max(item.quantity - claimed, 0)) / item.quantity;
+  }
+  return (price * (100 + (fee.ok ? fee.value : 0))) / 100;
+}
+
+/**
+ * 目前可以用的差額處理方式。
+ * 有品項讓大家認領時，建房當下還不知道誰會被捨去，只能選付款人吸收或全部進位。
+ */
+export function getBillRoundUpMode(draft: BillDraft): BillRoundUpMode {
+  if (!draft.items.some((item) => item.claimable)) {
+    return draft.roundUpMode;
+  }
+  return draft.roundUpMode === "all" ? "all" : "payer";
 }
 
 /** 改差額處理的方式。選「自訂」以外的方式時，清掉逐人指定的名單。 */
@@ -463,6 +559,14 @@ export function resolveBillRoundUpMemberIds(
   draft: BillDraft,
   summary: BillCalculationResult,
 ): string[] {
+  if (draft.items.some((item) => item.claimable)) {
+    // 認領完才知道誰被捨去，先記下所有人，算錢時只有被捨去的會進位
+    return getBillRoundUpMode(draft) === "all"
+      ? draft.members
+          .map((member) => member.id)
+          .filter((id) => id !== draft.payerId)
+      : [];
+  }
   if (draft.roundUpMode === "fill") {
     return summary.roundUpFillMemberIds;
   }
@@ -508,9 +612,11 @@ function runBillCalculation(
     items: draft.items.map((item) => ({
       id: item.id,
       price: item.price,
+      claimable: item.claimable,
+      quantity: item.quantity,
       shares: draft.members.map((member) => ({
         memberId: member.id,
-        weight: item.weights[member.id] ?? 0,
+        weight: (item.claimable ? item.claims : item.weights)[member.id] ?? 0,
       })),
     })),
   });
@@ -523,20 +629,15 @@ export function calculateBillDraftSummary(
   if (draft.members.length === 0) {
     return null;
   }
-  for (const item of draft.items) {
-    const totalWeight = draft.members.reduce(
-      (sum, member) => sum + (item.weights[member.id] ?? 0),
-      0,
-    );
-    if (totalWeight <= 0) {
-      return null;
-    }
+  if (draft.items.some((item) => isBillItemUnassigned(item, draft.members))) {
+    return null;
   }
+  const mode = getBillRoundUpMode(draft);
   const first = runBillCalculation(
     draft,
-    draft.roundUpMode === "custom" ? draft.roundUpMemberIds : [],
+    mode === "custom" ? draft.roundUpMemberIds : [],
   );
-  if (draft.roundUpMode === "fill" || draft.roundUpMode === "all") {
+  if (mode === "fill" || mode === "all") {
     return runBillCalculation(draft, resolveBillRoundUpMemberIds(draft, first));
   }
   return first;
@@ -561,38 +662,6 @@ export function toggleBillItemMode(item: BillItemDraft): BillItemDraft {
   };
 }
 
-export function toggleBillItemEqualMember(
-  item: BillItemDraft,
-  memberId: string,
-): BillItemDraft {
-  const current = item.weights[memberId] ?? 0;
-  return {
-    ...item,
-    weights: {
-      ...item.weights,
-      [memberId]: current > 0 ? 0 : 1,
-    },
-  };
-}
-
-export function setBillItemRatioWeight(
-  item: BillItemDraft,
-  memberId: string,
-  nextWeight: number,
-): BillItemDraft {
-  const clamped = Math.max(
-    SHARE_WEIGHT_MIN,
-    Math.min(SHARE_WEIGHT_MAX, Math.round(nextWeight)),
-  );
-  return {
-    ...item,
-    weights: {
-      ...item.weights,
-      [memberId]: clamped,
-    },
-  };
-}
-
 /** 套用收據解析結果至品項清單；超過筆數上限時不變更原清單。 */
 export function applyReceiptItemsToDraft(
   draft: BillDraft,
@@ -610,7 +679,13 @@ export function applyReceiptItemsToDraft(
   }
 
   const created = parsedItems.map((entry) =>
-    createBillItemDraft(createItemId(), entry.name, entry.price, draft.members),
+    createBillItemDraft(
+      createItemId(),
+      entry.name,
+      entry.price,
+      draft.members,
+      entry.quantity,
+    ),
   );
   const nextItems =
     mode === "replace" ? created : [...draft.items, ...created];
@@ -639,6 +714,16 @@ export function calculateBillDraftItemShares(
   members: ReadonlyArray<BillMemberDraft>,
   payerId: string | null,
 ): Record<string, number> | null {
+  if (item.claimable) {
+    // 還沒有人認領的不算在任何人身上
+    const claimed = members.reduce((sum, { id }) => sum + (item.claims[id] ?? 0), 0);
+    return Object.fromEntries(
+      members.map(({ id }) => [
+        id,
+        (item.price * (item.claims[id] ?? 0)) / Math.max(item.quantity, claimed),
+      ]),
+    );
+  }
   const totalWeight = members.reduce(
     (sum, member) => sum + (item.weights[member.id] ?? 0),
     0,
@@ -776,11 +861,7 @@ export function validateBillDraft(draft: BillDraft): BillFieldErrors | null {
 
   const splitErrors: Record<string, string> = {};
   for (const item of draft.items) {
-    const totalWeight = draft.members.reduce(
-      (sum, member) => sum + (item.weights[member.id] ?? 0),
-      0,
-    );
-    if (draft.members.length > 0 && totalWeight <= 0) {
+    if (draft.members.length > 0 && isBillItemUnassigned(item, draft.members)) {
       splitErrors[item.id] = "至少要有一個人";
     }
   }
@@ -852,7 +933,6 @@ export function buildCreateBillRoomPayload(draft: BillDraft): CreateBillRoomPayl
     draft.account,
   );
   const summary = calculateBillDraftSummary(draft);
-  const eligibleSet = new Set(summary?.roundUpEligibleMemberIds ?? []);
   const roundUpSet = new Set(
     summary ? resolveBillRoundUpMemberIds(draft, summary) : [],
   );
@@ -862,17 +942,18 @@ export function buildCreateBillRoomPayload(draft: BillDraft): CreateBillRoomPayl
     name: draft.name.trim(),
     members: draft.members.map((member) => {
       const roundUp =
-        member.id !== draft.payerId &&
-        eligibleSet.has(member.id) &&
-        roundUpSet.has(member.id);
+        member.id !== draft.payerId && roundUpSet.has(member.id);
       return roundUp ? { name: member.name.trim(), roundUp: true } : { name: member.name.trim() };
     }),
     payerIndex,
     items: draft.items.map((item) => ({
       name: item.name.trim(),
       price: item.price,
-      splitMode: item.splitMode,
-      weights: draft.members.map((member) => item.weights[member.id] ?? 0),
+      splitMode: item.claimable ? "ratio" : item.splitMode,
+      weights: draft.members.map((member) =>
+        (item.claimable ? item.claims : item.weights)[member.id] ?? 0,
+      ),
+      ...(item.claimable ? { claimable: true, quantity: item.quantity } : {}),
     })),
     serviceFeePct: feeRes.ok ? feeRes.value : 0,
     payment: paymentRes.ok ? paymentRes.payment : null,

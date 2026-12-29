@@ -37,6 +37,20 @@ describe("收據匯入解析與驗證", () => {
     });
   });
 
+  it("帶入收據上的數量，看不懂的數量當成沒寫", () => {
+    const quantities = [6, 0, 1.5, 100, "2"];
+    const res = parseReceiptInput(
+      JSON.stringify(quantities.map((quantity) => ({ name: "啤酒", price: 240, quantity }))),
+    );
+    expect(res.ok && res.items.map((item) => item.quantity)).toEqual([
+      6,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("品項加總與收據總額不同時標記 totalMismatch", () => {
     const res = parseReceiptInput(
       JSON.stringify({
