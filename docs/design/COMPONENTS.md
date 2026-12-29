@@ -14,7 +14,7 @@
 - 檔案：[components/popover.tsx](../../components/popover.tsx)
 - 用途：點一下展開、點外部或按 Escape 收起的小型操作選單。
 - 取代：把不常用的按鈕整排攤開。
-- 目前使用：房主頁右上角「⋯」選單（複製連結、關閉房間）、建房頁題目模板篩選選單。
+- 目前使用：房主頁右上角「⋯」選單（複製連結、編輯、關閉房間）、建房頁題目模板篩選選單。
 
 ## Modal
 
@@ -22,7 +22,7 @@
 - 用途：底部滑出的確認視窗（支援 Escape 與點遮罩關閉）。
 - 規則：掛在 `document.body` 底下，遮罩才會蓋滿整個畫面，不受頁面外框限制。
 - 取代：瀏覽器內建 `alert`、`confirm`。
-- 目前使用：房主頁揭曉確認、關閉房間確認、品項和分帳的全部清除確認、一次把好幾個品項分給好幾個人、後台的題目與房間管理、首頁的 QR code 掃描。
+- 目前使用：房主頁揭曉確認、關閉房間確認、品項和分帳的全部清除確認、一次把好幾個品項分給好幾個人、編輯要重新收款的確認、後台的題目與房間管理、首頁的 QR code 掃描。
 
 ## Collapsible
 
@@ -112,9 +112,12 @@
 | 元件 | 檔案 | 用途 |
 |---|---|---|
 | QuestionRevealCard | [components/question-reveal-card.tsx](../../components/question-reveal-card.tsx) | 揭曉結果卡片，只顯示題目、成立或不成立與台詞，共用在房間頁與房主頁。開著頁面時揭曉的題目加 `live`，由貓把結果吐出來 |
-| QuestionDraftList | [components/question-draft-list.tsx](../../components/question-draft-list.tsx) | 題目草稿與模板篩選選單，共用在匿名投票建房與分帳確認明細 |
+| QuestionDraftList | [components/question-draft-list.tsx](../../components/question-draft-list.tsx) | 題目草稿與模板篩選選單，共用在匿名投票建房與分帳確認明細。有人投過的題目只能看 |
 | BillItemsTable / BillPaymentInfo | [components/bill-view.tsx](../../components/bill-view.tsx) | 帳單明細表（兩欄房主版與三欄付錢的人版）與分開複製的付款資訊，共用在房間頁與房主頁 |
+| BillRoomFlow | [components/bill-room-flow.tsx](../../components/bill-room-flow.tsx) | 分帳四個步驟，建房和編輯房間共用。草稿放在外面傳進來 |
 | BillSplitStep | [components/bill-split-step.tsx](../../components/bill-split-step.tsx) | 分帳頁。可以逐個品項分、逐個人勾，或選取好幾個品項一次分 |
+| BillItemEditor / BillMemberEditor | [components/bill-row-editor.tsx](../../components/bill-row-editor.tsx) | 直接在那一列改品項的名稱和價格、改名字，填對就套用 |
+| SignalRoomForm | [components/signal-room-form.tsx](../../components/signal-room-form.tsx) | 匿名投票房間的表單，建房和編輯房間共用 |
 | ClaimPicker | [components/claim-picker.tsx](../../components/claim-picker.tsx) | 付錢的人選完身分後，勾選讓大家認領的品項哪些是自己的，各幾個 |
 | PaymentFields | [components/payment-fields.tsx](../../components/payment-fields.tsx) | 確認明細的銀行代碼和帳號，點帳號會列出用過的，可以選或逐筆刪除 |
 | BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（站內導覽優先 `router.back()`，直接開網址則回退並搭配 `nav-back` 轉場動畫） |

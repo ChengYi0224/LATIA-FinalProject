@@ -211,20 +211,20 @@ export const createSignalRoomSchema = z
     });
   });
 
+const billMemberInputSchema = z
+  .object({
+    name: memberNameSchema,
+    roundUp: z.boolean().optional(),
+  })
+  .strict();
+
 export const createBillRoomSchema = z
   .object({
     type: z.literal("bill"),
     name: roomNameSchema,
     expectedTotal: z.number().int().min(MIN_BILL_MEMBERS).max(EXPECTED_TOTAL_MAX).optional(),
     members: z
-      .array(
-        z
-          .object({
-            name: memberNameSchema,
-            roundUp: z.boolean().optional(),
-          })
-          .strict(),
-      )
+      .array(billMemberInputSchema)
       .min(MIN_BILL_MEMBERS)
       .max(EXPECTED_TOTAL_MAX),
     payerIndex: z.number().int().min(0),
@@ -345,3 +345,58 @@ export const claimItemsBodySchema = z
   .strict();
 
 export type UpdateMemberPaidBody = z.infer<typeof updateMemberPaidBodySchema>;
+
+/** 編輯時帶著 id 的是原本就有的，沒帶的是新增。 */
+const savedIdShape = { id: uuidSchema.optional() };
+
+function hasUniqueIds(entries: ReadonlyArray<{ id?: string }>): boolean {
+  const ids = entries.flatMap((entry) => (entry.id ? [entry.id] : []));
+  return new Set(ids).size === ids.length;
+}
+
+const editQuestionSchema = roomQuestionInputSchema.safeExtend(savedIdShape);
+
+const editRoomShape = {
+  /** 房主確認過要取消「已收到」的人。改完還有別人要重新收款時不會存。 */
+  unpaidMemberIds: z.array(uuidSchema).max(EXPECTED_TOTAL_MAX).optional().default([]),
+};
+
+/** 房主編輯房間的內容，規則和建房一樣。 */
+export const editRoomBodySchema = z.discriminatedUnion("type", [
+  createSignalRoomSchema.safeExtend({
+    ...editRoomShape,
+    questions: z
+      .array(editQuestionSchema)
+      .min(1)
+      .max(MAX_ROOM_QUESTIONS)
+      .refine(hasUniqueIds, "Duplicate id"),
+  }),
+  createBillRoomSchema.safeExtend({
+    ...editRoomShape,
+    members: z
+      .array(billMemberInputSchema.safeExtend(savedIdShape))
+      .min(MIN_BILL_MEMBERS)
+      .max(EXPECTED_TOTAL_MAX)
+      .refine(hasUniqueIds, "Duplicate id"),
+    items: z
+      .array(
+        billItemInputSchema.safeExtend({
+          ...savedIdShape,
+          /** 房主沒改過認領的人，名單的第幾個。這些人存最新的認領，不看 weights。 */
+          keepClaims: z.array(z.number().int().min(0)).max(EXPECTED_TOTAL_MAX).optional().default([]),
+          /** 改回自己分時，照著算的認領，每個人幾個。存之前有人改了認領就不存。 */
+          seenClaims: z.array(z.number().int().min(0)).max(EXPECTED_TOTAL_MAX).optional(),
+        }),
+      )
+      .max(MAX_BILL_ITEMS)
+      .refine(hasUniqueIds, "Duplicate id"),
+    questions: z
+      .array(editQuestionSchema)
+      .max(MAX_ROOM_QUESTIONS)
+      .refine(hasUniqueIds, "Duplicate id")
+      .optional()
+      .default([]),
+  }),
+]);
+
+export type EditRoomBody = z.infer<typeof editRoomBodySchema>;

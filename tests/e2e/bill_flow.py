@@ -651,6 +651,233 @@ def run_fast_paid_flow(browser) -> None:
     print("PASS: fast paid flow")
 
 
+def make_edit_room() -> dict:
+    """乙已收到款項、啤酒讓大家認領、第二題有人投過的房間。"""
+    ids = {name: f"30000000-0000-4000-8000-00000000000{index}" for index, name in enumerate("甲乙丙", 1)}
+    return {
+        "room": {"code": "TSTEDT", "name": "火鍋聚餐", "type": "bill", "status": "open"},
+        "expectedTotal": 3,
+        "questions": [
+            {"id": "10000000-0000-4000-8000-000000000001", "text": "續攤嗎", "requiredVotes": 2, "locked": False},
+            {"id": "10000000-0000-4000-8000-000000000002", "text": "該散了嗎", "requiredVotes": 2, "locked": True},
+        ],
+        "bill": {
+            "members": [
+                {"id": ids[name], "name": name, "isPayer": name == "甲", "roundUp": False, "canRoundUp": False,
+                 "paidAt": "2026-12-29T10:00:00.000Z" if name == "乙" else None, "amount": amount}
+                for name, amount in (("甲", 180), ("乙", 140), ("丙", 100))
+            ],
+            "items": [
+                {"id": "40000000-0000-4000-8000-000000000001", "name": "鍋底", "price": 300, "splitMode": "equal",
+                 "claimable": False, "quantity": 1, "weights": {i: 1 for i in ids.values()},
+                 "shares": {i: 100 for i in ids.values()}},
+                {"id": "40000000-0000-4000-8000-000000000002", "name": "啤酒", "price": 120, "splitMode": "ratio",
+                 "claimable": True, "quantity": 6, "weights": {ids["甲"]: 0, ids["乙"]: 2, ids["丙"]: 0},
+                 "shares": {ids["甲"]: 80, ids["乙"]: 40, ids["丙"]: 0}},
+            ],
+            "payerMemberId": ids["甲"],
+            "serviceFeePct": 0,
+            "payment": None,
+            "subtotal": 420,
+            "serviceFee": 0,
+            "total": 420,
+        },
+    }
+
+
+def run_edit_room_flow(browser) -> None:
+    """房間建好之後，房主回去改品項和名單，改到已收款的人要先確認。"""
+    context = browser.new_context(viewport={"width": 360, "height": 780})
+    page = context.new_page()
+    room = make_edit_room()
+    saved = []
+
+    def handle(route):
+        request = route.request
+        if "/api/templates" in request.url:
+            route.fulfill(json={"templates": []})
+        elif request.url.endswith("/manage/edit") and request.method == "PUT":
+            body = json.loads(request.post_data or "{}")
+            paid = [m for m in room["bill"]["members"] if m["paidAt"]]
+            if any(m["id"] not in body["unpaidMemberIds"] for m in paid):
+                members = [{"id": m["id"], "name": m["name"]} for m in paid]
+                route.fulfill(status=409, json={"error": "paid_changed", "members": members})
+                return
+            saved.append(body)
+            room["room"]["name"] = body["name"]
+            route.fulfill(json={"status": "ok"})
+        elif request.url.endswith("/manage/edit"):
+            route.fulfill(json=room)
+        elif "/api/rooms/TSTEDT" in request.url:
+            questions = [
+                {"id": q["id"], "text": q["text"], "status": "voting", "turnout": 0, "myAnswer": None}
+                for q in room["questions"]
+            ]
+            route.fulfill(json={"room": room["room"], "bill": room["bill"], "questions": questions})
+        else:
+            route.continue_()
+
+    page.route("**/api/**", handle)
+
+    def open_edit() -> None:
+        page.get_by_role("button", name="更多").click()
+        page.get_by_role("menuitem", name="編輯").click()
+        expect(page.get_by_label("房間名稱")).to_have_value(room["room"]["name"])
+
+    manage_url = f"{BASE_URL}/manage/TSTEDT?k=mock-owner-key-1234567890"
+    page.goto(manage_url)
+    expect(page.get_by_role("heading", name="火鍋聚餐")).to_be_visible(timeout=10000)
+
+    # 改到一半退出，不會存，再進來是房間現在的內容
+    open_edit()
+    page.get_by_label("房間名稱").fill("不要存")
+    page.get_by_role("button", name="上一頁").click()
+    expect(page.get_by_role("heading", name="火鍋聚餐")).to_be_visible()
+    open_edit()
+
+    page.get_by_label("房間名稱").fill("週六火鍋")
+    page.get_by_role("button", name="修改 鍋底").click()
+    # 價格清空就按下一步，要留在這一頁，不能存成刪到一半的數字
+    page.get_by_label("鍋底 的價格").press("End")
+    for _ in "300":
+        page.get_by_label("鍋底 的價格").press("Backspace")
+    page.get_by_role("button", name="下一步").click()
+    expect(page.get_by_role("alert").filter(has_text="整數")).to_be_visible()
+    expect(page.get_by_role("heading", name="品項")).to_be_visible()
+    # 按 Escape 放棄，回到原本的價格。沒改完就按「選取」，回來時不會又打開
+    expect(page.get_by_label("鍋底 的名稱")).to_be_focused()
+    page.get_by_label("鍋底 的價格").press("Escape")
+    expect(page.get_by_role("button", name="修改 鍋底")).to_contain_text("300")
+    page.get_by_role("button", name="修改 鍋底").click()
+    page.get_by_label("鍋底 的價格").fill("x")
+    page.get_by_role("button", name="選取").click()
+    page.get_by_role("button", name="取消", exact=True).click()
+    page.get_by_role("button", name="修改 鍋底").click()
+    page.get_by_label("鍋底 的價格").fill("330")
+    page.get_by_label("鍋底 的價格").press("Enter")
+    expect(page.get_by_role("button", name="修改 鍋底")).to_contain_text("330")
+
+    # 重新整理，改過的還在
+    page.reload()
+    expect(page.get_by_label("房間名稱")).to_have_value("週六火鍋", timeout=10000)
+    expect(page.get_by_role("button", name="修改 鍋底")).to_contain_text("330")
+
+    page.get_by_role("button", name="下一步").click()
+    page.get_by_role("button", name="修改 丙").click()
+    page.get_by_label("丙 的名字").fill("小丙")
+    # 有些手機按下一步時輸入框不會離開，也要一次就套用並換頁
+    page.evaluate("[...document.querySelectorAll('button')].find((b) => b.textContent === '下一步').click()")
+    expect(page.get_by_role("heading", name="分帳")).to_be_visible()
+    page.get_by_role("button", name="上一頁").click()
+    expect(page.get_by_role("button", name="修改 小丙")).to_be_visible()
+    page.get_by_label("新增名字").fill("丁")
+    page.get_by_role("button", name="新增").click()
+    page.get_by_role("button", name="下一步").click()
+    # 分帳和建房一樣能一次分好幾個。大家認領好的 2 個還在，房主幫小丙加 1 個
+    page.get_by_role("button", name="選取").click()
+    page.get_by_role("checkbox", name="鍋底").click()
+    page.get_by_role("button", name="選人").click()
+    page.get_by_role("dialog").get_by_role("button", name="全部清除").click()
+    page.get_by_role("dialog").get_by_role("button", name="全選").click()
+    page.get_by_role("dialog").get_by_role("button", name="套用").click()
+    page.get_by_role("button", name="取消", exact=True).click()
+    page.get_by_role("button", name="啤酒").click()
+    expect(page.get_by_role("textbox", name="啤酒 乙 份數")).to_have_value("2")
+    page.get_by_role("button", name="增加啤酒 小丙 份數").click()
+    page.get_by_role("button", name="下一步").click()
+
+    # 6 個裡剩 3 個沒人認領
+    expect(page.get_by_text("含未認領 60")).to_be_visible()
+    # 有人投過的題目不能改，也不能關掉匿名投票
+    expect(page.get_by_role("textbox", name="題目 2", exact=True)).to_be_disabled()
+    expect(page.get_by_role("textbox", name="題目 1", exact=True)).to_be_enabled()
+    page.get_by_role("switch", name="匿名投票").click()
+    expect(page.get_by_text("有人投過了，不能關掉")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "360px 有橫向捲軸"
+
+    page.get_by_role("button", name="儲存").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_text("儲存後要重新跟乙收款")).to_be_visible()
+    maybe_shot(page, "edit_paid_changed.png")
+    dialog.get_by_role("button", name="取消").click()
+    expect(dialog).to_be_hidden()
+    assert saved == []
+
+    # 確認的時候丙也付款了，要再問一次
+    page.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("儲存後要重新跟乙收款")).to_be_visible()
+    room["bill"]["members"][2]["paidAt"] = "2026-12-29T10:05:00.000Z"
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("儲存後要重新跟乙、丙收款")).to_be_visible()
+    assert saved == []
+    dialog.get_by_role("button", name="儲存").click()
+    expect(page.get_by_role("heading", name="週六火鍋")).to_be_visible()
+    expect(page).to_have_url(manage_url)
+
+    body = saved[0]
+    members = room["bill"]["members"]
+    assert [m.get("id") for m in body["members"]] == [m["id"] for m in members] + [None], body["members"]
+    assert [m["name"] for m in body["members"]] == ["甲", "乙", "小丙", "丁"]
+    assert body["items"][0]["price"] == 330 and body["items"][0]["id"] == room["bill"]["items"][0]["id"]
+    assert body["items"][0]["weights"] == [1, 1, 1, 1], body["items"]
+    assert body["items"][1]["claimable"] and body["items"][1]["quantity"] == 6
+    # 只有小丙的個數是房主改的，其他人存的時候用最新的認領
+    assert body["items"][1]["weights"] == [0, 2, 1, 0], body["items"]
+    assert body["items"][1]["keepClaims"] == [0, 1, 3], body["items"]
+    assert [q["id"] for q in body["questions"]] == [q["id"] for q in room["questions"]]
+    context.close()
+    print("PASS: edit room flow")
+
+
+def run_edit_conflict_flow(browser) -> None:
+    """別台裝置刪過品項時換成最新的內容；刪到剩兩個人又有匿名投票時，說明原因並帶回名單。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    room = make_edit_room()
+    saved = []
+
+    def handle(route):
+        request = route.request
+        if "/api/templates" in request.url:
+            route.fulfill(json={"templates": []})
+        elif request.method == "PUT":
+            body = json.loads(request.post_data or "{}")
+            known = {item["id"] for item in room["bill"]["items"]}
+            if any(item.get("id") not in known for item in body["items"]):
+                route.fulfill(status=409, json={"error": "gone"})
+                return
+            saved.append(body)
+            route.fulfill(json={"status": "ok"})
+        else:
+            route.fulfill(json=room)
+
+    page.route("**/api/**", handle)
+    page.goto(f"{BASE_URL}/manage/TSTEDT/edit?k=mock-owner-key-1234567890&step=bill-items")
+    expect(page.get_by_role("button", name="修改 鍋底")).to_be_visible(timeout=10000)
+    next_step = page.get_by_role("button", name="下一步")
+
+    for heading in ("名單", "分帳", "確認明細"):
+        next_step.click()
+        expect(page.get_by_role("heading", name=heading)).to_be_visible()
+    room["bill"]["items"].pop(0)
+    page.get_by_role("button", name="儲存").click()
+    expect(page.get_by_text("房間在別的裝置改過，已換成最新的")).to_be_visible()
+    assert saved == []
+
+    page.get_by_role("button", name="上一頁").click()
+    page.get_by_role("button", name="上一頁").click()
+    page.get_by_role("button", name="移除 丙").click()
+    next_step.click()
+    expect(page.get_by_role("button", name="鍋底")).to_have_count(0)
+    next_step.click()
+    page.get_by_role("button", name="儲存").click()
+    page.get_by_role("button", name="回名單").click()
+    expect(page.get_by_role("heading", name="名單")).to_be_visible()
+    assert saved == []
+    context.close()
+    print("PASS: edit conflict flow")
+
+
 def open_payment_step(page) -> None:
     page.goto(f"{BASE_URL}/new?step=bill-items")
     page.locator("#bill-room-name").fill("火鍋聚餐")
@@ -1324,6 +1551,8 @@ def main() -> int:
                 run_batch_items_flow(browser)
                 run_claim_flow(browser)
                 run_fast_paid_flow(browser)
+                run_edit_room_flow(browser)
+                run_edit_conflict_flow(browser)
                 run_payment_history_flow(browser)
                 run_pending_item_flow(browser)
                 run_entry_retry_flow(browser)

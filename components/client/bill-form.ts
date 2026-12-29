@@ -1,9 +1,20 @@
 import { calculateBill, type BillCalculationResult } from "@/lib/bill/calculate";
 import type { ParsedReceiptItem } from "@/lib/bill/receipt";
-import type { CreateBillRoomPayload } from "@/components/client/api";
+import type {
+  CreateBillRoomPayload,
+  EditRoomDto,
+  EditRoomPayload,
+  PublicBillDto,
+  PublicBillItemDto,
+} from "@/components/client/api";
 import {
+  buildEditQuestionPayload,
   buildSignalQuestionPayload,
   createDraftQuestion,
+  createQuestionDraftFromRoom,
+  restoreLockedQuestions,
+  getSavedId,
+  hasGoneEntry,
   validateSignalDraft,
   type QuestionDraft,
   type SignalFieldErrors,
@@ -42,8 +53,12 @@ export interface BillItemDraft {
   claimable: boolean;
   /** 數量，讓大家認領時才用到。 */
   quantity: number;
-  /** 讓大家認領時，開房的人先幫每個人填的個數。 */
+  /** 讓大家認領時，每個人幾個。建房時是先幫人填的，編輯房間時是現在認領的。 */
   claims: Record<string, number>;
+  /** 編輯房間時，房間裡存的認領。和 claims 一樣的人就是房主沒改過。 */
+  roomClaims?: Record<string, number>;
+  /** 編輯房間時改回自己分，而且房主又動過分法。之後有人改認領也不重分。 */
+  splitByHost?: boolean;
 }
 
 /** 差額處理：付款人吸收、補到沒有缺額、無條件進位，會多付，或逐人自訂。 */
@@ -248,6 +263,8 @@ export function parseBillDraft(raw: unknown): BillDraft | null {
       claimable: entry.claimable === true,
       quantity: isItemQuantity(entry.quantity) ? entry.quantity : 1,
       claims: isPlainRecord(entry.claims) ? parseCounts(entry.claims) : {},
+      ...(isPlainRecord(entry.roomClaims) ? { roomClaims: parseCounts(entry.roomClaims) } : {}),
+      ...(entry.splitByHost === true ? { splitByHost: true } : {}),
     });
   }
 
@@ -275,6 +292,7 @@ export function parseBillDraft(raw: unknown): BillDraft | null {
       thresholdMode: entry.thresholdMode,
       thresholdPct: entry.thresholdPct,
       requiredVotes: entry.requiredVotes,
+      ...(entry.locked === true ? { locked: true } : {}),
     });
   }
 
@@ -424,7 +442,15 @@ export function createBillItemDraft(
   };
 }
 
-/** 新增成員並同步在既有品項中預設納入平分（weight = 1）。 */
+/** 全部的人平分。還沒有名單時也算。 */
+function isSharedByAll(
+  item: BillItemDraft,
+  members: ReadonlyArray<BillMemberDraft>,
+): boolean {
+  return item.splitMode === "equal" && members.every(({ id }) => (item.weights[id] ?? 0) > 0);
+}
+
+/** 新增成員。全部的人平分的品項算他一份，已經分好給某些人的品項不變。 */
 export function addBillMemberDraft(
   draft: BillDraft,
   id: string,
@@ -434,7 +460,7 @@ export function addBillMemberDraft(
   const nextPayerId = draft.payerId ?? id;
   const nextItems = draft.items.map((item) => ({
     ...item,
-    weights: { ...item.weights, [id]: 1 },
+    weights: { ...item.weights, [id]: isSharedByAll(item, draft.members) ? 1 : 0 },
   }));
   return {
     ...draft,
@@ -470,6 +496,31 @@ export function removeBillMemberDraft(
   };
 }
 
+/** 改品項的名稱和價格，分法和認領都不變。 */
+export function updateBillItem(
+  draft: BillDraft,
+  itemId: string,
+  patch: { name: string; price: number },
+): BillDraft {
+  return {
+    ...draft,
+    items: draft.items.map((item) => (item.id === itemId ? { ...item, ...patch } : item)),
+  };
+}
+
+export function renameBillMember(
+  draft: BillDraft,
+  memberId: string,
+  name: string,
+): BillDraft {
+  return {
+    ...draft,
+    members: draft.members.map((member) =>
+      member.id === memberId ? { ...member, name } : member,
+    ),
+  };
+}
+
 /** 一次刪掉好幾個品項。全部刪光時，之前匯入的收據總額也一起清掉。 */
 export function removeBillItems(
   draft: BillDraft,
@@ -483,6 +534,27 @@ export function removeBillItems(
   };
 }
 
+/**
+ * 房間裡已經有人認領的品項，改回由開房的人分時，照認領的個數分，沒人認領的算付款人的，金額不變。
+ * 沒有人認領就是原本的分法。splitBefore 是之前照認領分過，後來大家都取消了，全部算付款人的。
+ */
+function splitByClaims(
+  item: BillItemDraft,
+  payerId: string | null,
+  splitBefore = false,
+): BillItemDraft {
+  const claimed = Object.values(item.claims).reduce((sum, count) => sum + count, 0);
+  if (!item.roomClaims || payerId === null || (claimed === 0 && !splitBefore)) {
+    return item;
+  }
+  const left = Math.max(0, item.quantity - claimed);
+  return {
+    ...item,
+    splitMode: "ratio",
+    weights: { ...item.claims, [payerId]: (item.claims[payerId] ?? 0) + left },
+  };
+}
+
 /** 一次讓大家認領好幾個品項，或改回由開房的人分。 */
 export function setBillItemsClaimable(
   draft: BillDraft,
@@ -492,7 +564,13 @@ export function setBillItemsClaimable(
   return {
     ...draft,
     items: draft.items.map((item) =>
-      itemIds.has(item.id) ? { ...item, claimable } : item,
+      itemIds.has(item.id) && item.claimable !== claimable
+        ? {
+            ...(claimable ? item : splitByClaims(item, draft.payerId)),
+            claimable,
+            splitByHost: undefined,
+          }
+        : item,
     ),
   };
 }
@@ -643,11 +721,16 @@ export function calculateBillDraftSummary(
   return first;
 }
 
+/** 認領過的品項由房主重新分好了，記下來，不要再照認領的個數分。 */
+export function markSplitByHost(item: BillItemDraft): BillItemDraft {
+  return item.roomClaims ? { ...item, splitByHost: true } : item;
+}
+
 /** 切換單一品項在平分與按比例之間的模式；切回平分時有份數者正規化為 1。 */
 export function toggleBillItemMode(item: BillItemDraft): BillItemDraft {
   if (item.splitMode === "equal") {
     return {
-      ...item,
+      ...markSplitByHost(item),
       splitMode: "ratio",
     };
   }
@@ -656,7 +739,7 @@ export function toggleBillItemMode(item: BillItemDraft): BillItemDraft {
     normalizedWeights[memberId] = weight > 0 ? 1 : 0;
   }
   return {
-    ...item,
+    ...markSplitByHost(item),
     splitMode: "equal",
     weights: normalizedWeights,
   };
@@ -920,6 +1003,188 @@ export function validateBillDraft(draft: BillDraft): BillFieldErrors | null {
   return hasError ? errors : null;
 }
 
+/** 房間裡存的認領，只留還在名單上的人。 */
+function getClaims(
+  item: PublicBillItemDto | undefined,
+  members: ReadonlyArray<BillMemberDraft>,
+): Record<string, number> | undefined {
+  return item?.claimable
+    ? Object.fromEntries(members.map(({ id }) => [id, item.weights[id] ?? 0]))
+    : undefined;
+}
+
+function isSameClaims(
+  before: Record<string, number> | undefined,
+  after: Record<string, number> | undefined,
+): boolean {
+  return !before || !after || Object.keys(after).every((id) => (before[id] ?? 0) === after[id]);
+}
+
+/** 這個人的個數，房主沒有改過。 */
+function isClaimUntouched(item: BillItemDraft, memberId: string): boolean {
+  return Boolean(item.roomClaims) && (item.claims[memberId] ?? 0) === (item.roomClaims?.[memberId] ?? 0);
+}
+
+/** 房主沒改過的人，換成最新的認領。 */
+function pickUntouchedClaims(
+  item: BillItemDraft,
+  latest: Record<string, number> = {},
+): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(latest).filter(([memberId]) => isClaimUntouched(item, memberId)),
+  );
+}
+
+/** 把房間現在的內容轉成可以編輯的草稿。 */
+export function createBillDraftFromRoom(
+  { room, expectedTotal, questions }: EditRoomDto,
+  bill: PublicBillDto,
+): BillDraft {
+  const members = bill.members.map(({ id, name }) => ({ id, name }));
+  const draft: BillDraft = {
+    ...createDefaultBillDraft(),
+    name: room.name,
+    members,
+    payerId: bill.payerMemberId,
+    items: bill.items.map((item) => {
+      const base = createBillItemDraft(item.id, item.name, item.price, members, item.quantity);
+      return {
+        ...base,
+        ...(item.claimable
+          ? { claimable: true, claims: item.weights, roomClaims: item.weights }
+          : { splitMode: item.splitMode, weights: item.weights }),
+      };
+    }),
+    serviceFeeEnabled: bill.serviceFeePct > 0,
+    serviceFeeText: bill.serviceFeePct > 0 ? String(bill.serviceFeePct) : "10",
+    signalEnabled: questions.length > 0,
+    questions:
+      questions.length > 0
+        ? questions.map((question) => createQuestionDraftFromRoom(question, expectedTotal))
+        : [createDraftQuestion("bq-1")],
+    paymentEnabled: bill.payment !== null,
+    bankCode: bill.payment?.bankCode ?? "",
+    account: bill.payment?.account ?? "",
+  };
+  return { ...draft, ...findRoundUpMode(draft, bill) };
+}
+
+/** 房間只存每個人要不要進位，從這裡推回原本選的是哪一種差額處理。 */
+function findRoundUpMode(
+  draft: BillDraft,
+  bill: PublicBillDto,
+): Pick<BillDraft, "roundUpMode" | "roundUpMemberIds"> {
+  const ids = bill.members.filter((member) => member.roundUp).map((member) => member.id);
+  if (ids.length === 0) {
+    return { roundUpMode: "payer", roundUpMemberIds: [] };
+  }
+  if (draft.items.some((item) => item.claimable)) {
+    return { roundUpMode: "all", roundUpMemberIds: [] };
+  }
+  const summary = runBillCalculation(draft, []);
+  const isSame = (other: string[]) =>
+    other.length === ids.length && other.every((id) => ids.includes(id));
+  if (isSame(summary.roundUpEligibleMemberIds)) {
+    return { roundUpMode: "all", roundUpMemberIds: [] };
+  }
+  if (isSame(summary.roundUpFillMemberIds)) {
+    return { roundUpMode: "fill", roundUpMemberIds: [] };
+  }
+  return { roundUpMode: "custom", roundUpMemberIds: ids };
+}
+
+/**
+ * 編輯到一半重新整理時，留著改過的內容，認領和投票的狀態換成最新的。
+ * 草稿裡有房間已經沒有的東西（在別的裝置刪掉了）就不能用，回傳 null。
+ */
+export function refreshBillDraft(
+  draft: BillDraft,
+  { questions, expectedTotal }: EditRoomDto,
+  bill: PublicBillDto,
+): BillDraft | null {
+  if (
+    hasGoneEntry(
+      [...draft.members, ...draft.items, ...draft.questions],
+      [...bill.members, ...bill.items, ...questions],
+    )
+  ) {
+    return null;
+  }
+
+  const items = new Map(bill.items.map((item) => [item.id, item]));
+  return {
+    ...draft,
+    items: draft.items.map((item) => {
+      const roomClaims = getClaims(items.get(item.id), draft.members);
+      const next = {
+        ...item,
+        roomClaims,
+        claims: { ...item.claims, ...pickUntouchedClaims(item, roomClaims) },
+      };
+      // 已經改回自己分，但又有人改了認領，照最新的再分一次
+      return !item.claimable && !item.splitByHost && !isSameClaims(item.roomClaims, roomClaims)
+        ? splitByClaims(
+            next,
+            draft.payerId,
+            Object.values(item.roomClaims ?? {}).some((count) => count > 0),
+          )
+        : next;
+    }),
+    signalEnabled: draft.signalEnabled || questions.some((question) => question.locked),
+    questions: restoreLockedQuestions(draft.questions, questions, expectedTotal),
+  };
+}
+
+/** 組成編輯房間的內容，原本就有的成員、品項、題目帶著 id。 */
+export function buildEditBillRoomPayload(draft: BillDraft): EditRoomPayload {
+  const payload = buildCreateBillRoomPayload(draft);
+  return {
+    ...payload,
+    unpaidMemberIds: [],
+    members: payload.members.map((member, index) => ({
+      ...getSavedId(draft.members[index].id),
+      ...member,
+    })),
+    items: payload.items.map((item, index) => ({
+      ...getSavedId(draft.items[index].id),
+      ...item,
+      // 房主沒改過的人，存的時候用最新的認領，才不會蓋掉剛剛選的
+      ...(item.claimable
+        ? {
+            keepClaims: draft.members.flatMap((member, at) =>
+              isClaimUntouched(draft.items[index], member.id) ? [at] : [],
+            ),
+          }
+        : draft.items[index].roomClaims && !draft.items[index].splitByHost
+          ? {
+              seenClaims: draft.members.map(
+                (member) => draft.items[index].roomClaims?.[member.id] ?? 0,
+              ),
+            }
+          : {}),
+    })),
+    questions: draft.signalEnabled
+      ? draft.questions.map((question) =>
+          buildEditQuestionPayload(question, draft.members.length),
+        )
+      : [],
+  };
+}
+
+/** 已收到款項、改完金額會變的人，分成要重新收款的，和刪掉或改當付款人、要退款的。 */
+export function splitRepayMembers(
+  members: ReadonlyArray<{ id: string; name: string }>,
+  payload: EditRoomPayload,
+): { collect: string[]; refund: string[] } {
+  const stillPays = ({ id }: { id: string }) =>
+    payload.type === "bill" &&
+    payload.members.some((member, index) => member.id === id && index !== payload.payerIndex);
+  return {
+    collect: members.filter(stillPays).map((member) => member.name),
+    refund: members.filter((member) => !stillPays(member)).map((member) => member.name),
+  };
+}
+
 /** 組成符合 POST /api/rooms 規格的分帳房間 payload。 */
 export function buildCreateBillRoomPayload(draft: BillDraft): CreateBillRoomPayload {
   const payerIndex = Math.max(
@@ -953,7 +1218,9 @@ export function buildCreateBillRoomPayload(draft: BillDraft): CreateBillRoomPayl
       weights: draft.members.map((member) =>
         (item.claimable ? item.claims : item.weights)[member.id] ?? 0,
       ),
-      ...(item.claimable ? { claimable: true, quantity: item.quantity } : {}),
+      ...(item.claimable ? { claimable: true } : {}),
+      // 不讓大家認領也要存，之後編輯房間時還能帶出來
+      ...(item.claimable || item.quantity > 1 ? { quantity: item.quantity } : {}),
     })),
     serviceFeePct: feeRes.ok ? feeRes.value : 0,
     payment: paymentRes.ok ? paymentRes.payment : null,

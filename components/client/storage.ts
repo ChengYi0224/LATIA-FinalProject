@@ -12,6 +12,7 @@ const OWNER_KEY_PREFIX = "signal:owner-key:";
 const SELECTED_MEMBER_PREFIX = "signal:member:";
 const RECENT_ROOMS_KEY = "signal:recent-rooms";
 const BILL_DRAFT_KEY = "signal:bill-draft";
+const EDIT_DRAFT_PREFIX = "signal:edit-draft:";
 const SAVED_PAYMENTS_KEY = "signal:payments";
 const MAX_SAVED_PAYMENTS = 3;
 const MAX_RECENT_ROOMS = 5;
@@ -366,30 +367,39 @@ export function removeSavedPayment(
   return next;
 }
 
-/** 將分帳建房草稿寫入 sessionStorage，避免步驟返回、切換或重新整理後遺失。 */
+/** 編輯房間的草稿每間房分開放，和建房的草稿不會混在一起。 */
+function getDraftKey(editCode?: string): string {
+  return editCode ? `${EDIT_DRAFT_PREFIX}${editCode}` : BILL_DRAFT_KEY;
+}
+
+/** 將分帳草稿寫入 sessionStorage，避免步驟返回、切換或重新整理後遺失。 */
 export function saveBillDraft(
   draft: BillDraft,
   customStorage?: StorageLike,
+  editCode?: string,
 ): void {
   const storage = resolveSessionStorage(customStorage);
   if (!storage) {
     return;
   }
   try {
-    storage.setItem(BILL_DRAFT_KEY, JSON.stringify(draft));
+    storage.setItem(getDraftKey(editCode), JSON.stringify(draft));
   } catch {
     // 忽略寫入失敗
   }
 }
 
-/** 讀取暫存的分帳建房草稿；不存在或格式不符時回傳 null。 */
-export function readBillDraft(customStorage?: StorageLike): BillDraft | null {
+/** 讀取暫存的分帳草稿；不存在或格式不符時回傳 null。 */
+export function readBillDraft(
+  customStorage?: StorageLike,
+  editCode?: string,
+): BillDraft | null {
   const storage = resolveSessionStorage(customStorage);
   if (!storage) {
     return null;
   }
   try {
-    const raw = storage.getItem(BILL_DRAFT_KEY);
+    const raw = storage.getItem(getDraftKey(editCode));
     if (!raw) {
       return null;
     }
@@ -400,14 +410,14 @@ export function readBillDraft(customStorage?: StorageLike): BillDraft | null {
   }
 }
 
-/** 清除暫存的分帳建房草稿。 */
-export function clearBillDraft(customStorage?: StorageLike): void {
+/** 清除暫存的分帳草稿。 */
+export function clearBillDraft(customStorage?: StorageLike, editCode?: string): void {
   const storage = resolveSessionStorage(customStorage);
   if (!storage) {
     return;
   }
   try {
-    storage.removeItem(BILL_DRAFT_KEY);
+    storage.removeItem(getDraftKey(editCode));
   } catch {
     // 忽略清除失敗
   }

@@ -150,6 +150,7 @@ export function QuestionDraftList({
       <div className="space-y-3">
         {questions.map((question, index) => {
           const qError = questionErrors[question.id];
+          const canPickTemplate = templates.length > 0 && !question.locked;
           const computedVotes =
             question.thresholdMode === "pct"
               ? calculateRequiredVotes(
@@ -187,13 +188,14 @@ export function QuestionDraftList({
                       }))
                     }
                     placeholder="問題"
+                    disabled={question.locked}
                     aria-label={`題目 ${index + 1}`}
                     aria-invalid={qError?.text ? true : undefined}
                     className={`input-field h-11 w-full bg-[var(--bg)]/60 ${
-                      templates.length > 0 ? "pr-10" : ""
+                      canPickTemplate ? "pr-10" : ""
                     }`}
                   />
-                  {templates.length > 0 ? (
+                  {canPickTemplate ? (
                     <div className="absolute right-1 flex items-center">
                       <Popover
                         trigger={<ChevronDownIcon className="h-4 w-4" />}
@@ -233,7 +235,7 @@ export function QuestionDraftList({
                     </div>
                   ) : null}
                 </div>
-                {questions.length > 1 ? (
+                {questions.length > 1 && !question.locked ? (
                   <button
                     type="button"
                     onClick={() => onRemoveQuestion(question.id)}
@@ -253,94 +255,100 @@ export function QuestionDraftList({
                 </p>
               ) : null}
 
-              <Collapsible
-                label="門檻"
-                summary={thresholdSummary}
-                open={Boolean(openThresholdIds[question.id])}
-                onOpenChange={(nextOpen) => onToggleThreshold(question.id, nextOpen)}
-                className="mt-2.5 border-t border-[var(--line)] pt-1"
-              >
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <div className="inline-flex shrink-0 rounded-[var(--r-sm)] bg-[var(--bg)] p-0.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateQuestion(question.id, (prev) => ({
-                          ...prev,
-                          thresholdMode: "pct",
-                        }))
-                      }
-                      className={`rounded-[8px] px-2.5 py-1 text-[13px] font-medium transition-colors ${
-                        question.thresholdMode === "pct"
-                          ? "bg-[var(--control)] text-[var(--text)]"
-                          : "text-[var(--faint)] hover:text-[var(--muted)]"
-                      }`}
-                    >
-                      百分比
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateQuestion(question.id, (prev) => ({
-                          ...prev,
-                          thresholdMode: "votes",
-                          requiredVotes: Math.max(
-                            1,
-                            Math.min(safeExpected, computedVotes),
-                          ),
-                        }))
-                      }
-                      className={`rounded-[8px] px-2.5 py-1 text-[13px] font-medium transition-colors ${
-                        question.thresholdMode === "votes"
-                          ? "bg-[var(--control)] text-[var(--text)]"
-                          : "text-[var(--faint)] hover:text-[var(--muted)]"
-                      }`}
-                    >
-                      人數
-                    </button>
-                  </div>
+              {question.locked ? (
+                <p className="mt-2.5 pl-6 text-[13px] text-[var(--faint)]">
+                  有人投過了
+                </p>
+              ) : (
+                <Collapsible
+                  label="門檻"
+                  summary={thresholdSummary}
+                  open={Boolean(openThresholdIds[question.id])}
+                  onOpenChange={(nextOpen) => onToggleThreshold(question.id, nextOpen)}
+                  className="mt-2.5 border-t border-[var(--line)] pt-1"
+                >
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="inline-flex shrink-0 rounded-[var(--r-sm)] bg-[var(--bg)] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateQuestion(question.id, (prev) => ({
+                            ...prev,
+                            thresholdMode: "pct",
+                          }))
+                        }
+                        className={`rounded-[8px] px-2.5 py-1 text-[13px] font-medium transition-colors ${
+                          question.thresholdMode === "pct"
+                            ? "bg-[var(--control)] text-[var(--text)]"
+                            : "text-[var(--faint)] hover:text-[var(--muted)]"
+                        }`}
+                      >
+                        百分比
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateQuestion(question.id, (prev) => ({
+                            ...prev,
+                            thresholdMode: "votes",
+                            requiredVotes: Math.max(
+                              1,
+                              Math.min(safeExpected, computedVotes),
+                            ),
+                          }))
+                        }
+                        className={`rounded-[8px] px-2.5 py-1 text-[13px] font-medium transition-colors ${
+                          question.thresholdMode === "votes"
+                            ? "bg-[var(--control)] text-[var(--text)]"
+                            : "text-[var(--faint)] hover:text-[var(--muted)]"
+                        }`}
+                      >
+                        人數
+                      </button>
+                    </div>
 
-                  {question.thresholdMode === "pct" ? (
-                    <Stepper
-                      value={question.thresholdPct}
-                      min={1}
-                      max={100}
-                      editable
-                      suffix="%"
-                      ariaLabel={`題目 ${index + 1} 門檻百分比`}
-                      onChange={(next) =>
-                        onUpdateQuestion(question.id, (prev) => ({
-                          ...prev,
-                          thresholdPct: next,
-                        }))
-                      }
-                    />
-                  ) : (
-                    <Stepper
-                      value={question.requiredVotes}
-                      min={1}
-                      max={safeExpected}
-                      editable
-                      suffix="人"
-                      ariaLabel={`題目 ${index + 1} 門檻人數`}
-                      onChange={(next) =>
-                        onUpdateQuestion(question.id, (prev) => ({
-                          ...prev,
-                          requiredVotes: next,
-                        }))
-                      }
-                    />
-                  )}
-                </div>
-                {qError?.threshold ? (
-                  <p
-                    className="mt-1.5 text-[13px] text-[var(--bad)]"
-                    role="alert"
-                  >
-                    {qError.threshold}
-                  </p>
-                ) : null}
-              </Collapsible>
+                    {question.thresholdMode === "pct" ? (
+                      <Stepper
+                        value={question.thresholdPct}
+                        min={1}
+                        max={100}
+                        editable
+                        suffix="%"
+                        ariaLabel={`題目 ${index + 1} 門檻百分比`}
+                        onChange={(next) =>
+                          onUpdateQuestion(question.id, (prev) => ({
+                            ...prev,
+                            thresholdPct: next,
+                          }))
+                        }
+                      />
+                    ) : (
+                      <Stepper
+                        value={question.requiredVotes}
+                        min={1}
+                        max={safeExpected}
+                        editable
+                        suffix="人"
+                        ariaLabel={`題目 ${index + 1} 門檻人數`}
+                        onChange={(next) =>
+                          onUpdateQuestion(question.id, (prev) => ({
+                            ...prev,
+                            requiredVotes: next,
+                          }))
+                        }
+                      />
+                    )}
+                  </div>
+                  {qError?.threshold ? (
+                    <p
+                      className="mt-1.5 text-[13px] text-[var(--bad)]"
+                      role="alert"
+                    >
+                      {qError.threshold}
+                    </p>
+                  ) : null}
+                </Collapsible>
+              )}
             </div>
           );
         })}

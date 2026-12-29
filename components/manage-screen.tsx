@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { BackButton } from "@/components/back-button";
+import { useRouter, useSearchParams } from "next/navigation";
+import { BackButton, markInternalNav } from "@/components/back-button";
 import { Banner } from "@/components/banner";
 import {
   BillItemsTable,
@@ -20,7 +20,7 @@ import {
 } from "@/components/client/api";
 import { createLoadGuard } from "@/components/client/load-guard";
 import { useRoomRevealSync } from "@/components/client/realtime";
-import { pushRecentRoom, removeRecentRoom, saveOwnerKey } from "@/components/client/storage";
+import { clearBillDraft, pushRecentRoom, removeRecentRoom, saveOwnerKey } from "@/components/client/storage";
 import { copyText } from "@/components/copyable";
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
@@ -32,6 +32,7 @@ import { QuestionRevealCard, useWatchedQuestions } from "@/components/question-r
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
+import { editPath } from "@/lib/rooms/link";
 
 const MIN_VOTES_TO_REVEAL = 3;
 
@@ -47,6 +48,7 @@ type LoadState =
   | { kind: "ready"; data: ManageResponseDto };
 
 export function ManageScreen({ code }: ManageScreenProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const ownerKey = searchParams.get("k")?.trim() ?? "";
   const normalizedCode = normalizeRoomCode(code);
@@ -151,6 +153,16 @@ export function ManageScreen({ code }: ManageScreenProps) {
     const url = `${window.location.origin}/r/${normalizedCode}`;
     const ok = await copyText(url);
     showToast(ok ? "已複製" : "複製失敗");
+  };
+
+  const handleEdit = () => {
+    // 從這裡進去都從房間現在的內容開始，不接續上次改到一半的
+    clearBillDraft(undefined, normalizedCode);
+    markInternalNav();
+    const step = state.kind === "ready" && state.data.room.type === "bill" ? "bill-items" : undefined;
+    router.push(editPath(normalizedCode, ownerKey, step), {
+      transitionTypes: ["nav-forward"],
+    });
   };
 
   const handleConfirmReveal = async () => {
@@ -351,6 +363,18 @@ export function ManageScreen({ code }: ManageScreenProps) {
                 className="flex h-10 w-full items-center rounded-[8px] px-3 text-left text-[15px] text-[var(--text)] transition-colors hover:bg-[var(--surface-raised)]"
               >
                 複製連結
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={closed}
+                onClick={() => {
+                  closeMenu();
+                  handleEdit();
+                }}
+                className="flex h-10 w-full items-center rounded-[8px] px-3 text-left text-[15px] text-[var(--text)] transition-colors hover:bg-[var(--surface-raised)] disabled:opacity-40"
+              >
+                編輯
               </button>
               <button
                 type="button"
