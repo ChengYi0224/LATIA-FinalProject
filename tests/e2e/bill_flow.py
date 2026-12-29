@@ -886,6 +886,53 @@ def run_edit_conflict_flow(browser) -> None:
     print("PASS: edit conflict flow")
 
 
+def run_vote_offline_flow(browser) -> None:
+    """投票時沒有網路或訊號很弱，題目要退回還沒投，連上之後能再投。"""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    question = {"id": "q-1", "text": "該散了嗎", "status": "voting", "myAnswer": None}
+    room = {"code": "TSTCAT", "name": "週五聚餐", "type": "signal", "status": "open"}
+    sent = []
+    offline = {"on": False, "stuck": False}
+    held = []
+
+    def handle(route) -> None:
+        request = route.request
+        if offline["on"]:
+            route.abort()
+        elif request.method != "GET":
+            if offline["stuck"]:
+                held.append(route)
+                return
+            sent.append(request.post_data_json["answer"])
+            question["myAnswer"] = sent[-1]
+            route.fulfill(json={"status": "ok", "myAnswer": sent[-1]})
+        else:
+            route.fulfill(json={"room": room, "questions": [question]})
+
+    page.route("**/api/**", handle)
+    page.goto(f"{BASE_URL}/r/TSTCAT")
+    yes = page.get_by_role("button", name="要", exact=True)
+    expect(yes).to_be_visible(timeout=10000)
+    offline["on"] = True
+    yes.click()
+    expect(page.get_by_text("連不上網路")).to_be_visible()
+    expect(yes).to_be_enabled()
+    offline["on"] = False
+    # 送出後一直沒有回應，不能停在已投票
+    offline["stuck"] = True
+    yes.click()
+    expect(yes).to_have_count(0)
+    expect(yes).to_be_enabled(timeout=15000)
+    offline["stuck"] = False
+    held.pop().abort()
+    yes.click()
+    expect(yes).to_have_count(0)
+    assert sent == ["yes"], sent
+    context.close()
+    print("PASS: vote offline flow")
+
+
 def open_payment_step(page) -> None:
     page.goto(f"{BASE_URL}/new?step=bill-items")
     page.locator("#bill-room-name").fill("火鍋聚餐")
@@ -1561,6 +1608,7 @@ def main() -> int:
                 run_fast_paid_flow(browser)
                 run_edit_room_flow(browser)
                 run_edit_conflict_flow(browser)
+                run_vote_offline_flow(browser)
                 run_payment_history_flow(browser)
                 run_pending_item_flow(browser)
                 run_entry_retry_flow(browser)

@@ -290,6 +290,25 @@ export function RoomScreen({ code }: RoomScreenProps) {
     setBillView("pick");
   };
 
+  const setMyAnswer = (questionId: string, myAnswer: VoteAnswer | null) => {
+    setState((prev) => {
+      if (prev.kind !== "ready") {
+        return prev;
+      }
+      return {
+        kind: "ready",
+        data: {
+          ...prev.data,
+          questions: prev.data.questions.map((question) =>
+            question.id === questionId && question.status === "voting"
+              ? { ...question, myAnswer }
+              : question,
+          ),
+        },
+      };
+    });
+  };
+
   const handleVote = async (questionId: string, target: VoteAnswer) => {
     if (
       state.kind !== "ready" ||
@@ -317,22 +336,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
 
     localVotesRef.current.set(questionId, target);
     setBusyQuestionIds((prev) => ({ ...prev, [questionId]: true }));
-    setState((prev) => {
-      if (prev.kind !== "ready") {
-        return prev;
-      }
-      return {
-        kind: "ready",
-        data: {
-          ...prev.data,
-          questions: prev.data.questions.map((question) =>
-            question.id === questionId && question.status === "voting"
-              ? { ...question, myAnswer: target }
-              : question,
-          ),
-        },
-      };
-    });
+    setMyAnswer(questionId, target);
 
     const res = await castVote(normalizedCode, questionId, token, target);
 
@@ -344,6 +348,8 @@ export function RoomScreen({ code }: RoomScreenProps) {
 
     if (!res.ok) {
       localVotesRef.current.delete(questionId);
+      // 沒有網路時也查不到最新的，先退回還沒投，才能再投一次
+      setMyAnswer(questionId, null);
       showToast(res.message);
       await loadRoom(token);
       return;
@@ -351,22 +357,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
 
     setLastVote((prev) => ({ questionId, count: prev.count + 1 }));
 
-    setState((prev) => {
-      if (prev.kind !== "ready") {
-        return prev;
-      }
-      return {
-        kind: "ready",
-        data: {
-          ...prev.data,
-          questions: prev.data.questions.map((question) =>
-            question.id === questionId && question.status === "voting"
-              ? { ...question, myAnswer: res.data.myAnswer }
-              : question,
-          ),
-        },
-      };
-    });
+    setMyAnswer(questionId, res.data.myAnswer);
   };
 
   if (state.kind === "loading") {

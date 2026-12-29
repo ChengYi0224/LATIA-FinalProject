@@ -338,6 +338,9 @@ export function fetchRoom(
   });
 }
 
+/** 訊號很弱時請求會一直卡著，超過這麼久就當作沒送出去。 */
+const VOTE_TIMEOUT_MS = 10_000;
+
 export function castVote(
   rawCode: string,
   questionId: string,
@@ -354,6 +357,7 @@ export function castVote(
         "x-vote-token": voteToken,
       },
       body: JSON.stringify({ answer }),
+      signal: AbortSignal.timeout(VOTE_TIMEOUT_MS),
     },
   );
 }
