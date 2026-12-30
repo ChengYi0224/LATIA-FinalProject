@@ -150,6 +150,7 @@ export interface AdminQuestionStatRecord {
 export interface AdminStatsRecord {
   billRooms: number;
   signalRooms: number;
+  tripRooms: number;
   questions: AdminQuestionStatRecord[];
 }
 

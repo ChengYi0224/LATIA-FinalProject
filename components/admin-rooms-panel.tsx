@@ -23,6 +23,12 @@ interface AdminRoomsPanelProps {
   onAuthFailure: (result: ApiResult<unknown>) => boolean;
 }
 
+const ROOM_TYPE_LABELS: Record<AdminRoomDto["type"], string> = {
+  bill: "分帳",
+  signal: "匿名投票",
+  trip: "旅行",
+};
+
 const FILTER_OPTIONS: Array<{ value: RoomStatusFilter; label: string }> = [
   { value: "all", label: "全部" },
   { value: "open", label: "進行中" },
@@ -200,7 +206,7 @@ export function AdminRoomsPanel({
                       <span className="block truncate">{room.name}</span>
                     </td>
                     <td className="px-4 py-3 text-[var(--muted)]">
-                      {room.type === "bill" ? "分帳" : "匿名投票"}
+                      {ROOM_TYPE_LABELS[room.type]}
                     </td>
                     <td className="px-4 py-3">
                       <RoomStatusBadge status={room.status} />
@@ -263,7 +269,7 @@ export function AdminRoomsPanel({
                         mono
                         className="h-7! w-auto! gap-1! border-0! bg-transparent! px-1! hover:bg-[var(--control)]!"
                       />
-                      <span>{room.type === "bill" ? "分帳" : "匿名投票"}</span>
+                      <span>{ROOM_TYPE_LABELS[room.type]}</span>
                       <span>
                         {room.questionCount > 0
                           ? `揭曉 ${room.revealedCount}/${room.questionCount}`

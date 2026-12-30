@@ -12,7 +12,7 @@ interface AdminStatsPanelProps {
 }
 
 export function AdminStatsPanel({ stats }: AdminStatsPanelProps) {
-  const totalRooms = stats.billRooms + stats.signalRooms;
+  const totalRooms = stats.billRooms + stats.signalRooms + stats.tripRooms;
   const totalQuestionUses = stats.questions.reduce(
     (sum, item) => sum + item.uses,
     0,
@@ -21,7 +21,7 @@ export function AdminStatsPanel({ stats }: AdminStatsPanelProps) {
   return (
     <div className="flex flex-col gap-6">
       {/* 非對稱摘要格 */}
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-[1.35fr_1fr_1fr_1fr]">
+      <section className="grid grid-cols-2 gap-3 md:grid-cols-[1.35fr_1fr_1fr_1fr_1fr]">
         <div
           className="glow-frame stagger-item col-span-2 rounded-[var(--r-card)] bg-[var(--surface)] p-5 md:col-span-1"
           style={{ "--i": 1 } as React.CSSProperties}
@@ -51,6 +51,18 @@ export function AdminStatsPanel({ stats }: AdminStatsPanelProps) {
           style={{ "--i": 3 } as React.CSSProperties}
         >
           <p className="text-[13px] font-medium text-[var(--muted)]">
+            旅行
+          </p>
+          <p className="mt-2 text-[28px] leading-none font-semibold tracking-[-0.02em] text-[var(--text)]">
+            {stats.tripRooms}
+          </p>
+        </div>
+
+        <div
+          className="stagger-item rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-4 md:p-5"
+          style={{ "--i": 4 } as React.CSSProperties}
+        >
+          <p className="text-[13px] font-medium text-[var(--muted)]">
             房間總數
           </p>
           <p className="mt-2 text-[28px] leading-none font-semibold tracking-[-0.02em] text-[var(--text)]">
@@ -59,8 +71,8 @@ export function AdminStatsPanel({ stats }: AdminStatsPanelProps) {
         </div>
 
         <div
-          className="stagger-item col-span-2 rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-4 md:col-span-1 md:p-5"
-          style={{ "--i": 4 } as React.CSSProperties}
+          className="stagger-item rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface)] p-4 md:p-5"
+          style={{ "--i": 5 } as React.CSSProperties}
         >
           <p className="text-[13px] font-medium text-[var(--muted)]">
             題目使用
@@ -74,7 +86,7 @@ export function AdminStatsPanel({ stats }: AdminStatsPanelProps) {
       {/* 題目統計 */}
       <section
         className="stagger-item flex flex-col gap-3"
-        style={{ "--i": 5 } as React.CSSProperties}
+        style={{ "--i": 6 } as React.CSSProperties}
       >
         <h2 className="text-[17px] font-semibold text-[var(--text)]">
           題目統計

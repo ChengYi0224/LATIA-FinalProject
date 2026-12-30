@@ -106,6 +106,8 @@ begin
   execute 'reset role';
   if v_cnt <> 1 then raise exception 'FAIL 5: 已揭曉數應該是 1，實際 %', v_cnt; end if; n := n + 1;
 
+  perform public.create_trip_room('WXYZTT', '旅行', repeat('c', 64), array['甲', '乙']);
+
   -- 6 數據：只算已揭曉的題目，成立率 100%
   execute 'set local role authenticated';
   v_stats := public.admin_stats();
@@ -118,7 +120,8 @@ begin
 
   -- 7 數據裡沒有票數
   if v_item::text ~* 'yes|no_count|votes|tally' then raise exception 'FAIL 7: 統計含票數 %', v_item; end if;
-  if (v_stats ->> 'signal_rooms')::int < 1 or (v_stats ->> 'bill_rooms')::int < 1 then raise exception 'FAIL 7: 房間數不對 %', v_stats; end if; n := n + 1;
+  if (v_stats ->> 'signal_rooms')::int < 1 or (v_stats ->> 'bill_rooms')::int < 1
+    or (v_stats ->> 'trip_rooms')::int < 1 then raise exception 'FAIL 7: 房間數不對 %', v_stats; end if; n := n + 1;
 
   -- 8 管理員讀不到投票表
   execute 'set local role authenticated';

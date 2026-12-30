@@ -584,6 +584,7 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
 {
   "billRooms": 3,
   "signalRooms": 2,
+  "tripRooms": 1,
   "questions": [
     {
       "templateId": "10000000-0000-0000-0000-000000000001",
