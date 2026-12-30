@@ -1716,8 +1716,7 @@ def run_first_visit_flow(browser) -> None:
     expect(reveal).to_be_disabled()
     box = reveal.bounding_box()
     page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    page.wait_for_timeout(300)
-    assert page.get_by_role("tooltip").evaluate("el => getComputedStyle(el).opacity") == "1"
+    expect(page.get_by_role("tooltip")).to_have_css("opacity", "1")
 
     # 只有一題時，結果卡也要寫題目
     question.update(status="revealed", outcome="failed", closingText="這次先不要")
