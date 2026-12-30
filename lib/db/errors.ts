@@ -54,6 +54,7 @@ export function mapDbResultString(
     case "member_not_found":
     case "duplicate_name":
     case "too_many_members":
+    case "payments_exist":
       return result;
     default:
       return "internal_error";
@@ -89,6 +90,8 @@ export function mapDbFailureToHttp(reason: DbMutationFailure): HttpErrorDescript
       return { status: 409, error: "duplicate_name" };
     case "too_many_members":
       return { status: 409, error: "too_many_members" };
+    case "payments_exist":
+      return { status: 409, error: "payments_exist" };
     case "claim_locked":
       return { status: 409, error: "claim_locked" };
     case "amount_changed":

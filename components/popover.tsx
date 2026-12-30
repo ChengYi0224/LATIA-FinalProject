@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { RadioDot } from "@/components/radio-dot";
 
 interface PopoverProps {
   trigger: ReactNode;
@@ -100,15 +101,24 @@ interface PopoverItemProps {
   disabled?: boolean;
   /** 不能復原的動作用紅字。 */
   danger?: boolean;
+  /** 幾項裡面選一項時才傳，右邊會有單選圓點。放在 PopoverGroup 裡。 */
+  checked?: boolean;
   children: ReactNode;
 }
 
 /** 操作選單裡的一項，例如「⋯」裡的「複製連結」。 */
-export function PopoverItem({ onClick, disabled, danger = false, children }: PopoverItemProps) {
+export function PopoverItem({
+  onClick,
+  disabled,
+  danger = false,
+  checked,
+  children,
+}: PopoverItemProps) {
   return (
     <button
       type="button"
-      role="menuitem"
+      role={checked === undefined ? "menuitem" : "menuitemradio"}
+      aria-checked={checked}
       disabled={disabled}
       onClick={onClick}
       className="flex h-10 w-full items-center rounded-[8px] px-3 text-left transition-colors hover:bg-[var(--surface-raised)] disabled:opacity-40"
@@ -117,6 +127,21 @@ export function PopoverItem({ onClick, disabled, danger = false, children }: Pop
       <span className={`text-[15px] ${danger ? "text-[var(--bad)]" : "text-[var(--text)]"}`}>
         {children}
       </span>
+      {checked === undefined ? null : (
+        <span className="ml-auto flex">
+          <RadioDot checked={checked} />
+        </span>
+      )}
     </button>
+  );
+}
+
+/** 選單裡只能選一項的那一組，上面有小標題。 */
+export function PopoverGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="mt-1.5 border-t border-[var(--line)] pt-2">
+      <p className="px-3 pb-1 text-[12px] text-[var(--faint)]">{label}</p>
+      {children}
+    </div>
   );
 }

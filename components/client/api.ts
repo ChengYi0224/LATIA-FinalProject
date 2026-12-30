@@ -71,6 +71,8 @@ export interface PublicBillDto {
   total: number;
 }
 
+export type TripSettlementMethod = "net" | "direct";
+
 export interface PublicTripMemberDto {
   id: string;
   name: string;
@@ -126,6 +128,8 @@ export interface PublicTripPaymentDto {
 export interface PublicTripDto {
   /** 這次請求帶的 x-owner-key 是否正確。 */
   isOwner: boolean;
+  /** 結算方式：互相抵銷（net）或還給付款的人（direct）。 */
+  settlementMethod: TripSettlementMethod;
   members: PublicTripMemberDto[];
   items: PublicTripItemDto[];
   payments: PublicTripPaymentDto[];
@@ -330,6 +334,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   member_not_found: "找不到這個人",
   duplicate_name: "換一個名字",
   too_many_members: "人數或花費筆數已滿",
+  payments_exist: "已有人付款，請先確認",
   too_many_changes: "這個網路的新增次數已滿，下個整點再試",
   too_many_rooms: "這個網路的建房次數已滿，下個整點再試",
   internal_error: "暫時連不上，晚點再試",
@@ -563,6 +568,27 @@ export function fetchRoom(
   }
   return apiFetch<RoomResponseDto>(`/api/rooms/${encodeURIComponent(code)}`, {
     headers,
+  });
+}
+
+/**
+ * 房主切換旅行房間的結算方式。已有人付款時要帶 confirmed，是確認時看到的誰付給誰。
+ * 沒帶回 payments_exist，和現在算出來的不同回 conflict。
+ */
+export function updateTripSettlementMethod(
+  rawCode: string,
+  ownerKey: string,
+  method: TripSettlementMethod,
+  confirmed?: PublicTripDto["transfers"],
+): Promise<ApiResult<{ status: "ok"; settlementMethod: TripSettlementMethod }>> {
+  const code = normalizeRoomCode(rawCode);
+  return apiFetch(`/api/rooms/${encodeURIComponent(code)}/manage/settlement`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      "x-owner-key": ownerKey,
+    },
+    body: JSON.stringify({ method, confirmed }),
   });
 }
 

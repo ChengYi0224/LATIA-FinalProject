@@ -6,7 +6,7 @@
 
 - 檔案：[components/list.tsx](../../components/list.tsx)
 - 用途：房間裡所有的清單。`List` 決定有哪些欄，`ListRow` 是一列，`ListFull` 放輸入框這種佔滿整列的內容，`NamesRow` 是右邊一串名字的列。
-- 欄位由左到右：`lead` 勾選框，或名單上標記付款人的圓點、`name` 名稱和 `tag` 小字、`values` 金額、`trail` 單選圓點、勾選框，或自己可以點的 `actions` 按鈕。列下方要固定顯示區塊時用 `footer`（例如旅行結算車票裡的收款帳號與「付款」按鈕）。
+- 欄位由左到右：`lead` 勾選框，或名單上標記付款人的圓點、`name` 名稱和 `tag` 小字（`tagTone` 有 `faint`、`ok`、`bad`）、`values` 金額、`trail` 單選圓點、勾選框，或自己可以點的 `actions` 按鈕。列下方要固定顯示區塊時用 `footer`（例如旅行結算車票裡的收款帳號與「付款」按鈕）。
 - 規則：
   - 不在別的檔案自己寫清單的列、欄寬和分隔線。
   - 有任何一列有勾選框就加 `lead`，沒有的列會自己留空位。
@@ -35,7 +35,7 @@
 - 檔案：[components/popover.tsx](../../components/popover.tsx)
 - 用途：點一下展開、點外部或按 Escape 收起的小型操作選單。
 - 取代：把不常用的按鈕整排攤開。
-- 選單裡的每一項用 `PopoverItem`，不能復原的動作加 `danger`。題目模板的選單有勾選狀態和百分比，不用。
+- 選單裡的每一項用 `PopoverItem`，不能復原的動作加 `danger`。幾項裡面選一項時加 `checked`，外面包 `PopoverGroup`。題目模板的選單有勾選狀態和百分比，不用。
 - 「複製連結」用 `components/copy-link-item.tsx`。
 - 目前使用：房主頁和旅行房間右上角「⋯」選單、建房頁題目模板篩選選單。
 
@@ -50,7 +50,7 @@
   - 內容本身看得出是什麼時加 `hideTitle`，標題只唸給讀螢幕軟體。確認視窗不能用。
   - 連按防護（`useDoubleTapGuard`）也共用在 PaymentFields。
 - 取代：瀏覽器內建 `alert`、`confirm`。
-- 目前使用：房主頁揭曉確認、關閉房間確認、品項和分帳的全部清除確認、一次把好幾個品項分給好幾個人、編輯要重新收款的確認、後台的題目與房間管理、首頁的 QR code 掃描、旅行的花費視窗、付款視窗、它們的刪除確認和收款帳號。
+- 目前使用：房主頁揭曉確認、關閉房間確認、品項和分帳的全部清除確認、一次把好幾個品項分給好幾個人、編輯要重新收款的確認、後台的題目與房間管理、首頁的 QR code 掃描、旅行的花費視窗、付款視窗、它們的刪除確認、收款帳號和結算方式確認。
 
 ## Collapsible
 
@@ -68,8 +68,8 @@
 ## RadioDot
 
 - 檔案：[components/radio-dot.tsx](../../components/radio-dot.tsx)
-- 用途：單選圓點的外觀，放在 `role="radio"` 的按鈕裡，整列都可以點。
-- 目前使用：選身分、名單標記付款人、差額處理的方式、旅行花費的付款人、付款紀錄的付款人和收款人、收款帳號的收款人。
+- 用途：單選圓點的外觀，放在 `role="radio"` 的按鈕裡，整列都可以點。選單裡用 `PopoverItem` 的 `checked`。
+- 目前使用：選身分、名單標記付款人、差額處理的方式、旅行花費的付款人、付款紀錄的付款人和收款人、收款帳號的收款人、旅行的結算方式。
 
 ## Switch
 
@@ -173,7 +173,8 @@
 | BillItemEditor / BillMemberEditor | [components/bill-row-editor.tsx](../../components/bill-row-editor.tsx) | 直接在那一列改品項的名稱和價格（分帳品項頁）、改名字（分帳名單頁和旅行名單頁），填對就套用 |
 | TripScreen | [components/trip-screen.tsx](../../components/trip-screen.tsx) | 旅行房間的花費頁、結算頁和名單頁，開房的人和朋友共用 |
 | TripMembersScreen | [components/trip-members-screen.tsx](../../components/trip-members-screen.tsx) | 旅行房間的名單頁，可加人、改名、停用和重新啟用 |
-| TripItemsTable / TripMembersTable / TripTransfers / TripPaymentsTable / TripPair | [components/trip-view.tsx](../../components/trip-view.tsx) | 旅行的花費清單、名單（付款、負擔）、結算車票（自己要付的那張可展開收款帳號與付款按鈕）和付款紀錄清單，以及停用排最後的 `sortTripMembers` |
+| TripItemsTable / TripMembersTable / TripTransfers / TripPaymentsTable / TripPair | [components/trip-view.tsx](../../components/trip-view.tsx) | 旅行的花費清單、名單（付款、負擔）、結算車票（自己要付的那張可展開收款帳號與付款按鈕，結算方式確認也用）和付款紀錄清單，以及停用排最後的 `sortTripMembers` |
+| TripSettlementMethodItems / TripSettlementMethodModal | [components/trip-settlement-method.tsx](../../components/trip-settlement-method.tsx) | 旅行結算頁「⋯」裡的「結算方式」和換之前的確認，只給開房的人 |
 | TripItemModal | [components/trip-item-modal.tsx](../../components/trip-item-modal.tsx) | 新增和編輯花費，整張是車票（`.ticket-sheet`），含刪除確認 |
 | TripRecordModal / TripMemberRow / useTripRecord | [components/trip-record-modal.tsx](../../components/trip-record-modal.tsx) | 花費和付款視窗共用車票外框與刪除確認；TripMemberRow 和 useTripRecord 也用在收款帳號視窗 |
 | useTripMemberEdits / createSaveQueue | [components/client/use-trip-member-edits.ts](../../components/client/use-trip-member-edits.ts)、[components/client/save-queue.ts](../../components/client/save-queue.ts) | 旅行名單的改名和停用。同一個人連改好幾次時排隊存，房主頁勾「已收到」也用同一個排隊 |

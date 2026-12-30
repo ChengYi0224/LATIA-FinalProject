@@ -125,6 +125,8 @@ interface TripTransfersProps {
   onlyMine?: boolean;
   /** 記一筆付款。結算頁才傳，房間關閉後不傳。 */
   onPay?: (transfer: PublicTripDto["transfers"][number]) => void;
+  /** 換結算方式的確認才傳，要退錢的標「退回」。 */
+  isRefund?: (transfer: PublicTripDto["transfers"][number]) => boolean;
 }
 
 /** 照目前花費減掉付款紀錄後，還差誰要付給誰多少。一筆是一張車票。 */
@@ -133,6 +135,7 @@ export function TripTransfers({
   memberId,
   onlyMine = false,
   onPay,
+  isRefund,
 }: TripTransfersProps) {
   const isMine = (transfer: PublicTripDto["transfers"][number]) =>
     transfer.fromMemberId === memberId || transfer.toMemberId === memberId;
@@ -164,6 +167,8 @@ export function TripTransfers({
             // 紙往兩邊多出來，票上的字才會和上面的清單對齊
             className={`ticket-row -mx-4.5 px-4.5 font-bold ${hasFooter ? "ticket-row--split" : ""}`}
             name={<TripPair trip={trip} pair={transfer} />}
+            tag={isRefund?.(transfer) ? "退回" : undefined}
+            tagTone="bad"
             values={[formatAmount(transfer.amount)]}
             strong
             onClick={canOwnerPay ? () => onPay(transfer) : undefined}

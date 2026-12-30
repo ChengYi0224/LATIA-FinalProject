@@ -2,7 +2,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CreateRoomResult } from "@/lib/db/bill";
 import { logDbError, mapDbResultString, mapPgErrorCode } from "@/lib/db/errors";
 import { getServiceRoleClient } from "@/lib/db/supabase";
-import type { DbErrorResult, DbMutationFailure, SplitMode } from "@/lib/db/types";
+import type {
+  DbErrorResult,
+  DbMutationFailure,
+  SplitMode,
+  TripSettlementMethod,
+} from "@/lib/db/types";
 import type {
   PaymentInfo,
   TripItemBody,
@@ -12,6 +17,7 @@ import type {
 import type { Sha256Hex } from "@/lib/vote/crypto";
 
 export interface TripDataRecord {
+  settlementMethod: TripSettlementMethod;
   members: Array<{ id: string; name: string; isActive: boolean; payment: PaymentInfo | null }>;
   items: Array<{
     id: string;
@@ -38,6 +44,7 @@ export interface TripDataRecord {
 
 /** 資料庫函式 get_trip 回傳的內容。 */
 interface TripPayload {
+  settlement_method?: TripSettlementMethod;
   members: Array<{
     id: string;
     name: string;
@@ -79,6 +86,10 @@ export interface TripActor {
 
 export type TripMemberUpdateResult =
   | { ok: true; member: { id: string; name: string; isActive: boolean } }
+  | { ok: false; reason: DbMutationFailure };
+
+export type TripSettlementMutationResult =
+  | { ok: true; settlementMethod: TripSettlementMethod }
   | { ok: false; reason: DbMutationFailure };
 
 export interface CreateTripRoomInput {
@@ -130,6 +141,15 @@ export interface TripDb {
     memberId: string,
     patch: UpdateTripMemberBody,
   ): Promise<TripMemberUpdateResult>;
+  setTripSettlementMethod(
+    roomId: string,
+    method: TripSettlementMethod,
+    confirmed: boolean,
+  ): Promise<TripSettlementMutationResult>;
+}
+
+function isSettlementMethod(value: unknown): value is TripSettlementMethod {
+  return value === "net" || value === "direct";
 }
 
 /** 建立旅行房間資料層實例。未傳入 client 時使用伺服器 service role 連線。 */
@@ -170,6 +190,8 @@ export function createTripDb(client?: SupabaseClient): TripDb {
     return {
       ok: true,
       trip: {
+        // 舊的資料庫函式沒有這一欄，當成互相抵銷
+        settlementMethod: payload.settlement_method ?? "net",
         members: payload.members.map((row) => ({
           id: row.id,
           name: row.name,
@@ -266,6 +288,30 @@ export function createTripDb(client?: SupabaseClient): TripDb {
     };
   }
 
+  async function setTripSettlementMethod(
+    roomId: string,
+    method: TripSettlementMethod,
+    confirmed: boolean,
+  ): Promise<TripSettlementMutationResult> {
+    const { data, error } = await resolveClient().rpc("set_trip_settlement_method", {
+      p_room_id: roomId,
+      p_method: method,
+      p_confirmed: confirmed,
+    });
+    if (error) {
+      logDbError("set_trip_settlement_method", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+    const payload = data as { status?: unknown; settlement_method?: unknown } | null;
+    const status = mapDbResultString(String(payload?.status));
+    if (status !== "ok") {
+      return { ok: false, reason: status };
+    }
+    return isSettlementMethod(payload?.settlement_method)
+      ? { ok: true, settlementMethod: payload.settlement_method }
+      : { ok: false, reason: "internal_error" };
+  }
+
   return {
     createTripRoom,
     getTripByRoom,
@@ -320,6 +366,7 @@ export function createTripDb(client?: SupabaseClient): TripDb {
     createTripMember: (roomId, name) =>
       mutateTrip("add_trip_member", { p_room_id: roomId, p_name: name }),
     updateTripMember,
+    setTripSettlementMethod,
   };
 }
 
@@ -334,3 +381,4 @@ export const deleteTripPayment = defaultTripDb.deleteTripPayment;
 export const setTripMemberAccount = defaultTripDb.setTripMemberAccount;
 export const createTripMember = defaultTripDb.createTripMember;
 export const updateTripMember = defaultTripDb.updateTripMember;
+export const setTripSettlementMethod = defaultTripDb.setTripSettlementMethod;

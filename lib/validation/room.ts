@@ -422,6 +422,22 @@ export const updateTripMemberBodySchema = z
 
 export type UpdateTripMemberBody = z.infer<typeof updateTripMemberBodySchema>;
 
+/** 房主換旅行房間的結算方式。 */
+export const tripSettlementMethodBodySchema = z
+  .object({
+    method: z.enum(["net", "direct"]),
+    /** 已有人付款時才要帶：房主在確認視窗看到的誰付給誰。 */
+    confirmed: z
+      .array(
+        z
+          .object({ fromMemberId: z.guid(), toMemberId: z.guid(), amount: z.number().int() })
+          .strict(),
+      )
+      .max(EXPECTED_TOTAL_MAX * EXPECTED_TOTAL_MAX)
+      .optional(),
+  })
+  .strict();
+
 export const updateMemberPaidBodySchema = z
   .object({
     paid: z.boolean(),

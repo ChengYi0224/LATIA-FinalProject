@@ -20,7 +20,7 @@
 | `404` | `not_found` | 房間不存在、題目不存在，或題目不屬於該房間 |
 | `409` | `already_voted` | 同一題已投過，不能改答案或重複投票 |
 | `409` | `revealed` | 題目已揭曉，不能投票 |
-| `409` | `room_closed` | 房間已關閉，不能投票、認領品項、改花費、新增／修改／刪除付款紀錄、設定／清除收款帳號、改名單或揭曉未揭曉題目 |
+| `409` | `room_closed` | 房間已關閉，不能投票、認領品項、改花費、新增／修改／刪除付款紀錄、設定／清除收款帳號、改名單、切換結算方式或揭曉未揭曉題目 |
 | `404` | `item_not_found` | 旅行房間的花費不存在，或不屬於該房間 |
 | `409` | `too_many_items` | 旅行房間的花費筆數已達上限 |
 | `404` | `payment_not_found` | 旅行房間的付款紀錄不存在，或不屬於該房間 |
@@ -28,6 +28,7 @@
 | `404` | `member_not_found` | 旅行房間的成員不存在，或不屬於該房間 |
 | `409` | `duplicate_name` | 旅行房間的名字和同房其他人重複 |
 | `409` | `too_many_members` | 旅行房間的人數已達 200，或人數乘花費筆數超過 1000 |
+| `409` | `payments_exist` | 已有付款紀錄，切換結算方式未帶確認 |
 | `409` | `full` | 此題投票人數已達上限 |
 | `409` | `not_enough` | 票數少於 3 票，不能揭曉 |
 | `409` | `claim_locked` | 認領會動到已收到款項的人的金額 |
@@ -36,7 +37,7 @@
 | `409` | `too_many_votes` | 編輯後的人數比已投的票少 |
 | `409` | `question_locked` | 編輯動到有人投過或已揭曉的題目 |
 | `409` | `gone` | 編輯送來的成員、品項或題目不在這間房 |
-| `409` | `conflict` | 打開編輯之後別台裝置存過，要重新讀取再改。或存的時候帳單一直在變，再試一次 |
+| `409` | `conflict` | 打開編輯之後別台裝置存過，要重新讀取再改。切換結算方式確認之後又有人記帳，要重新確認。或存的時候帳單一直在變，再試一次 |
 | `429` | `too_many_rooms` | 同一個網路這小時建太多房間 |
 | `429` | `too_many_changes` | 同一個網路這小時新增太多旅行花費、付款紀錄或旅行成員 |
 | `500` | `internal_error` | 未預期的伺服器或資料庫錯誤 |
@@ -205,12 +206,13 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
 }
 ```
 
-- `room.type` 為 `"trip"` 時額外包含 `trip`。`isOwner` 代表這次請求帶的 `x-owner-key` 是否正確。名單照加入順序排。`isActive` 是 `false` 代表已停用，停用之前的花費、負擔和結算都留著，也能繼續被選來分攤或付錢。`share` 是整數元，全部人加起來等於 `total`。`paid` 是先墊的花費總額，`sent` 是已付給別人的付款紀錄總額，`received` 是已收到別人付的付款紀錄總額。`balance` 是 `paid - share + sent - received`，正的代表別人要給他，負的代表他要給別人（付得比該付的多時會反過來）。`payment` 是該成員留的收款帳號（銀行代碼與帳號，未填為 `null`）。`shares` 是實際份額，最多兩位小數。`editorMemberId` 是最後編輯的人，`revision` 是這筆的版本，每改一次加 1：
+- `room.type` 為 `"trip"` 時額外包含 `trip`。`isOwner` 代表這次請求帶的 `x-owner-key` 是否正確。`settlementMethod` 是結算方式：`"net"` 是互相抵銷（預設），`"direct"` 是還給付款的人。名單照加入順序排。`isActive` 是 `false` 代表已停用，停用之前的花費、負擔和結算都留著，也能繼續被選來分攤或付錢。`share` 是整數元，全部人加起來等於 `total`。`paid` 是先墊的花費總額，`sent` 是已付給別人的付款紀錄總額，`received` 是已收到別人付的付款紀錄總額。`balance` 是 `paid - share + sent - received`，正的代表別人要給他，負的代表他要給別人（付得比該付的多時會反過來）。`payment` 是該成員留的收款帳號（銀行代碼與帳號，未填為 `null`）。`shares` 是實際份額，最多兩位小數。`editorMemberId` 是最後編輯的人，`revision` 是這筆的版本，每改一次加 1：
 
 ```json
 {
   "trip": {
     "isOwner": true,
+    "settlementMethod": "net",
     "members": [
       {
         "id": "30000000-0000-0000-0000-000000000001",
@@ -460,6 +462,17 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
 - 房間類型為 `"bill"` 時額外回傳與 `GET /api/rooms/[code]` 相同結構的 `bill` 欄位（含每人負擔金額、付款人標記 `isPayer` 與已收款時間 `paidAt`）。`"signal"` 房間不含 `bill`。
 - 旅行房間沒有房主頁，回 `404`。
 - 常見錯誤：`400`、`403`、`404`
+
+### `PUT /api/rooms/[code]/manage/settlement`
+
+房主切換旅行房間的結算方式，全部人看到同一種。只有旅行房間有，其他房間回 `404`。
+
+- 必填 Header：`x-owner-key`
+- Body：`{ "method": "net" | "direct", "confirmed": [{ "fromMemberId": "<成員 id>", "toMemberId": "<成員 id>", "amount": 250 }] }`。`"net"` 是互相抵銷（預設），`"direct"` 是還給付款的人。不接受其他欄位。
+- `confirmed` 選填，是房主在確認視窗看到的誰付給誰。已有付款紀錄且要換成不同方式時必須帶，沒帶回 `409`（`payments_exist`）。和現在算出來的不同，代表確認之後又有人記帳，不寫入，回 `409`（`conflict`）。
+- 成功回應（`200`）：`{ "status": "ok", "settlementMethod": "direct" }`
+- 只接受從本站頁面送出的請求，別的網站代送回 `403`（`forbidden`）。
+- 常見錯誤：`400`（`invalid_input`）、`403`（`forbidden`）、`404`（`not_found`，非旅行房間也回 `not_found`）、`409`（`room_closed`、`payments_exist`、`conflict`）
 
 ### `POST /api/rooms/[code]/manage/questions/[id]/reveal`
 

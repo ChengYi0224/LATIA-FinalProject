@@ -11,6 +11,7 @@ import type {
   PublicTripMemberDto,
   PublicTripPaymentDto,
   TripPaymentPayload,
+  TripSettlementMethod,
   UpdateTripMemberPayload,
 } from "@/components/client/api";
 import { useModalHistory } from "@/components/client/use-modal-history";
@@ -23,6 +24,10 @@ import { TripAccountModal } from "@/components/trip-account-modal";
 import { TripItemModal } from "@/components/trip-item-modal";
 import { TripMembersScreen } from "@/components/trip-members-screen";
 import { TripPaymentModal } from "@/components/trip-payment-modal";
+import {
+  TripSettlementMethodItems,
+  TripSettlementMethodModal,
+} from "@/components/trip-settlement-method";
 import {
   TripItemsTable,
   TripMembersTable,
@@ -46,7 +51,9 @@ function TripHeader({ name, onBack, menu }: { name: string; onBack: () => void; 
 type TripModal =
   | { kind: "item"; item: PublicTripItemDto | null }
   | { kind: "payment"; payment: PublicTripPaymentDto | null; initial?: TripPaymentPayload }
-  | { kind: "account" };
+  | { kind: "account" }
+  /** 換成 method 之前的確認。 */
+  | { kind: "settlementMethod"; method: TripSettlementMethod };
 
 interface TripScreenProps {
   room: PublicRoomDto;
@@ -111,14 +118,26 @@ export function TripScreen({
           name={member.name}
           onBack={onBack}
           menu={(closeMenu) => (
-            <PopoverItem
-              onClick={() => {
-                closeMenu();
-                modal.open({ kind: "account" });
-              }}
-            >
-              收款帳號
-            </PopoverItem>
+            <>
+              <PopoverItem
+                onClick={() => {
+                  closeMenu();
+                  modal.open({ kind: "account" });
+                }}
+              >
+                收款帳號
+              </PopoverItem>
+              {!closed && trip.isOwner && ownerKey ? (
+                <TripSettlementMethodItems
+                  code={room.code}
+                  trip={trip}
+                  ownerKey={ownerKey}
+                  closeMenu={closeMenu}
+                  onConfirm={(method) => modal.open({ kind: "settlementMethod", method })}
+                  onRefresh={onRefresh}
+                />
+              ) : null}
+            </>
           )}
         />
         <PageTitle>結算</PageTitle>
@@ -154,6 +173,14 @@ export function TripScreen({
             actor={actor}
             payment={modal.content.payment}
             initial={modal.content.initial}
+          />
+        ) : null}
+        {modal.content?.kind === "settlementMethod" && ownerKey ? (
+          <TripSettlementMethodModal
+            {...modalProps}
+            trip={trip}
+            method={modal.content.method}
+            ownerKey={ownerKey}
           />
         ) : null}
         {modal.content?.kind === "account" ? (

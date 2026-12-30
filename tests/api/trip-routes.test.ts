@@ -63,6 +63,11 @@ vi.mock("@/lib/db/trip", () => {
             },
           },
     ),
+    setTripSettlementMethod: vi.fn(async (_room: string, method: "net" | "direct") =>
+      state.failure
+        ? { ok: false, reason: state.failure }
+        : { ok: true, settlementMethod: method },
+    ),
   };
 });
 
@@ -79,6 +84,7 @@ import { POST as postPayment } from "@/app/api/rooms/[code]/payments/route";
 import { PATCH as patchMember } from "@/app/api/rooms/[code]/manage/members/[id]/route";
 import { POST as postClose } from "@/app/api/rooms/[code]/manage/close/route";
 import { GET as getManage } from "@/app/api/rooms/[code]/manage/route";
+import { PUT as putSettlement } from "@/app/api/rooms/[code]/manage/settlement/route";
 import { GET as getRoom } from "@/app/api/rooms/[code]/route";
 import { POST as postRoom } from "@/app/api/rooms/route";
 import { closeRoom, createRoom, setMemberPaid, takeRoomQuota } from "@/lib/db/bill";
@@ -91,6 +97,7 @@ import {
   saveTripItem,
   saveTripPayment,
   setTripMemberAccount,
+  setTripSettlementMethod,
   updateTripMember,
 } from "@/lib/db/trip";
 
@@ -135,6 +142,7 @@ beforeEach(() => {
     ownerKeyHash: hashOwnerKey(OWNER_KEY),
   };
   state.trip = {
+    settlementMethod: "net",
     members: [
       { id: M_A, name: "阿義", isActive: true, payment: null },
       { id: M_B, name: "小華", isActive: true, payment: PAYMENT_B },
@@ -177,10 +185,13 @@ describe("旅行房間 API", () => {
     expect(res.status).toBe(400);
   });
 
-  it("房間頁看得到金額、結算和最後編輯的人", async () => {
+  it("房間頁看得到金額、結算、結算方式、房主身分和最後編輯的人", async () => {
     const res = await getRoom(req("GET"), roomCtx);
     const body = await res.json();
     expect(res.status).toBe(200);
+    expect(body.trip.isOwner).toBe(false);
+    expect(body.trip.settlementMethod).toBe("net");
+    expect(body.trip.payments).toEqual([]);
     expect(body.trip.total).toBe(1500);
     expect(body.trip.items[0]).toMatchObject({
       name: "火車票",
@@ -194,6 +205,146 @@ describe("旅行房間 API", () => {
     ]);
     expect(body.trip.transfers).toEqual([{ fromMemberId: M_A, toMemberId: M_B, amount: 750 }]);
     expect(JSON.stringify(body)).not.toContain("wnerKey");
+
+    const ownerBody = await (
+      await getRoom(req("GET", undefined, { "x-owner-key": OWNER_KEY }), roomCtx)
+    ).json();
+    expect(ownerBody.trip.isOwner).toBe(true);
+
+    const wrongBody = await (
+      await getRoom(req("GET", undefined, { "x-owner-key": "wrong" }), roomCtx)
+    ).json();
+    expect(wrongBody.trip.isOwner).toBe(false);
+  });
+
+  it("房間頁依結算方式與付款紀錄回傳不同轉帳結果", async () => {
+    state.trip = {
+      settlementMethod: "net",
+      members: [
+        { id: M_A, name: "甲", isActive: true, payment: null },
+        { id: M_B, name: "乙", isActive: true, payment: null },
+        { id: M_C, name: "丙", isActive: true, payment: null },
+      ],
+      items: [
+        {
+          id: I_1,
+          name: "午餐",
+          price: 300,
+          splitMode: "equal",
+          payerMemberId: M_B,
+          editorMemberId: M_B,
+          revision: 1,
+          weights: { [M_A]: 1, [M_B]: 0, [M_C]: 0 },
+        },
+        {
+          id: "40000000-0000-0000-0000-000000000002",
+          name: "車票",
+          price: 300,
+          splitMode: "equal",
+          payerMemberId: M_C,
+          editorMemberId: M_C,
+          revision: 1,
+          weights: { [M_A]: 0, [M_B]: 1, [M_C]: 0 },
+        },
+        {
+          id: "40000000-0000-0000-0000-000000000003",
+          name: "門票",
+          price: 150,
+          splitMode: "equal",
+          payerMemberId: M_C,
+          editorMemberId: M_C,
+          revision: 1,
+          weights: { [M_A]: 1, [M_B]: 0, [M_C]: 0 },
+        },
+      ],
+      payments: [
+        {
+          id: "50000000-0000-0000-0000-000000000001",
+          fromMemberId: M_A,
+          toMemberId: M_C,
+          amount: 200,
+          editorMemberId: M_A,
+          revision: 1,
+        },
+      ],
+    };
+
+    const netBody = await (await getRoom(req("GET"), roomCtx)).json();
+    expect(netBody.trip.settlementMethod).toBe("net");
+    expect(netBody.trip.members[0]).toMatchObject({ sent: 200, received: 0, balance: -250 });
+    expect(netBody.trip.transfers).toEqual([{ fromMemberId: M_A, toMemberId: M_C, amount: 250 }]);
+
+    state.trip.settlementMethod = "direct";
+    const directBody = await (await getRoom(req("GET"), roomCtx)).json();
+    expect(directBody.trip.settlementMethod).toBe("direct");
+    expect(directBody.trip.transfers).toEqual([
+      { fromMemberId: M_A, toMemberId: M_B, amount: 300 },
+      { fromMemberId: M_B, toMemberId: M_C, amount: 300 },
+      { fromMemberId: M_C, toMemberId: M_A, amount: 50 },
+    ]);
+  });
+
+  it("只有帶對房主金鑰能切換旅行結算方式，已有人付款未確認回 409", async () => {
+    const owner = { "x-owner-key": OWNER_KEY };
+    const okRes = await putSettlement(req("PUT", { method: "direct" }, owner), roomCtx);
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({ status: "ok", settlementMethod: "direct" });
+    expect(setTripSettlementMethod).toHaveBeenLastCalledWith(ROOM_ID, "direct", false);
+
+    const seen = [{ fromMemberId: M_A, toMemberId: M_B, amount: 750 }];
+    const confirmedRes = await putSettlement(
+      req("PUT", { method: "net", confirmed: seen }, owner),
+      roomCtx,
+    );
+    expect(confirmedRes.status).toBe(200);
+    expect(setTripSettlementMethod).toHaveBeenLastCalledWith(ROOM_ID, "net", true);
+
+    // 確認之後又有人記帳，和他看到的不同，不換
+    vi.mocked(setTripSettlementMethod).mockClear();
+    const changed = await putSettlement(
+      req("PUT", { method: "net", confirmed: [{ ...seen[0], amount: 700 }] }, owner),
+      roomCtx,
+    );
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toEqual({ error: "conflict" });
+    expect(setTripSettlementMethod).not.toHaveBeenCalled();
+
+    expect((await putSettlement(req("PUT", { method: "direct" }), roomCtx)).status).toBe(403);
+    expect(
+      (await putSettlement(req("PUT", { method: "direct" }, { "x-owner-key": "wrong" }), roomCtx))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await putSettlement(
+          req("PUT", { method: "direct" }, { ...owner, "sec-fetch-site": "cross-site" }),
+          roomCtx,
+        )
+      ).status,
+    ).toBe(403);
+
+    for (const badBody of [
+      {},
+      { method: "other" },
+      { method: "direct", confirmed: true },
+      { method: "direct", extra: 1 },
+    ]) {
+      expect((await putSettlement(req("PUT", badBody, owner), roomCtx)).status).toBe(400);
+    }
+
+    state.failure = "payments_exist";
+    const payRes = await putSettlement(req("PUT", { method: "direct" }, owner), roomCtx);
+    expect(payRes.status).toBe(409);
+    expect(await payRes.json()).toEqual({ error: "payments_exist" });
+
+    state.failure = "room_closed";
+    const closedRes = await putSettlement(req("PUT", { method: "net" }, owner), roomCtx);
+    expect(closedRes.status).toBe(409);
+    expect(await closedRes.json()).toEqual({ error: "room_closed" });
+
+    state.failure = null;
+    state.room.type = "bill";
+    expect((await putSettlement(req("PUT", { method: "direct" }, owner), roomCtx)).status).toBe(404);
   });
 
   it("不用房主金鑰就能新增、修改、刪除花費", async () => {

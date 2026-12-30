@@ -2184,7 +2184,7 @@ def run_first_visit_flow(browser) -> None:
 
 
 def make_trip_api():
-    """假的旅行房間：記住花費、付款紀錄、收款帳號與名單，照餘額算結算。"""
+    """假的旅行房間：記住花費、付款紀錄、收款帳號、名單與結算方式。"""
     state = {
         "status": "open",
         "members": [
@@ -2193,6 +2193,7 @@ def make_trip_api():
             {"id": "m-2", "name": "小美", "isActive": True},
         ],
         "nextMember": 3,
+        "method": "net",
         "items": [],
         "payments": [],
         "member_payments": {},
@@ -2239,6 +2240,18 @@ def make_trip_api():
             by_id[p["toMemberId"]]["received"] += p["amount"]
         for member in members:
             member["balance"] = member["paid"] - member["share"] + member["sent"] - member["received"]
+        owed = {}
+        for item in items:
+            for member_id, share in item["shares"].items():
+                pair = (member_id, item["payerMemberId"])
+                owed[pair] = owed.get(pair, 0) + share
+        for p in state["payments"]:
+            pair = (p["toMemberId"], p["fromMemberId"])
+            owed[pair] = owed.get(pair, 0) + p["amount"]
+        direct = [
+            {"fromMemberId": a, "toMemberId": b, "amount": owed.get((a, b), 0) - owed.get((b, a), 0)}
+            for a in by_id for b in by_id
+        ]
         creditors = sorted(
             [{"id": m["id"], "left": m["balance"]} for m in members if m["balance"] > 0],
             key=lambda x: -x["left"],
@@ -2275,10 +2288,13 @@ def make_trip_api():
         ]
         return {
             "isOwner": is_owner,
+            "settlementMethod": state["method"],
             "members": members,
             "items": items,
             "payments": payments,
-            "transfers": transfers,
+            "transfers": transfers if state["method"] == "net" else sorted(
+                [t for t in direct if t["amount"] > 0], key=lambda t: -t["amount"]
+            ),
             "total": sum(item["price"] for item in items),
         }
 
@@ -2301,6 +2317,16 @@ def make_trip_api():
             return
         if state["status"] != "open":
             route.fulfill(status=409, json={"error": "room_closed"})
+            return
+        if path.endswith("/manage/settlement"):
+            if not is_owner:
+                route.fulfill(status=403, json={"error": "forbidden"})
+                return
+            if state["payments"] and body["method"] != state["method"] and "confirmed" not in body:
+                route.fulfill(status=409, json={"error": "payments_exist"})
+                return
+            state["method"] = body["method"]
+            route.fulfill(json={"status": "ok", "settlementMethod": state["method"]})
             return
         if path.endswith("/account"):
             member_id = path.rsplit("/members/", 1)[1].split("/", 1)[0]
@@ -3477,6 +3503,186 @@ def run_trip_members_flow(browser) -> None:
     print("PASS: trip members flow")
 
 
+def run_trip_settlement_flow(browser) -> None:
+    """旅行換結算方式：只有開房的人能換，有付款紀錄先確認並標退回。"""
+    state, handle = make_trip_api()
+    state["items"] = [
+        {"id": "i-1", "revision": 1, "name": "午餐", "price": 300, "payerId": "m-1", "editorId": "m-1",
+         "splitMode": "equal", "weights": {"m-0": 1, "m-1": 0, "m-2": 0}},
+        {"id": "i-2", "revision": 1, "name": "車票", "price": 300, "payerId": "m-2", "editorId": "m-2",
+         "splitMode": "equal", "weights": {"m-0": 0, "m-1": 1, "m-2": 0}},
+        {"id": "i-3", "revision": 1, "name": "門票", "price": 150, "payerId": "m-2", "editorId": "m-2",
+         "splitMode": "equal", "weights": {"m-0": 1, "m-1": 0, "m-2": 0}},
+    ]
+    sample_payment = {
+        "id": "p-1", "fromMemberId": "m-0", "toMemberId": "m-2", "amount": 200,
+        "editorMemberId": "m-0", "revision": 1,
+    }
+
+    owner_context = browser.new_context(viewport={"width": 360, "height": 740})
+    owner_context.route("**/api/**", handle)
+    owner = owner_context.new_page()
+    owner.add_init_script(
+        "localStorage.setItem('signal:owner-key:TRPAAA', 'owner');"
+        "localStorage.setItem('signal:member:TRPAAA', 'm-0');"
+    )
+    owner.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+    owner.get_by_role("button", name="結算").click()
+    expect(owner.get_by_role("heading", name="結算", exact=True)).to_be_visible()
+
+    tickets = owner.get_by_label("結算", exact=True).locator(".ticket-row")
+    more = owner.get_by_role("button", name="更多")
+
+    def method(label: str):
+        return owner.get_by_role("menuitemradio", name=label)
+
+    def fits(what: str) -> None:
+        assert owner.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"{what}出現橫向捲軸"
+
+    # 結算方式在「⋯」裡，預設互相抵銷。還沒有付款紀錄時直接換，不跳確認
+    expect(tickets).to_have_count(1)
+    expect(owner.get_by_text("結算方式")).to_have_count(0)
+    more.click()
+    expect(method("互相抵銷")).to_have_attribute("aria-checked", "true")
+    expect(method("還給付款的人")).to_have_attribute("aria-checked", "false")
+    fits("結算頁的選單")
+    dot = method("互相抵銷").locator("[aria-hidden]").bounding_box()
+    # 選單展開時會縮放，只看寬高有沒有一樣
+    assert dot["width"] > 15 and abs(dot["width"] - dot["height"]) < 0.5, f"單選圓點變形：{dot}"
+    maybe_shot(owner, "trip-settlement-menu.png")
+    method("還給付款的人").click()
+    expect(tickets).to_have_count(3)
+    expect(owner.get_by_role("menu")).to_have_count(0)
+    assert state["requests"][-1] == (
+        "PUT", "/rooms/TRPAAA/manage/settlement", {"method": "direct"}
+    ), state["requests"][-1]
+
+    # 別人剛付款，畫面還沒更新：換成最新的內容，先問再換
+    state["payments"].append(sample_payment)
+    more.click()
+    method("互相抵銷").click()
+    dialog = owner.get_by_role("dialog", name="結算方式確認")
+    expect(dialog.get_by_text("已有人付款，切換後如下")).to_be_visible()
+    expect(dialog.locator(".ticket-row")).to_have_count(1)
+    expect(dialog.locator(".ticket-row").first).to_contain_text("阿義→小美")
+    expect(dialog.get_by_role("button", name="付款")).to_have_count(0)
+    # 手機返回鍵只關確認視窗，還在結算頁
+    owner.go_back()
+    expect(dialog).to_have_count(0)
+    expect(owner.get_by_role("heading", name="結算", exact=True)).to_be_visible()
+    assert state["method"] == "direct"
+
+    more.click()
+    click_to_confirm(owner, method("互相抵銷"))
+    dialog.get_by_role("button", name="切換").click()
+    expect(tickets).to_have_count(1)
+    assert state["requests"][-1] == (
+        "PUT", "/rooms/TRPAAA/manage/settlement",
+        {"method": "net", "confirmed": [{"fromMemberId": "m-0", "toMemberId": "m-2", "amount": 250}]},
+    ), state["requests"][-1]
+
+    # 換成還給付款的人，要退錢的標「退回」
+    expect(owner.get_by_text("已切換")).to_have_css("opacity", "0", timeout=4000)
+    more.click()
+    click_to_confirm(owner, method("還給付款的人"))
+    expect(dialog.locator(".ticket-row")).to_have_count(3)
+    expect(dialog).to_contain_text("退回")
+    fits("確認視窗")
+    assert_aligned(owner)
+    maybe_shot(owner, "trip-settlement-confirm.png")
+
+    # 視窗開著時阿義又付了錢，列出來的跟著變
+    sample_payment["amount"] = 230
+    expect(dialog.locator(".ticket-row").last).to_contain_text("80", timeout=10_000)
+    dialog.get_by_role("button", name="切換").click()
+    expect(dialog).to_have_count(0)
+    expect(tickets).to_have_count(3)
+    expect(owner.get_by_text("退回")).to_have_count(0)
+    assert_aligned(owner)
+    maybe_shot(owner, "trip-settlement-direct.png")
+
+    # 其他人的「⋯」沒有結算方式，開房的人換了之後會自己更新
+    member_context = browser.new_context(viewport={"width": 360, "height": 740})
+    member_context.route("**/api/**", handle)
+    member = member_context.new_page()
+    member.add_init_script("localStorage.setItem('signal:member:TRPAAA', 'm-1');")
+    member.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+    member.get_by_role("button", name="結算").click()
+    expect(member.get_by_label("結算", exact=True).locator(".ticket-row")).to_have_count(3)
+    member.get_by_role("button", name="更多").click()
+    expect(member.get_by_role("menuitem", name="收款帳號")).to_be_visible()
+    expect(member.get_by_text("結算方式")).to_have_count(0)
+    more.click()
+    method("互相抵銷").click()
+    dialog.get_by_role("button", name="切換").click()
+    expect(member.get_by_label("結算", exact=True).locator(".ticket-row")).to_have_count(1, timeout=10_000)
+
+    member_context.close()
+    owner_context.close()
+
+    # 6 個人 15 筆車票時，確認視窗不能超出畫面，清單要能捲動
+    many_state, many_handle = make_trip_api()
+    many_state["members"] = [
+        {"id": f"m-{i}", "name": name, "isActive": True}
+        for i, name in enumerate(["阿義", "小華", "小美", "阿明", "小芳", "大衛"])
+    ]
+    many_state["nextMember"] = 6
+    idx = 0
+    for i in range(6):
+        for j in range(i + 1, 6):
+            idx += 1
+            many_state["items"].append({
+                "id": f"i-{idx}",
+                "revision": 1,
+                "name": f"花費{idx}",
+                "price": 100 + idx * 10,
+                "payerId": f"m-{j}",
+                "editorId": f"m-{j}",
+                "splitMode": "equal",
+                "weights": {f"m-{k}": 1 if k == i else 0 for k in range(6)},
+            })
+    many_state["payments"].append({
+        "id": "p-1",
+        "fromMemberId": "m-0",
+        "toMemberId": "m-1",
+        "amount": 50,
+        "editorMemberId": "m-0",
+        "revision": 1,
+    })
+    for width, height in [(360, 740), (390, 664)]:
+        ctx = browser.new_context(viewport={"width": width, "height": height})
+        ctx.route("**/api/**", many_handle)
+        page = ctx.new_page()
+        page.add_init_script(
+            "localStorage.setItem('signal:owner-key:TRPAAA', 'owner');"
+            "localStorage.setItem('signal:member:TRPAAA', 'm-0');"
+        )
+        page.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+        page.get_by_role("button", name="結算").click()
+        page.get_by_role("button", name="更多").click()
+        click_to_confirm(page, page.get_by_role("menuitemradio", name="還給付款的人"))
+        many_dialog = page.get_by_role("dialog", name="結算方式確認")
+        many_tickets = many_dialog.locator(".ticket-row")
+        expect(many_tickets).to_have_count(15)
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (
+            f"{width}×{height} 確認視窗出現橫向捲軸"
+        )
+        scroll_box = many_dialog.locator("[data-list]").locator("..")
+        metrics = scroll_box.evaluate(
+            "el => ({ sh: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth })"
+        )
+        assert metrics["sh"] > metrics["ch"], f"{width}×{height} 清單沒有捲動：{metrics}"
+        assert metrics["sw"] <= metrics["cw"], f"{width}×{height} 清單出現橫向捲軸：{metrics}"
+        many_tickets.last.scroll_into_view_if_needed()
+        expect(many_tickets.last).to_be_in_viewport()
+        many_tickets.first.scroll_into_view_if_needed()
+        expect(many_tickets.first).to_be_in_viewport()
+        assert_aligned(page)
+        ctx.close()
+
+    print("PASS: trip settlement flow")
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -3496,6 +3702,7 @@ def main() -> int:
                     run_trip_flow(browser)
                     run_trip_payments_flow(browser)
                     run_trip_members_flow(browser)
+                    run_trip_settlement_flow(browser)
                     return 0
                 run_599_flow(browser)
                 run_100_flow(browser)
@@ -3522,6 +3729,7 @@ def main() -> int:
                 run_trip_flow(browser)
                 run_trip_payments_flow(browser)
                 run_trip_members_flow(browser)
+                run_trip_settlement_flow(browser)
             finally:
                 browser.close()
         return 0
