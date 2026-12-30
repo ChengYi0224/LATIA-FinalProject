@@ -19,6 +19,7 @@ import {
   type ManageVotingQuestionDto,
 } from "@/components/client/api";
 import { createLoadGuard } from "@/components/client/load-guard";
+import { createSaveQueue } from "@/components/client/save-queue";
 import { useRoomRevealSync } from "@/components/client/realtime";
 import { clearBillDraft, pushRecentRoom, removeRecentRoom, saveOwnerKey } from "@/components/client/storage";
 import { CopyLinkItem } from "@/components/copy-link-item";
@@ -77,7 +78,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
 
   const loadGuardRef = useRef(createLoadGuard());
   /** 正在儲存「已收到」的人，和他最後點的結果。 */
-  const wantedPaidRef = useRef(new Map<string, { paid: boolean; amount: number }>());
+  const paidQueueRef = useRef(createSaveQueue<{ paid: boolean; amount: number }>());
 
   /** 已記住的房間代碼；重新查詢時不再寫入，否則首頁按「清除」後又會出現。 */
   const rememberedRef = useRef<string | null>(null);
@@ -211,38 +212,35 @@ export function ManageScreen({ code }: ManageScreenProps) {
     }
 
     showMemberPaid(memberId, nextPaid ? new Date().toISOString() : null);
-    const saving = wantedPaidRef.current.has(memberId);
-    wantedPaidRef.current.set(memberId, { paid: nextPaid, amount });
-    if (saving) {
-      // 前一次還在存，存完會接著存最後點的這次
+    let saved = savedPaidAt;
+    loadGuardRef.current.startWrite();
+    const res = await paidQueueRef.current.save(
+      memberId,
+      { paid: nextPaid, amount },
+      async (wanted) => {
+        const sent = await updateMemberPaid(
+          normalizedCode,
+          memberId,
+          ownerKey,
+          wanted.paid,
+          wanted.amount,
+        );
+        if (sent.ok) {
+          saved = sent.data.paidAt;
+        }
+        return sent;
+      },
+    );
+    const idle = loadGuardRef.current.finishWrite();
+    if (!res) {
       return;
     }
-
-    loadGuardRef.current.startWrite();
-    let saved = savedPaidAt;
-    for (;;) {
-      const wanted = wantedPaidRef.current.get(memberId)!;
-      const res = await updateMemberPaid(
-        normalizedCode,
-        memberId,
-        ownerKey,
-        wanted.paid,
-        wanted.amount,
-      );
-      if (!res.ok) {
-        // 沒有網路時重新查詢也會失敗，所以先換回上次存成功的樣子
-        showMemberPaid(memberId, saved);
-        showToast(res.message);
-        break;
-      }
-      saved = res.data.paidAt;
-      if (wantedPaidRef.current.get(memberId) === wanted) {
-        showMemberPaid(memberId, saved);
-        break;
-      }
+    // 沒有網路時重新查詢也會失敗，所以失敗就換回上次存成功的樣子
+    showMemberPaid(memberId, saved);
+    if (!res.ok) {
+      showToast(res.message);
     }
-    wantedPaidRef.current.delete(memberId);
-    if (loadGuardRef.current.finishWrite()) {
+    if (idle) {
       await loadRoom();
     }
   };

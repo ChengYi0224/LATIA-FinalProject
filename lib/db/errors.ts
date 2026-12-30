@@ -51,6 +51,9 @@ export function mapDbResultString(
     case "too_many_items":
     case "payment_not_found":
     case "too_many_payments":
+    case "member_not_found":
+    case "duplicate_name":
+    case "too_many_members":
       return result;
     default:
       return "internal_error";
@@ -80,6 +83,12 @@ export function mapDbFailureToHttp(reason: DbMutationFailure): HttpErrorDescript
       return { status: 404, error: "payment_not_found" };
     case "too_many_payments":
       return { status: 409, error: "too_many_payments" };
+    case "member_not_found":
+      return { status: 404, error: "member_not_found" };
+    case "duplicate_name":
+      return { status: 409, error: "duplicate_name" };
+    case "too_many_members":
+      return { status: 409, error: "too_many_members" };
     case "claim_locked":
       return { status: 409, error: "claim_locked" };
     case "amount_changed":

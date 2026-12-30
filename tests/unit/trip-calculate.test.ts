@@ -154,4 +154,43 @@ describe("calculateTrip", () => {
   it("先付的人不在名單裡時不算", () => {
     expect(() => calculateTrip(["a"], [item("x", 1, "ghost", { a: 1 })])).toThrow();
   });
+
+  it("途中加入的人排在最後，舊花費為 0，不會搶走原本的差額 1 元", () => {
+    const result = calculateTrip(
+      ["a", "b", "c", "late"],
+      [item("old", 100, "c", { a: 1, b: 1, c: 1, late: 0 })],
+    );
+    expect(result.memberTotals.a.share).toBe(34);
+    expect(result.memberTotals.b.share).toBe(33);
+    expect(result.memberTotals.c.share).toBe(33);
+    expect(result.memberTotals.late).toEqual({
+      paid: 0,
+      share: 0,
+      sent: 0,
+      received: 0,
+      balance: 0,
+    });
+    expect(result.transfers.some((t) => t.fromMemberId === "late" || t.toMemberId === "late")).toBe(
+      false,
+    );
+  });
+
+  it("停用的人之後仍可分攤或付款，先前和後來的花費都會一起結算", () => {
+    const result = calculateTrip(
+      ["a", "b", "paused"],
+      [
+        item("before", 600, "a", { a: 1, b: 1, paused: 1 }),
+        item("after", 300, "paused", { a: 1, b: 1, paused: 1 }),
+      ],
+    );
+    expect(result.total).toBe(900);
+    expect(result.memberTotals.paused).toEqual({
+      paid: 300,
+      share: 300,
+      sent: 0,
+      received: 0,
+      balance: 0,
+    });
+    expect(result.transfers).toEqual([{ fromMemberId: "b", toMemberId: "a", amount: 300 }]);
+  });
 });

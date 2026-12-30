@@ -343,7 +343,8 @@ export const tripRevisionSchema = z
   .transform(Number);
 
 /**
- * 旅行房間的一筆花費。weights 是 {成員 id: 份數}，要列出全部的人，不用分的填 0。
+ * 旅行房間的一筆花費。weights 是 {成員 id: 份數}，至少一個人大於 0。
+ * 視窗開著時有人加進名單，漏掉的新成員會補 0；修改時漏掉原本份數大於 0 的成員仍會擋下。
  * editorId 是記這筆的人。
  */
 export const tripItemBodySchema = z
@@ -399,6 +400,27 @@ export const tripMemberAccountBodySchema = z
     actorId: z.guid().nullable().optional().default(null),
   })
   .strict();
+
+/** 旅行房間新增一位成員。 */
+export const tripMemberBodySchema = z
+  .object({
+    name: memberNameSchema,
+  })
+  .strict();
+
+/** 旅行房間修改一位成員的名字或停用狀態，至少要帶一欄。 */
+export const updateTripMemberBodySchema = z
+  .object({
+    name: memberNameSchema.optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (value) => value.name !== undefined || value.isActive !== undefined,
+    "At least one field must be provided",
+  );
+
+export type UpdateTripMemberBody = z.infer<typeof updateTripMemberBodySchema>;
 
 export const updateMemberPaidBodySchema = z
   .object({

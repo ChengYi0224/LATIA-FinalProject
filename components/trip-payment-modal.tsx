@@ -18,7 +18,7 @@ import {
   TripRecordModal,
   useTripRecord,
 } from "@/components/trip-record-modal";
-import { TripPair } from "@/components/trip-view";
+import { sortTripMembers, TripPair } from "@/components/trip-view";
 import { TRIP_PAYMENT_AMOUNT_MAX, TRIP_PAYMENT_AMOUNT_MIN } from "@/lib/validation/room";
 
 interface TripPaymentModalProps {
@@ -51,7 +51,8 @@ export function TripPaymentModal({
   onRefresh,
 }: TripPaymentModalProps) {
   const { members, isOwner } = trip;
-  const otherThan = (id: string) => members.find((member) => member.id !== id)?.id ?? id;
+  const otherThan = (id: string) =>
+    sortTripMembers(members).find((member) => member.id !== id)?.id ?? id;
   const start = payment ?? initial;
 
   /** 表單照哪一份內容打開。儲存時發現別人改過，就換成最新的那份。 */

@@ -6,8 +6,10 @@ import { hashOwnerKey } from "@/lib/vote/crypto";
 const ROOM_ID = "00000000-0000-0000-0000-000000000020";
 const M_A = "30000000-0000-0000-0000-000000000001";
 const M_B = "30000000-0000-0000-0000-000000000002";
+const M_C = "30000000-0000-0000-0000-000000000003";
 const I_1 = "40000000-0000-0000-0000-000000000001";
 const P_1 = "50000000-0000-0000-0000-000000000001";
+const PAYMENT_B = { bankCode: "812", account: "1234567890" };
 const OWNER_KEY = "owner-key-trip-room-secret";
 
 const state = vi.hoisted(() => ({
@@ -48,11 +50,26 @@ vi.mock("@/lib/db/trip", () => {
     ),
     deleteTripPayment: vi.fn(async (_room: string, payment: { id: string }) => mutate(payment.id)),
     setTripMemberAccount: vi.fn(async (_room: string, memberId: string) => mutate(memberId)),
+    createTripMember: vi.fn(async () => mutate(M_C)),
+    updateTripMember: vi.fn(async (_room: string, id: string, patch: { name?: string; isActive?: boolean }) =>
+      state.failure
+        ? { ok: false, reason: state.failure }
+        : {
+            ok: true,
+            member: {
+              id,
+              name: patch.name ?? "小華",
+              isActive: patch.isActive ?? true,
+            },
+          },
+    ),
   };
 });
 
 import { DELETE as deleteItem, PUT as putItem } from "@/app/api/rooms/[code]/items/[id]/route";
 import { POST as postItem } from "@/app/api/rooms/[code]/items/route";
+import { PATCH as patchTripMember } from "@/app/api/rooms/[code]/members/[id]/route";
+import { POST as postTripMember } from "@/app/api/rooms/[code]/members/route";
 import { PUT as putMemberAccount } from "@/app/api/rooms/[code]/members/[id]/account/route";
 import {
   DELETE as deletePayment,
@@ -66,6 +83,7 @@ import { GET as getRoom } from "@/app/api/rooms/[code]/route";
 import { POST as postRoom } from "@/app/api/rooms/route";
 import { closeRoom, createRoom, setMemberPaid, takeRoomQuota } from "@/lib/db/bill";
 import {
+  createTripMember,
   createTripRoom,
   deleteTripItem,
   deleteTripPayment,
@@ -73,6 +91,7 @@ import {
   saveTripItem,
   saveTripPayment,
   setTripMemberAccount,
+  updateTripMember,
 } from "@/lib/db/trip";
 
 const BODY = {
@@ -117,8 +136,8 @@ beforeEach(() => {
   };
   state.trip = {
     members: [
-      { id: M_A, name: "阿義", payment: null },
-      { id: M_B, name: "小華", payment: { bankCode: "812", account: "1234567890" } },
+      { id: M_A, name: "阿義", isActive: true, payment: null },
+      { id: M_B, name: "小華", isActive: true, payment: PAYMENT_B },
     ],
     items: [
       {
@@ -169,6 +188,10 @@ describe("旅行房間 API", () => {
       editorMemberId: M_A,
       revision: 3,
     });
+    expect(body.trip.members).toEqual([
+      { id: M_A, name: "阿義", isActive: true, paid: 0, share: 750, sent: 0, received: 0, balance: -750, payment: null },
+      { id: M_B, name: "小華", isActive: true, paid: 1500, share: 750, sent: 0, received: 0, balance: 750, payment: PAYMENT_B },
+    ]);
     expect(body.trip.transfers).toEqual([{ fromMemberId: M_A, toMemberId: M_B, amount: 750 }]);
     expect(JSON.stringify(body)).not.toContain("wnerKey");
   });
@@ -255,12 +278,11 @@ describe("旅行房間 API", () => {
     expect(takeRoomQuota).not.toHaveBeenCalled();
   });
 
-  it("筆數滿了，或名單、付款人、編輯的人不對，都不扣額度", async () => {
+  it("筆數滿了，或付款人、編輯的人、份數成員不在房間，都不扣額度", async () => {
     const stranger = "50000000-0000-0000-0000-000000000001";
     for (const patch of [
       { payerId: stranger },
       { editorId: stranger },
-      { weights: { [M_A]: 1 } },
       { weights: { [M_A]: 1, [stranger]: 1 } },
       { weights: { [M_A]: 1, [M_B]: 1, [stranger]: 1 } },
     ]) {
@@ -271,6 +293,144 @@ describe("旅行房間 API", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "too_many_items" });
     expect(takeRoomQuota).not.toHaveBeenCalled();
+  });
+
+  it("房間頁保留停用成員的歷史花費、負擔與結算", async () => {
+    state.trip.members[1].isActive = false;
+    const res = await getRoom(req("GET"), roomCtx);
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.trip.members).toEqual([
+      { id: M_A, name: "阿義", isActive: true, paid: 0, share: 750, sent: 0, received: 0, balance: -750, payment: null },
+      { id: M_B, name: "小華", isActive: false, paid: 1500, share: 750, sent: 0, received: 0, balance: 750, payment: PAYMENT_B },
+    ]);
+    expect(body.trip.transfers).toEqual([{ fromMemberId: M_A, toMemberId: M_B, amount: 750 }]);
+  });
+
+  it("停用成員仍可當作新花費的付款人、編輯人與分攤對象", async () => {
+    state.trip.members[0].isActive = false;
+    state.trip.members[1].isActive = false;
+    const res = await postItem(req("POST", BODY), roomCtx);
+    expect(res.status).toBe(201);
+    expect(saveTripItem).toHaveBeenCalledWith(ROOM_ID, null, BODY);
+  });
+
+  it("新增花費時少了剛加進名單的成員，一樣能存進去", async () => {
+    state.trip.members.push({ id: M_C, name: "小美", isActive: true, payment: null });
+    const res = await postItem(req("POST", BODY), roomCtx);
+    expect(res.status).toBe(201);
+    expect(saveTripItem).toHaveBeenCalledWith(ROOM_ID, null, BODY);
+    expect(takeRoomQuota).toHaveBeenCalledWith(expect.any(String), 4);
+  });
+
+  it("不用房主金鑰就能加人、改名、停用和重新啟用", async () => {
+    const added = await postTripMember(req("POST", { name: " 小美 " }), roomCtx);
+    expect(added.status).toBe(201);
+    expect(await added.json()).toEqual({ id: M_C });
+    expect(createTripMember).toHaveBeenCalledWith(ROOM_ID, "小美");
+    // 1 筆成員 + 1 筆既有花費份數
+    expect(takeRoomQuota).toHaveBeenCalledWith(expect.any(String), 2);
+
+    const renamed = await patchTripMember(req("PATCH", { name: " 阿華 " }), ctx(M_B));
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).toEqual({ id: M_B, name: "阿華", isActive: true });
+    expect(updateTripMember).toHaveBeenCalledWith(ROOM_ID, M_B, { name: "阿華" });
+
+    const disabled = await patchTripMember(req("PATCH", { isActive: false }), ctx(M_B));
+    expect(disabled.status).toBe(200);
+    expect(await disabled.json()).toEqual({ id: M_B, name: "小華", isActive: false });
+    expect(updateTripMember).toHaveBeenLastCalledWith(ROOM_ID, M_B, { isActive: false });
+
+    const both = await patchTripMember(req("PATCH", { name: " 阿回 ", isActive: true }), ctx(M_B));
+    expect(both.status).toBe(200);
+    expect(await both.json()).toEqual({ id: M_B, name: "阿回", isActive: true });
+    expect(updateTripMember).toHaveBeenLastCalledWith(ROOM_ID, M_B, {
+      name: "阿回",
+      isActive: true,
+    });
+  });
+
+  it("改名單會擋下外站請求、格式錯誤、非旅行房間與無效成員 id", async () => {
+    const foreign = { "sec-fetch-site": "cross-site" };
+    expect((await postTripMember(req("POST", { name: "小美" }, foreign), roomCtx)).status).toBe(403);
+    expect((await patchTripMember(req("PATCH", { isActive: false }, foreign), ctx(M_B))).status).toBe(403);
+
+    for (const bad of [{ name: " " }, { name: "一二三四五六七八九十一二三" }, { name: "甲", extra: 1 }, null]) {
+      expect((await postTripMember(req("POST", bad), roomCtx)).status).toBe(400);
+    }
+    for (const bad of [{}, { name: "" }, { isActive: "no" }, { isActive: false, extra: 1 }, null]) {
+      expect((await patchTripMember(req("PATCH", bad), ctx(M_B))).status).toBe(400);
+    }
+    expect((await patchTripMember(req("PATCH", { isActive: false }), ctx("not-a-uuid"))).status).toBe(404);
+
+    state.room.type = "bill";
+    expect((await postTripMember(req("POST", { name: "小美" }), roomCtx)).status).toBe(404);
+    expect((await patchTripMember(req("PATCH", { isActive: false }), ctx(M_B))).status).toBe(404);
+    expect(createTripMember).not.toHaveBeenCalled();
+    expect(updateTripMember).not.toHaveBeenCalled();
+    expect(takeRoomQuota).not.toHaveBeenCalled();
+  });
+
+  it("加人重複名字、房間關閉或超過上限都不扣額度，0 筆花費時扣 1 筆且剛好 1000 可存", async () => {
+    const dup = await postTripMember(req("POST", { name: " 阿義 " }), roomCtx);
+    expect(dup.status).toBe(409);
+    expect(await dup.json()).toEqual({ error: "duplicate_name" });
+
+    state.room.status = "closed";
+    const closed = await postTripMember(req("POST", { name: "阿義" }), roomCtx);
+    expect(closed.status).toBe(409);
+    expect(await closed.json()).toEqual({ error: "room_closed" });
+    state.room.status = "open";
+
+    state.trip.members = Array.from({ length: 200 }, (_, i) => ({
+      id: `50000000-0000-0000-0000-${String(i).padStart(12, "0")}`,
+      name: `人${i}`,
+      isActive: true,
+      payment: null,
+    }));
+    const full = await postTripMember(req("POST", { name: "第201人" }), roomCtx);
+    expect(full.status).toBe(409);
+    expect(await full.json()).toEqual({ error: "too_many_members" });
+    expect(takeRoomQuota).not.toHaveBeenCalled();
+
+    // 20 人 × 50 筆 = 1000；加第 21 人超過上限
+    state.trip.members = state.trip.members.slice(0, 20);
+    state.trip.items = Array.from({ length: 50 }, () => state.trip.items[0]);
+    const fullShares = await postTripMember(req("POST", { name: "第21人" }), roomCtx);
+    expect(fullShares.status).toBe(409);
+    expect(await fullShares.json()).toEqual({ error: "too_many_members" });
+    expect(takeRoomQuota).not.toHaveBeenCalled();
+
+    // 19 人 × 50 筆 = 950；加第 20 人剛好 1000 應成功並扣 51 筆
+    state.trip.members = state.trip.members.slice(0, 19);
+    expect((await postTripMember(req("POST", { name: "第20人" }), roomCtx)).status).toBe(201);
+    expect(takeRoomQuota).toHaveBeenLastCalledWith(expect.any(String), 51);
+
+    // 0 筆花費時扣 1 筆
+    state.trip.items = [];
+    expect((await postTripMember(req("POST", { name: "新成員" }), roomCtx)).status).toBe(201);
+    expect(takeRoomQuota).toHaveBeenLastCalledWith(expect.any(String), 1);
+  });
+
+  it("加人額度用完回 429，改名撞名、房間關閉或找不到人照原因回傳", async () => {
+    state.quota = false;
+    expect((await postTripMember(req("POST", { name: "小美" }), roomCtx)).status).toBe(429);
+    expect(createTripMember).not.toHaveBeenCalled();
+
+    state.failure = "duplicate_name";
+    const dup = await patchTripMember(req("PATCH", { name: "阿義" }), ctx(M_B));
+    expect(dup.status).toBe(409);
+    expect(await dup.json()).toEqual({ error: "duplicate_name" });
+
+    state.failure = "room_closed";
+    const closed = await patchTripMember(req("PATCH", { isActive: false }), ctx(M_B));
+    expect(closed.status).toBe(409);
+    expect(await closed.json()).toEqual({ error: "room_closed" });
+
+    state.failure = "member_not_found";
+    const miss = await patchTripMember(req("PATCH", { isActive: false }), ctx(M_B));
+    expect(miss.status).toBe(404);
+    expect(await miss.json()).toEqual({ error: "member_not_found" });
   });
 
   it("新增太多筆回 429", async () => {
@@ -316,16 +476,17 @@ describe("旅行房間 API", () => {
     const body = await (await getRoom(req("GET"), roomCtx)).json();
     expect(body.trip.total).toBe(1500);
     expect(body.trip.members).toEqual([
-      { id: M_A, name: "阿義", paid: 0, share: 750, sent: 1000, received: 0, balance: 250, payment: null },
+      { id: M_A, name: "阿義", isActive: true, paid: 0, share: 750, sent: 1000, received: 0, balance: 250, payment: null },
       {
         id: M_B,
         name: "小華",
+        isActive: true,
         paid: 1500,
         share: 750,
         sent: 0,
         received: 1000,
         balance: -250,
-        payment: { bankCode: "812", account: "1234567890" },
+        payment: PAYMENT_B,
       },
     ]);
     expect(body.trip.payments).toEqual(state.trip.payments);
@@ -502,7 +663,7 @@ describe("旅行房間 API", () => {
   it("成員收款帳號：本人設定與清除、房主代填、錯誤擋下", async () => {
     const opened = { bankCode: "013", account: "87654321" };
     const valid = {
-      payment: { bankCode: "812", account: "1234567890" },
+      payment: PAYMENT_B,
       previous: opened,
       actorId: M_A,
     };

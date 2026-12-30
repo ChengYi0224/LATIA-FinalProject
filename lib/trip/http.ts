@@ -1,5 +1,6 @@
 import { takeRoomQuota } from "@/lib/db/bill";
 import {
+  createTripMember,
   getTripByRoom,
   saveTripItem,
   saveTripPayment,
@@ -11,6 +12,7 @@ import type { DbErrorResult, RoomRecord, SplitMode } from "@/lib/db/types";
 import { hashClientNetwork } from "@/lib/rooms/quota";
 import { calculateTrip, type TripTransfer } from "@/lib/trip/calculate";
 import {
+  EXPECTED_TOTAL_MAX,
   MAX_BILL_ITEMS,
   MAX_BILL_SHARES,
   MAX_TRIP_PAYMENTS,
@@ -31,6 +33,7 @@ import {
 export interface PublicTripMemberDto {
   id: string;
   name: string;
+  isActive: boolean;
   paid: number;
   share: number;
   sent: number;
@@ -95,6 +98,7 @@ export function buildPublicTripDto(trip: TripDataRecord, isOwner = false): Publi
     members: trip.members.map((member) => ({
       id: member.id,
       name: member.name,
+      isActive: member.isActive,
       ...calc.memberTotals[member.id],
       payment: member.payment,
     })),
@@ -165,19 +169,24 @@ function findNewItemError(
   trip: TripDataRecord,
   item: TripItemBody,
 ): "invalid_input" | "too_many_items" | null {
-  const memberIds = trip.members.map((member) => member.id);
+  const memberIds = new Set(trip.members.map((member) => member.id));
   if (
-    !memberIds.includes(item.payerId) ||
-    !memberIds.includes(item.editorId) ||
-    Object.keys(item.weights).length !== memberIds.length ||
-    memberIds.some((id) => item.weights[id] === undefined)
+    !memberIds.has(item.payerId) ||
+    !memberIds.has(item.editorId) ||
+    Object.keys(item.weights).some((id) => !memberIds.has(id))
   ) {
     return "invalid_input";
   }
   const count = trip.items.length + 1;
-  return count > MAX_BILL_ITEMS || count * memberIds.length > MAX_BILL_SHARES
+  return count > MAX_BILL_ITEMS || count * memberIds.size > MAX_BILL_SHARES
     ? "too_many_items"
     : null;
+}
+
+/** 扣這個網路的額度，rows 是這次寫入幾筆。額度不夠回傳 false。 */
+async function takeChangeQuota(request: Request, rows: number): Promise<boolean> {
+  const clientHash = hashClientNetwork(request);
+  return !clientHash || takeRoomQuota(clientHash, rows);
 }
 
 /**
@@ -196,9 +205,7 @@ export async function addTripItem(
   if (itemError) {
     return { ok: false, reason: itemError };
   }
-  const clientHash = hashClientNetwork(request);
-  const rows = 1 + trip.members.length;
-  if (clientHash && !(await takeRoomQuota(clientHash, rows))) {
+  if (!(await takeChangeQuota(request, 1 + trip.members.length))) {
     return { ok: false, reason: "too_many_changes" };
   }
   return saveTripItem(room.id, null, item);
@@ -234,11 +241,37 @@ export async function addTripPayment(
   if (trip.payments.length >= MAX_TRIP_PAYMENTS) {
     return { ok: false, reason: "too_many_payments" };
   }
-  const clientHash = hashClientNetwork(request);
-  if (clientHash && !(await takeRoomQuota(clientHash, 1))) {
+  if (!(await takeChangeQuota(request, 1))) {
     return { ok: false, reason: "too_many_changes" };
   }
   return saveTripPayment(room.id, null, actor, payment);
+}
+
+/**
+ * 新增旅行成員。一定存不進去的先擋，不扣額度。同時有人操作時，最後仍由資料庫函式擋。
+ */
+export async function addTripMember(
+  request: Request,
+  room: RoomRecord,
+  trip: TripDataRecord,
+  name: string,
+): Promise<TripMutationResult | { ok: false; reason: "too_many_changes" }> {
+  if (room.status === "closed") {
+    return { ok: false, reason: "room_closed" };
+  }
+  if (trip.members.some((member) => member.name === name)) {
+    return { ok: false, reason: "duplicate_name" };
+  }
+  if (
+    trip.members.length >= EXPECTED_TOTAL_MAX ||
+    (trip.members.length + 1) * trip.items.length > MAX_BILL_SHARES
+  ) {
+    return { ok: false, reason: "too_many_members" };
+  }
+  if (!(await takeChangeQuota(request, 1 + trip.items.length))) {
+    return { ok: false, reason: "too_many_changes" };
+  }
+  return createTripMember(room.id, name);
 }
 
 /** 讀出旅行房間並算好每個人的金額。資料對不上時不回傳算錯的數字。 */

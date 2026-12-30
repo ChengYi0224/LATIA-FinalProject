@@ -19,7 +19,7 @@ export function PaymentFields({ value, errors, onChange }: PaymentFieldsProps) {
   const accountRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const showingList = listOpen && saved.length > 0;
-  const isTooSoon = useDoubleTapGuard(showingList);
+  const isTooSoon = useDoubleTapGuard(showingList, saved.length);
 
   const openList = () => {
     setSaved(readSavedPayments());

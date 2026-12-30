@@ -14,7 +14,7 @@
   - 點開看內容的列用 `expand`，箭頭在名稱後面，金額才會和其他列對齊。右邊沒有金額的列，箭頭可以自己放在 `trail`，加 `hideArrow`。
   - 每一列自己是一張時加 `separate`，中間留空隙，不畫分隔線。旅行的結算用。
   - 瀏覽器測試用 `assert_aligned` 檢查，新的清單也要加。
-- 目前使用：品項、AI 讀收據的預覽、名單、分帳和分配視窗、每人金額、差額處理、選身分、我的品項、帳單、旅行的花費、結算、付款紀錄、花費、付款和收款帳號視窗。
+- 目前使用：品項、AI 讀收據的預覽、名單、分帳和分配視窗、每人金額、差額處理、選身分、我的品項、帳單、旅行的花費、結算、名單、付款紀錄、花費、付款和收款帳號視窗。
 - 沒有用的：後台的表格，最近的房間、題目模板、用過的帳號這三個彈出選單。
 
 ## Tooltip
@@ -88,13 +88,13 @@
 - 檔案：[components/text-button.tsx](../../components/text-button.tsx)
 - 用途：清單上方的文字按鈕。
 - 「全選」和「取消全選」一律用 `SelectAllButton`。選取模式勾了哪些列，用 `components/client/use-picked-ids.ts`。
-- 目前使用：品項頁、分帳頁和「我的品項」的「選取」「全選」「取消全選」「全部清除」「取消」，題目的「加一題」、付款紀錄的「新增」。
+- 目前使用：品項頁、分帳頁和「我的品項」的「選取」「全選」「取消全選」「全部清除」「取消」，題目的「加一題」、付款紀錄的「新增」、旅行名單的「停用」。
 
 ## RowIconButton
 
 - 檔案：[components/row-icon-button.tsx](../../components/row-icon-button.tsx)
 - 用途：清單每一列右邊只有圖示的按鈕。
-- 目前使用：移除品項、編輯和移除名字、移除題目、旅行建房的名單。
+- 目前使用：移除品項、編輯和移除名字、移除題目、旅行建房和旅行名單頁。
 
 ## SplitCell
 
@@ -152,13 +152,13 @@
   - 選「要」和「不要」的動作、位置、節奏必須完全相同。
   - 揭曉的結果最多等 5 秒，點一下就直接顯示，不能只靠貓演完。
   - 投票的人那一頁，別人投票時牠不能有反應。人數夠了只在房主頁提示。
-- 目前使用：入口、建立房間、分帳各步驟、匿名投票建房、分享頁、房間頁、房主頁、旅行的建房、花費和結算、揭曉確認視窗、揭曉結果卡片。
+- 目前使用：入口、建立房間、分帳各步驟、匿名投票建房、分享頁、房間頁、房主頁、旅行的建房、花費、結算和名單、揭曉確認視窗、揭曉結果卡片。
 
 ## PageTitle、BottomBar
 
 - 檔案：[components/page-title.tsx](../../components/page-title.tsx)、[components/bottom-bar.tsx](../../components/bottom-bar.tsx)
 - 用途：頁面最上面的大標題，和固定在畫面底部的按鈕列。
-- 目前使用：分帳四個步驟、匿名投票的設定、分享頁、選身分、我的品項、房間頁、房主頁、旅行的建房、花費和結算。分帳的房間頁、房主頁和旅行的結算沒有底部按鈕列。
+- 目前使用：分帳四個步驟、匿名投票的設定、分享頁、選身分、我的品項、房間頁、房主頁、旅行的建房、花費、結算和名單。分帳的房間頁、房主頁和旅行的結算、名單沒有底部按鈕列。
 - 沒有用的：後台登入頁的標題置中，樣子不一樣。
 
 ## 導覽與視覺輔助元件
@@ -170,11 +170,13 @@
 | BillItemsTable / BillMembersTable / BillPaymentInfo | [components/bill-view.tsx](../../components/bill-view.tsx) | 帳單明細表（兩欄房主版與三欄付錢的人版）和分開複製的付款資訊（`hideTitle` 可省略標題），共用在房間頁、房主頁、旅行結算車票與收款帳號視窗。BillMembersTable 是房主頁的名單 |
 | BillRoomFlow | [components/bill-room-flow.tsx](../../components/bill-room-flow.tsx) | 分帳四個步驟，建房和編輯房間共用。草稿放在外面傳進來 |
 | BillSplitStep | [components/bill-split-step.tsx](../../components/bill-split-step.tsx) | 分帳頁。可以逐個品項分、逐個人勾，或選取好幾個品項一次分 |
-| BillItemEditor / BillMemberEditor | [components/bill-row-editor.tsx](../../components/bill-row-editor.tsx) | 直接在那一列改品項的名稱和價格、改名字，填對就套用 |
-| TripScreen | [components/trip-screen.tsx](../../components/trip-screen.tsx) | 旅行房間的花費頁和結算頁，開房的人和朋友共用 |
-| TripItemsTable / TripMembersTable / TripTransfers / TripPaymentsTable / TripPair | [components/trip-view.tsx](../../components/trip-view.tsx) | 旅行的花費清單、名單（付款、負擔）、結算車票（自己要付的那張可展開收款帳號與付款按鈕）和付款紀錄清單 |
+| BillItemEditor / BillMemberEditor | [components/bill-row-editor.tsx](../../components/bill-row-editor.tsx) | 直接在那一列改品項的名稱和價格（分帳品項頁）、改名字（分帳名單頁和旅行名單頁），填對就套用 |
+| TripScreen | [components/trip-screen.tsx](../../components/trip-screen.tsx) | 旅行房間的花費頁、結算頁和名單頁，開房的人和朋友共用 |
+| TripMembersScreen | [components/trip-members-screen.tsx](../../components/trip-members-screen.tsx) | 旅行房間的名單頁，可加人、改名、停用和重新啟用 |
+| TripItemsTable / TripMembersTable / TripTransfers / TripPaymentsTable / TripPair | [components/trip-view.tsx](../../components/trip-view.tsx) | 旅行的花費清單、名單（付款、負擔）、結算車票（自己要付的那張可展開收款帳號與付款按鈕）和付款紀錄清單，以及停用排最後的 `sortTripMembers` |
 | TripItemModal | [components/trip-item-modal.tsx](../../components/trip-item-modal.tsx) | 新增和編輯花費，整張是車票（`.ticket-sheet`），含刪除確認 |
 | TripRecordModal / TripMemberRow / useTripRecord | [components/trip-record-modal.tsx](../../components/trip-record-modal.tsx) | 花費和付款視窗共用車票外框與刪除確認；TripMemberRow 和 useTripRecord 也用在收款帳號視窗 |
+| useTripMemberEdits / createSaveQueue | [components/client/use-trip-member-edits.ts](../../components/client/use-trip-member-edits.ts)、[components/client/save-queue.ts](../../components/client/save-queue.ts) | 旅行名單的改名和停用。同一個人連改好幾次時排隊存，房主頁勾「已收到」也用同一個排隊 |
 | useModalHistory | [components/client/use-modal-history.ts](../../components/client/use-modal-history.ts) | 打開視窗時多留一筆瀏覽器紀錄，手機返回鍵只關視窗。儲存中不關 |
 | TripPaymentModal | [components/trip-payment-modal.tsx](../../components/trip-payment-modal.tsx) | 新增和編輯付款紀錄，整張是車票（`.ticket-sheet`），含刪除確認 |
 | TripAccountModal | [components/trip-account-modal.tsx](../../components/trip-account-modal.tsx) | 旅行結算頁「⋯」裡的收款帳號。自動帶入上次用過的，房主可以換成別人代填；房間關閉後只能看和複製 |
@@ -182,7 +184,7 @@
 | TripRoomFlow | [components/trip-room-flow.tsx](../../components/trip-room-flow.tsx) | 建立旅行房間 |
 | PaidRow | [components/paid-row.tsx](../../components/paid-row.tsx) | 房主頁名單上勾誰付過錢的一列 |
 | RoomNameField | [components/room-name-field.tsx](../../components/room-name-field.tsx) | 房間名稱的欄位和錯誤文字，三種房間的建房和編輯共用 |
-| MemberNameInput | [components/member-name-input.tsx](../../components/member-name-input.tsx) | 名單最後一列打名字加人 |
+| MemberNameInput / MemberNameError / useMemberNameInput | [components/member-name-input.tsx](../../components/member-name-input.tsx) | 名單最後一列打名字加人，含共用的輸入檢查和錯誤文字，用在分帳名單、旅行建房和旅行名單頁 |
 | SignalRoomForm | [components/signal-room-form.tsx](../../components/signal-room-form.tsx) | 匿名投票房間的表單，建房和編輯房間共用 |
 | ClaimPicker | [components/claim-picker.tsx](../../components/claim-picker.tsx) | 付錢的人選完身分後，勾選開放認領的品項哪些是自己的，各幾個 |
 | PaymentFields | [components/payment-fields.tsx](../../components/payment-fields.tsx) | 銀行代碼和帳號，點帳號會列出用過的，可以選或逐筆刪除。共用在分帳確認明細與旅行結算的收款帳號 |

@@ -29,6 +29,7 @@ import {
   TripRecordModal,
   useTripRecord,
 } from "@/components/trip-record-modal";
+import { getMemberTag, sortTripMembers } from "@/components/trip-view";
 import { ITEM_NAME_MAX_LENGTH, ITEM_PRICE_MAX } from "@/lib/validation/room";
 
 interface TripItemModalProps {
@@ -52,7 +53,14 @@ function toDraft(trip: PublicTripDto, item: PublicTripItemDto | null): BillItemD
     item?.price ?? 0,
     trip.members,
   );
-  return item ? { ...draft, splitMode: item.splitMode, weights: item.weights } : draft;
+  if (item) {
+    return { ...draft, splitMode: item.splitMode, weights: item.weights };
+  }
+  // 新增花費時，停用的人預設不勾，但還是可以選
+  const weights = Object.fromEntries(
+    trip.members.map((member) => [member.id, member.isActive ? 1 : 0]),
+  );
+  return { ...draft, weights };
 }
 
 /** 還不能存的價格回 null。太大的數字也是，拿去算分攤會出錯。 */
@@ -103,7 +111,7 @@ export function TripItemModal({
       setName(latest.name);
       setPriceText(String(latest.price));
       setPayerId(latest.payerMemberId);
-      setSplit(toDraft(trip, latest));
+      setSplit(toDraft(latestTrip, latest));
     },
     onBusyChange,
     onClose,
@@ -232,12 +240,13 @@ export function TripItemModal({
                 label="分攤"
                 className={SCROLL_LIST}
               >
-                {members.map(({ id, name: memberName }) => {
+                {sortTripMembers(members).map(({ id, name: memberName, isActive }) => {
                   const count = split.weights[id] ?? 0;
                   return (
                     <SplitCell
                       key={id}
                       label={memberName}
+                      tag={getMemberTag({ isActive })}
                       amount={
                         count > 0
                           ? amounts?.[sharing.findIndex((entry) => entry.id === id)]

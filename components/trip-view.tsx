@@ -50,6 +50,21 @@ function alignNotch(footer: HTMLDivElement | null) {
   };
 }
 
+/** 名字旁邊的小字。 */
+export function getMemberTag(member: { isActive: boolean }): string | undefined {
+  return member.isActive ? undefined : "已停用";
+}
+
+/** 啟用的照原本順序排在前面，已停用的照原本順序排在後面。不改原始陣列。 */
+export function sortTripMembers(
+  members: ReadonlyArray<PublicTripMemberDto>,
+): PublicTripMemberDto[] {
+  return [
+    ...members.filter((member) => member.isActive),
+    ...members.filter((member) => !member.isActive),
+  ];
+}
+
 interface TripItemsTableProps {
   trip: PublicTripDto;
   member: PublicTripMemberDto;
@@ -90,10 +105,12 @@ export function TripItemsTable({ trip, member, onSelectItem }: TripItemsTablePro
 export function TripMembersTable({ trip }: { trip: PublicTripDto }) {
   return (
     <List label="名單" head={["名單", "付款", "負擔"]}>
-      {trip.members.map((member) => (
+      {sortTripMembers(trip.members).map((member) => (
         <ListRow
           key={member.id}
           name={member.name}
+          tag={getMemberTag(member)}
+          dim={!member.isActive}
           values={[formatAmount(member.paid), formatAmount(member.share)]}
         />
       ))}

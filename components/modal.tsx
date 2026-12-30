@@ -32,14 +32,14 @@ const SAFE_GAP = 16;
 /** 剛打開的這段時間，連按的第二下會點到新出現的地方，先不處理。 */
 const DOUBLE_TAP_MS = 400;
 
-/** 記錄打開的時間，用來擋掉剛展開時的連按；鍵盤操作（detail === 0）不擋。 */
-export function useDoubleTapGuard(active: boolean) {
+/** 記錄打開或狀態變化的時間，用來擋掉剛展開或移位時的連按；鍵盤操作（detail === 0）不擋。 */
+export function useDoubleTapGuard(active: boolean, key?: unknown) {
   const openedAtRef = useRef(0);
   useLayoutEffect(() => {
     if (active) {
       openedAtRef.current = performance.now();
     }
-  }, [active]);
+  }, [active, key]);
   return (event: { detail: number }) =>
     active && event.detail > 0 && performance.now() - openedAtRef.current < DOUBLE_TAP_MS;
 }
