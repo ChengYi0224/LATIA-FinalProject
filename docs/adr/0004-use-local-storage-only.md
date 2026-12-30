@@ -11,7 +11,7 @@
 
 - 前台只用 localStorage，存每個房間一把隨機投票代號、自己選的角色、房主金鑰、最近的房間、自己開的房間是哪一種。
 - 沒有 cookie，也沒有同意彈窗，畫面上也不放說明文字。
-- 選角色只存在自己的手機，伺服器不知道誰是誰。後來多了三個例外：認領品項，見 [0006](0006-let-members-claim-items.md)；旅行房間記花費，見 [0008](0008-trip-room-shared-expenses.md)；旅行房間的付款紀錄和收款帳號，見 [0009](0009-trip-payments-as-records.md)。
+- 選角色只存在自己的手機，伺服器不知道誰是誰。後來多了四個例外：認領品項，見 [0006](0006-let-members-claim-items.md)；旅行房間記花費，見 [0008](0008-trip-room-shared-expenses.md)；旅行房間的付款紀錄和收款帳號，見 [0009](0009-trip-payments-as-records.md)；旅行房間的 AI 專用連結，見 [0012](0012-trip-ai-link-per-member.md)。
 - 後台登入會用到 cookie，這是登入必要的，不在前台。
 
 ## 後果

@@ -35,6 +35,11 @@ export function parseRoomLink(text: string, currentHost: string): RoomLink | nul
   return ownerKey ? { code, ownerKey } : null;
 }
 
+/** 組合旅行成員的 MCP 專用連結，填入 AI 工具一次即可使用。 */
+export function buildTripAiLink(origin: string, aiToken: string): string {
+  return `${origin}/api/mcp?ai=${encodeURIComponent(aiToken)}`;
+}
+
 /** 房主編輯房間的站內路徑。 */
 export function editPath(code: string, ownerKey: string, step?: string): string {
   const query = `k=${encodeURIComponent(ownerKey)}${step ? `&step=${step}` : ""}`;

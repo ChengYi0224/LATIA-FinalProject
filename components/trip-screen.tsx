@@ -21,6 +21,7 @@ import { ChevronDownIcon, MoreIcon } from "@/components/icons";
 import { PageTitle } from "@/components/page-title";
 import { Popover, PopoverItem } from "@/components/popover";
 import { TripAccountModal } from "@/components/trip-account-modal";
+import { TripAiLinkModal } from "@/components/trip-ai-link-modal";
 import { TripItemModal } from "@/components/trip-item-modal";
 import { TripMembersScreen } from "@/components/trip-members-screen";
 import { TripPaymentModal } from "@/components/trip-payment-modal";
@@ -53,7 +54,8 @@ type TripModal =
   | { kind: "payment"; payment: PublicTripPaymentDto | null; initial?: TripPaymentPayload }
   | { kind: "account" }
   /** 換成 method 之前的確認。 */
-  | { kind: "settlementMethod"; method: TripSettlementMethod };
+  | { kind: "settlementMethod"; method: TripSettlementMethod }
+  | { kind: "aiLink" };
 
 interface TripScreenProps {
   room: PublicRoomDto;
@@ -217,6 +219,14 @@ export function TripScreen({
             >
               名單
             </PopoverItem>
+            <PopoverItem
+              onClick={() => {
+                closeMenu();
+                modal.open({ kind: "aiLink" });
+              }}
+            >
+              AI 連結
+            </PopoverItem>
           </>
         )}
       />
@@ -271,6 +281,17 @@ export function TripScreen({
           trip={trip}
           editorId={member.id}
           item={modal.content.item}
+        />
+      ) : null}
+      {modal.content?.kind === "aiLink" ? (
+        <TripAiLinkModal
+          code={room.code}
+          trip={trip}
+          member={member}
+          closed={closed}
+          ownerKey={trip.isOwner ? ownerKey : null}
+          onBusyChange={modal.setBusy}
+          onClose={modal.close}
         />
       ) : null}
     </div>

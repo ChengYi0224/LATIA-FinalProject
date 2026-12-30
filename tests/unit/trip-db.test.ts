@@ -389,4 +389,72 @@ describe("旅行房間資料層", () => {
     const { db } = rpcClient({ data: null });
     expect(await db.getTripByRoom("r")).toEqual({ ok: false, reason: "not_found" });
   });
+
+  it("產生、停用、查詢與解析 AI 專用連結", async () => {
+    const hash = "a".repeat(64) as Sha256Hex;
+    const setClient = rpcClient({ data: "ok" });
+    expect(await setClient.db.setTripAiLink("r", "m-a", hash)).toEqual({ ok: true });
+    expect(setClient.rpc).toHaveBeenCalledWith("set_trip_ai_link", {
+      p_room_id: "r",
+      p_member_id: "m-a",
+      p_token_hash: hash,
+    });
+
+    const closedClient = rpcClient({ data: "room_closed" });
+    expect(await closedClient.db.setTripAiLink("r", "m-a", hash)).toEqual({
+      ok: false,
+      reason: "room_closed",
+    });
+
+    const revokeClient = rpcClient({ data: "ok" });
+    expect(await revokeClient.db.revokeTripAiLink("r", "m-a")).toEqual({ ok: true });
+    expect(revokeClient.rpc).toHaveBeenCalledWith("revoke_trip_ai_link", {
+      p_room_id: "r",
+      p_member_id: "m-a",
+    });
+
+    const resolved = rpcClient({
+      data: {
+        room_id: "r",
+        room_name: "花蓮",
+        room_status: "open",
+        member_id: "m-a",
+      },
+    });
+    expect(await resolved.db.resolveTripAiLink(hash)).toEqual({
+      ok: true,
+      link: {
+        roomId: "r",
+        roomName: "花蓮",
+        roomStatus: "open",
+        memberId: "m-a",
+      },
+    });
+    expect(resolved.rpc).toHaveBeenCalledWith("resolve_trip_ai_link", {
+      p_token_hash: hash,
+    });
+
+    const missing = rpcClient({ data: null });
+    expect(await missing.db.resolveTripAiLink(hash)).toEqual({ ok: true, link: null });
+
+    const broken = rpcClient({ data: { member_id: 123 } });
+    expect(await broken.db.resolveTripAiLink(hash)).toEqual({
+      ok: false,
+      reason: "internal_error",
+    });
+
+    const status = rpcClient({ data: true });
+    expect(await status.db.getTripAiLinkStatus("r", "m-a")).toEqual({ ok: true, active: true });
+    expect(status.rpc).toHaveBeenCalledWith("get_trip_ai_link_status", {
+      p_room_id: "r",
+      p_member_id: "m-a",
+    });
+
+    const list = rpcClient({ data: [{ id: "m-a", name: "阿義", ai_link_active: true }] });
+    expect(await list.db.listTripAiLinks("r")).toEqual({
+      ok: true,
+      members: [{ id: "m-a", name: "阿義", aiLinkActive: true }],
+    });
+    expect(list.rpc).toHaveBeenCalledWith("list_trip_ai_links", { p_room_id: "r" });
+  });
 });

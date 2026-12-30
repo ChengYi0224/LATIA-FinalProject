@@ -56,9 +56,9 @@ export function getMemberTag(member: { isActive: boolean }): string | undefined 
 }
 
 /** 啟用的照原本順序排在前面，已停用的照原本順序排在後面。不改原始陣列。 */
-export function sortTripMembers(
-  members: ReadonlyArray<PublicTripMemberDto>,
-): PublicTripMemberDto[] {
+export function sortTripMembers<T extends { isActive: boolean }>(
+  members: ReadonlyArray<T>,
+): T[] {
   return [
     ...members.filter((member) => member.isActive),
     ...members.filter((member) => !member.isActive),

@@ -204,7 +204,7 @@ async function takeChangeQuota(request: Request, rows: number): Promise<boolean>
  */
 export async function addTripItem(
   request: Request,
-  room: RoomRecord,
+  room: Pick<RoomRecord, "id" | "status">,
   trip: TripDataRecord,
   item: TripItemBody,
 ): Promise<TripMutationResult | { ok: false; reason: "too_many_changes" }> {
@@ -226,7 +226,7 @@ export async function addTripItem(
  */
 export async function addTripPayment(
   request: Request,
-  room: RoomRecord,
+  room: Pick<RoomRecord, "id" | "status">,
   trip: TripDataRecord,
   actor: TripActor,
   payment: Omit<TripPaymentBody, "editorId">,
@@ -262,7 +262,7 @@ export async function addTripPayment(
  */
 export async function addTripMember(
   request: Request,
-  room: RoomRecord,
+  room: Pick<RoomRecord, "id" | "status">,
   trip: TripDataRecord,
   name: string,
 ): Promise<TripMutationResult | { ok: false; reason: "too_many_changes" }> {

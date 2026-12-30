@@ -5,8 +5,10 @@ import { getServiceRoleClient } from "@/lib/db/supabase";
 import type {
   DbErrorResult,
   DbMutationFailure,
+  RoomStatus,
   SplitMode,
   TripSettlementMethod,
+  VoteMutationResult,
 } from "@/lib/db/types";
 import type {
   PaymentInfo,
@@ -73,6 +75,31 @@ interface TripPayload {
 }
 
 export type TripQueryResult = { ok: true; trip: TripDataRecord } | DbErrorResult;
+
+export interface TripAiLinkIdentity {
+  roomId: string;
+  roomName: string;
+  roomStatus: RoomStatus;
+  memberId: string;
+}
+
+export type TripAiLinkResolveResult =
+  | { ok: true; link: TripAiLinkIdentity | null }
+  | DbErrorResult;
+
+export type TripAiLinkStatusResult =
+  | { ok: true; active: boolean | null }
+  | DbErrorResult;
+
+export interface TripAiLinkMemberRecord {
+  id: string;
+  name: string;
+  aiLinkActive: boolean;
+}
+
+export type TripAiLinkListResult =
+  | { ok: true; members: TripAiLinkMemberRecord[] | null }
+  | DbErrorResult;
 
 export type TripMutationResult =
   | { ok: true; id: string }
@@ -146,6 +173,15 @@ export interface TripDb {
     method: TripSettlementMethod,
     confirmed: boolean,
   ): Promise<TripSettlementMutationResult>;
+  setTripAiLink(
+    roomId: string,
+    memberId: string,
+    tokenHash: Sha256Hex,
+  ): Promise<VoteMutationResult>;
+  revokeTripAiLink(roomId: string, memberId: string): Promise<VoteMutationResult>;
+  resolveTripAiLink(tokenHash: Sha256Hex): Promise<TripAiLinkResolveResult>;
+  getTripAiLinkStatus(roomId: string, memberId: string): Promise<TripAiLinkStatusResult>;
+  listTripAiLinks(roomId: string): Promise<TripAiLinkListResult>;
 }
 
 function isSettlementMethod(value: unknown): value is TripSettlementMethod {
@@ -312,6 +348,113 @@ export function createTripDb(client?: SupabaseClient): TripDb {
       : { ok: false, reason: "internal_error" };
   }
 
+  async function mutateAiLink(
+    fn: "set_trip_ai_link" | "revoke_trip_ai_link",
+    params: Record<string, unknown>,
+  ): Promise<VoteMutationResult> {
+    const { data, error } = await resolveClient().rpc(fn, params);
+    if (error) {
+      logDbError(fn, error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+    const status = mapDbResultString(String(data));
+    return status === "ok" ? { ok: true } : { ok: false, reason: status };
+  }
+
+  async function resolveTripAiLink(
+    tokenHash: Sha256Hex,
+  ): Promise<TripAiLinkResolveResult> {
+    const { data, error } = await resolveClient().rpc("resolve_trip_ai_link", {
+      p_token_hash: tokenHash,
+    });
+    if (error) {
+      logDbError("resolve_trip_ai_link", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+    if (data === null || data === undefined) {
+      return { ok: true, link: null };
+    }
+    const payload = data as {
+      room_id?: unknown;
+      room_name?: unknown;
+      room_status?: unknown;
+      member_id?: unknown;
+    };
+    if (
+      typeof payload.room_id !== "string" ||
+      typeof payload.room_name !== "string" ||
+      (payload.room_status !== "open" && payload.room_status !== "closed") ||
+      typeof payload.member_id !== "string"
+    ) {
+      return { ok: false, reason: "internal_error" };
+    }
+    return {
+      ok: true,
+      link: {
+        roomId: payload.room_id,
+        roomName: payload.room_name,
+        roomStatus: payload.room_status,
+        memberId: payload.member_id,
+      },
+    };
+  }
+
+  async function getTripAiLinkStatus(
+    roomId: string,
+    memberId: string,
+  ): Promise<TripAiLinkStatusResult> {
+    const { data, error } = await resolveClient().rpc("get_trip_ai_link_status", {
+      p_room_id: roomId,
+      p_member_id: memberId,
+    });
+    if (error) {
+      logDbError("get_trip_ai_link_status", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+    if (data === null || data === undefined) {
+      return { ok: true, active: null };
+    }
+    if (typeof data !== "boolean") {
+      return { ok: false, reason: "internal_error" };
+    }
+    return { ok: true, active: data };
+  }
+
+  async function listTripAiLinks(roomId: string): Promise<TripAiLinkListResult> {
+    const { data, error } = await resolveClient().rpc("list_trip_ai_links", {
+      p_room_id: roomId,
+    });
+    if (error) {
+      logDbError("list_trip_ai_links", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+    if (data === null || data === undefined) {
+      return { ok: true, members: null };
+    }
+    if (!Array.isArray(data)) {
+      return { ok: false, reason: "internal_error" };
+    }
+    const rows = data as Array<{ id?: unknown; name?: unknown; ai_link_active?: unknown }>;
+    if (
+      rows.some(
+        (row) =>
+          typeof row?.id !== "string" ||
+          typeof row?.name !== "string" ||
+          typeof row?.ai_link_active !== "boolean",
+      )
+    ) {
+      return { ok: false, reason: "internal_error" };
+    }
+    return {
+      ok: true,
+      members: rows.map((row) => ({
+        id: row.id as string,
+        name: row.name as string,
+        aiLinkActive: row.ai_link_active as boolean,
+      })),
+    };
+  }
+
   return {
     createTripRoom,
     getTripByRoom,
@@ -367,6 +510,20 @@ export function createTripDb(client?: SupabaseClient): TripDb {
       mutateTrip("add_trip_member", { p_room_id: roomId, p_name: name }),
     updateTripMember,
     setTripSettlementMethod,
+    setTripAiLink: (roomId, memberId, tokenHash) =>
+      mutateAiLink("set_trip_ai_link", {
+        p_room_id: roomId,
+        p_member_id: memberId,
+        p_token_hash: tokenHash,
+      }),
+    revokeTripAiLink: (roomId, memberId) =>
+      mutateAiLink("revoke_trip_ai_link", {
+        p_room_id: roomId,
+        p_member_id: memberId,
+      }),
+    resolveTripAiLink,
+    getTripAiLinkStatus,
+    listTripAiLinks,
   };
 }
 
@@ -382,3 +539,8 @@ export const setTripMemberAccount = defaultTripDb.setTripMemberAccount;
 export const createTripMember = defaultTripDb.createTripMember;
 export const updateTripMember = defaultTripDb.updateTripMember;
 export const setTripSettlementMethod = defaultTripDb.setTripSettlementMethod;
+export const setTripAiLink = defaultTripDb.setTripAiLink;
+export const revokeTripAiLink = defaultTripDb.revokeTripAiLink;
+export const resolveTripAiLink = defaultTripDb.resolveTripAiLink;
+export const getTripAiLinkStatus = defaultTripDb.getTripAiLinkStatus;
+export const listTripAiLinks = defaultTripDb.listTripAiLinks;

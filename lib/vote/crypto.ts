@@ -17,6 +17,11 @@ export function hashOwnerKey(ownerKey: string): Sha256Hex {
   return sha256Hex(ownerKey);
 }
 
+/** 將旅行 AI 專用連結代號做 SHA-256（小寫 hex），再傳給資料庫函式。 */
+export function hashAiToken(aiToken: string): Sha256Hex {
+  return sha256Hex(aiToken);
+}
+
 /** 以固定時間比較驗證房主金鑰，避免透過比較時間推測雜湊值。 */
 export function verifyOwnerKey(ownerKey: string, storedHash: string): boolean {
   if (!sha256HexSchema.safeParse(storedHash).success) {
