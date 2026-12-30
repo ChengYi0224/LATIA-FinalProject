@@ -24,6 +24,7 @@ import type { ApiResult, QuestionOutcome } from "@/components/client/api";
 import { EmptyState } from "@/components/empty-state";
 import { Modal } from "@/components/modal";
 import { Stepper } from "@/components/stepper";
+import { Switch } from "@/components/switch";
 import { useToast } from "@/components/toast";
 
 interface AdminTemplatesPanelProps {
@@ -56,40 +57,6 @@ function sortPhrases(list: AdminPhraseDto[]): AdminPhraseDto[] {
     }
     return a.text.localeCompare(b.text);
   });
-}
-
-function SwitchButton({
-  checked,
-  label,
-  disabled = false,
-  onToggle,
-}: {
-  checked: boolean;
-  label: string;
-  disabled?: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onToggle}
-      className={`relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors duration-200 active:scale-[0.95] disabled:opacity-45 ${
-        checked ? "bg-[var(--ok-bg)] ring-1 ring-inset ring-[var(--ok)]/45" : "bg-[var(--control-hover)]"
-      }`}
-    >
-      <span
-        className={`absolute top-[3px] left-[3px] h-[16px] w-[16px] rounded-full shadow-sm transition-transform duration-200 ease-[var(--ease-spring)] ${
-          checked
-            ? "translate-x-[16px] bg-[var(--ok)]"
-            : "translate-x-0 bg-[var(--muted)]"
-        }`}
-      />
-    </button>
-  );
 }
 
 const LIGHT_ADD_BUTTON_CLASS =
@@ -441,7 +408,8 @@ export function AdminTemplatesPanel({
                   {phrase.text}
                 </button>
                 <div className="pt-0.5">
-                  <SwitchButton
+                  <Switch
+                    small
                     checked={phrase.isActive}
                     label={`${phrase.isActive ? "停用" : "啟用"}台詞 ${phrase.text}`}
                     disabled={Boolean(busyIds[`phr:${phrase.id}`])}
@@ -541,7 +509,8 @@ export function AdminTemplatesPanel({
                     </div>
                   </button>
                   <div className="pt-0.5">
-                    <SwitchButton
+                    <Switch
+                      small
                       checked={template.isActive}
                       label={`${template.isActive ? "停用" : "啟用"}模板 ${template.text}`}
                       disabled={Boolean(busyIds[`tpl:${template.id}`])}
@@ -700,7 +669,8 @@ export function AdminTemplatesPanel({
 
           <div className="flex items-center justify-between gap-3">
             <span className="text-[14px] text-[var(--text)]">啟用</span>
-            <SwitchButton
+            <Switch
+              small
               checked={templateDraft.isActive}
               label="啟用模板"
               onToggle={() =>
@@ -832,7 +802,8 @@ export function AdminTemplatesPanel({
 
           <div className="flex items-center justify-between gap-3">
             <span className="text-[14px] text-[var(--text)]">啟用</span>
-            <SwitchButton
+            <Switch
+              small
               checked={phraseDraft.isActive}
               label="啟用台詞"
               onToggle={() =>

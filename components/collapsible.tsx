@@ -2,6 +2,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { ChevronDownIcon } from "@/components/icons";
+import { Switch } from "@/components/switch";
 
 interface CollapsibleProps {
   label: string;
@@ -45,23 +46,7 @@ export function Collapsible({
       {variant === "switch" ? (
         <div className="flex min-h-[48px] items-center justify-between gap-3">
           <span className="text-[15px] text-[var(--text)]">{label}</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={isOpen}
-            aria-controls={contentId}
-            aria-label={label}
-            onClick={toggle}
-            className={`relative h-[28px] w-[46px] shrink-0 rounded-full transition-colors duration-200 active:scale-[0.96] ${
-              isOpen ? "bg-[var(--accent)]" : "bg-[var(--control)]"
-            }`}
-          >
-            <span
-              className={`absolute top-[3px] left-[3px] h-[22px] w-[22px] rounded-full bg-[var(--text)] shadow-sm transition-transform duration-200 ease-[var(--ease-spring)] ${
-                isOpen ? "translate-x-[18px]" : "translate-x-0"
-              }`}
-            />
-          </button>
+          <Switch checked={isOpen} label={label} controls={contentId} onToggle={toggle} />
         </div>
       ) : (
         <button
@@ -88,16 +73,31 @@ export function Collapsible({
           </span>
         </button>
       )}
-      <div
-        id={contentId}
-        data-open={isOpen ? "true" : "false"}
-        aria-hidden={!isOpen}
-        inert={!isOpen}
-        className="collapse-grid"
-      >
-        <div className="collapse-inner">
-          <div className="pt-2 pb-1">{children}</div>
-        </div>
+      <CollapsePanel id={contentId} open={isOpen}>
+        {children}
+      </CollapsePanel>
+    </div>
+  );
+}
+
+interface CollapsePanelProps {
+  id: string;
+  open: boolean;
+  children: ReactNode;
+}
+
+/** 展開和收合的內容。按鈕在別的地方時單獨用，例如清單的列。 */
+export function CollapsePanel({ id, open, children }: CollapsePanelProps) {
+  return (
+    <div
+      id={id}
+      data-open={open ? "true" : "false"}
+      aria-hidden={!open}
+      inert={!open}
+      className="collapse-grid"
+    >
+      <div className="collapse-inner">
+        <div className="pt-2 pb-1">{children}</div>
       </div>
     </div>
   );

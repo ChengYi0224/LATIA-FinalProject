@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckBox } from "@/components/check-box";
-import { formatAmount } from "@/components/bill-view";
+import { ListRow } from "@/components/list";
 import { Stepper } from "@/components/stepper";
 import { SHARE_WEIGHT_MAX } from "@/lib/validation/room";
 
@@ -9,8 +9,7 @@ interface SplitCellProps {
   label: string;
   /** 名字後面的淡色字，例如「我」。 */
   tag?: string;
-  /** 沒給就不顯示金額。null 是還算不出來。 */
-  amount?: number | null;
+  amount?: string;
   ariaLabel: string;
   count: number | "mixed";
   /** 平分用勾選框，其他用「− 1 ＋」。 */
@@ -18,7 +17,7 @@ interface SplitCellProps {
   onChange: (count: number) => void;
 }
 
-/** 一個人在一個品項的份數，用在品項底下、名單底下和一次分好幾個品項的視窗。 */
+/** 一個人在一個品項的份數，是清單的一列。用在品項底下、名單底下和一次分好幾個品項的視窗。 */
 export function SplitCell({
   label,
   tag,
@@ -29,20 +28,12 @@ export function SplitCell({
   onChange,
 }: SplitCellProps) {
   return (
-    <div className="flex min-h-[44px] items-center justify-between gap-2 py-1.5">
-      <span className="min-w-0 flex-1 truncate text-[14px] text-[var(--text)]">
-        {label}
-        {tag ? (
-          <span className="ml-1.5 text-[12px] text-[var(--faint)]">{tag}</span>
-        ) : null}
-      </span>
-      <div className="flex shrink-0 items-center gap-2.5">
-        {amount === undefined ? null : (
-          <span className="min-w-[56px] text-right text-[13px] tabular-nums text-[var(--muted)]">
-            {amount === null ? "—" : formatAmount(amount)}
-          </span>
-        )}
-        {counted ? (
+    <ListRow
+      name={label}
+      tag={tag}
+      values={[amount]}
+      actions={
+        counted ? (
           <Stepper
             value={count === "mixed" ? 0 : count}
             mixed={count === "mixed"}
@@ -63,8 +54,8 @@ export function SplitCell({
           >
             <CheckBox checked={count === "mixed" ? "mixed" : count > 0} />
           </button>
-        )}
-      </div>
-    </div>
+        )
+      }
+    />
   );
 }

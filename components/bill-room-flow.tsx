@@ -10,7 +10,7 @@ import {
 } from "react";
 import { BackButton } from "@/components/back-button";
 import { Banner } from "@/components/banner";
-import { formatAmount } from "@/components/bill-view";
+import { formatAmount, formatColumn } from "@/components/bill-view";
 import {
   fetchTemplates,
   type QuestionTemplateDto,
@@ -50,16 +50,19 @@ import { EmptyState } from "@/components/empty-state";
 import { BillSplitStep } from "@/components/bill-split-step";
 import { CheckBox } from "@/components/check-box";
 import { CloseIcon, EditIcon } from "@/components/icons";
+import { List, ListFull, ListRow } from "@/components/list";
+import { MemberNameInput } from "@/components/member-name-input";
 import { Modal } from "@/components/modal";
 import { PaymentFields } from "@/components/payment-fields";
 import { QuestionDraftList } from "@/components/question-draft-list";
+import { RadioDot } from "@/components/radio-dot";
 import { useReceiptCat } from "@/components/receipt-cat";
+import { RowIconButton } from "@/components/row-icon-button";
 import { TextButton } from "@/components/text-button";
 import { useToast } from "@/components/toast";
 import { parseReceiptInput, type ParseReceiptResult } from "@/lib/bill/receipt";
 import {
   MAX_ROOM_QUESTIONS,
-  MEMBER_NAME_MAX_LENGTH,
   MIN_BILL_MEMBERS,
   MIN_QUESTION_MEMBERS,
   ROOM_NAME_MAX_LENGTH,
@@ -71,11 +74,9 @@ export type BillStep =
   | "bill-split"
   | "bill-options";
 
-/** 品項有好幾個時寫出數量，只有一個就不寫。 */
-function ItemQuantity({ quantity = 1 }: { quantity?: number }) {
-  return quantity > 1 ? (
-    <span className="shrink-0 text-[12px] tabular-nums text-[var(--faint)]">{quantity} 個</span>
-  ) : null;
+/** 品項名稱後面的數量，只有 1 個時不寫。 */
+function quantityTag(quantity = 1): string {
+  return quantity > 1 ? `${quantity} 個` : "";
 }
 
 const BILL_STEPS: readonly BillStep[] = [
@@ -139,7 +140,6 @@ export function BillRoomFlow({
   // Step 2: 名單
   const [memberInput, setMemberInput] = useState("");
   const [memberInputError, setMemberInputError] = useState<string | null>(null);
-  const [memberComposing, setMemberComposing] = useState(false);
 
   // Step 4: 匿名投票模板與門檻展開狀態
   const [templates, setTemplates] = useState<QuestionTemplateDto[]>([]);
@@ -608,76 +608,59 @@ export function BillRoomFlow({
                   </>
                 )}
               </div>
-              <div className="divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
+              <List values={1} lead={pickedItemIds !== null} trail={pickedItemIds === null}>
                 {draft.items.map((item) => {
-                  const picked = pickedItemIds?.has(item.id) ?? false;
-                  const label = (
-                    <>
-                      <span className="min-w-0 flex-1 text-[15px] text-[var(--text)] wrap-anywhere">
-                        {item.name}
-                      </span>
-                      <ItemQuantity quantity={item.quantity} />
-                      <span className="shrink-0 text-[15px] text-[var(--muted)]">
-                        {formatAmount(item.price)}
-                      </span>
-                    </>
-                  );
+                  const row = {
+                    name: item.name,
+                    tag: quantityTag(item.quantity),
+                    values: [formatAmount(item.price)],
+                  };
                   if (pickedItemIds) {
+                    const picked = pickedItemIds.has(item.id);
                     return (
-                      <button
+                      <ListRow
                         key={item.id}
-                        type="button"
+                        {...row}
+                        lead={<CheckBox checked={picked} />}
                         role="checkbox"
-                        aria-checked={picked}
+                        checked={picked}
                         onClick={() => togglePickedItem(item.id)}
-                        className="flex min-h-[50px] w-full items-center gap-3 py-2 text-left"
-                      >
-                        <CheckBox checked={picked} />
-                        {label}
-                      </button>
+                      />
                     );
                   }
                   if (editingId === item.id) {
                     return (
-                      <BillItemEditor
-                        key={item.id}
-                        item={item}
-                        onSave={(patch) => {
-                          setDraft((prev) => updateBillItem(prev, item.id, patch));
-                          setEditingId(null);
-                        }}
-                        onCancel={() => setEditingId(null)}
-                      />
+                      <ListFull key={item.id} keepTrail>
+                        <BillItemEditor
+                          item={item}
+                          onSave={(patch) => {
+                            setDraft((prev) => updateBillItem(prev, item.id, patch));
+                            setEditingId(null);
+                          }}
+                          onCancel={() => setEditingId(null)}
+                        />
+                      </ListFull>
                     );
                   }
                   return (
-                    <div key={item.id} className="flex min-h-[50px] items-center gap-3">
-                      <button
-                        type="button"
-                        aria-label={`修改 ${item.name}`}
-                        onClick={() => setEditingId(item.id)}
-                        className="flex min-w-0 flex-1 items-center justify-between gap-3 self-stretch py-2 text-left"
-                      >
-                        {label}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveItems(new Set([item.id]))}
-                        aria-label={`移除 ${item.name}`}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--faint)] transition-colors hover:bg-[var(--control)] hover:text-[var(--text)]"
-                      >
-                        <CloseIcon className="h-4 w-4" />
-                      </button>
-                    </div>
+                    <ListRow
+                      key={item.id}
+                      {...row}
+                      ariaLabel={`修改 ${item.name}`}
+                      onClick={() => setEditingId(item.id)}
+                      actions={
+                        <RowIconButton
+                          onClick={() => handleRemoveItems(new Set([item.id]))}
+                          ariaLabel={`移除 ${item.name}`}
+                        >
+                          <CloseIcon className="h-4 w-4" />
+                        </RowIconButton>
+                      }
+                    />
                   );
                 })}
-                <div className="flex min-h-[46px] items-center justify-between py-2 text-[14px]">
-                  <span className="text-[var(--faint)]">小計</span>
-                  <span className="font-semibold text-[var(--text)]">
-                    {formatAmount(itemsTotal)}
-                  </span>
-                </div>
-              </div>
+                <ListRow name="小計" tone="total" values={[formatAmount(itemsTotal)]} strong />
+              </List>
             </div>
           )}
 
@@ -782,27 +765,27 @@ export function BillRoomFlow({
                       </div>
                     ) : null}
 
-                    <div className="max-h-[180px] divide-y divide-[var(--line)] overflow-y-auto">
-                      {receiptPreview.items.map((item, idx) => (
-                        <div
-                          key={`${item.name}-${idx}`}
-                          className="flex items-center justify-between gap-3 py-2 text-[14px]"
-                        >
-                          <span className="min-w-0 flex-1 text-[var(--text)] wrap-anywhere">
-                            {item.name}
-                          </span>
-                          <ItemQuantity quantity={item.quantity} />
-                          <span className="shrink-0 text-[var(--muted)]">
-                            {formatAmount(item.price)}
-                          </span>
-                        </div>
-                      ))}
+                    <div className="max-h-[220px] overflow-y-auto">
+                      <List values={1} dense>
+                        {receiptPreview.items.map((item, idx) => (
+                          <ListRow
+                            key={`${item.name}-${idx}`}
+                            name={item.name}
+                            tag={quantityTag(item.quantity)}
+                            values={[formatAmount(item.price)]}
+                          />
+                        ))}
+                      </List>
                     </div>
-
-                    <div className="mt-2 flex items-center justify-between border-t border-[var(--line)] pt-2.5 text-[14px] font-semibold">
-                      <span>加總</span>
-                      <span>{formatAmount(receiptPreview.itemsTotal)}</span>
-                    </div>
+                    {/* 加總放在捲動區外面，品項很多時也看得到 */}
+                    <List values={1} dense className="border-t border-[var(--line)]">
+                      <ListRow
+                        name="加總"
+                        tone="total"
+                        values={[formatAmount(receiptPreview.itemsTotal)]}
+                        strong
+                      />
+                    </List>
 
                     <div className="mt-3 flex items-center gap-2">
                       <button
@@ -916,119 +899,70 @@ export function BillRoomFlow({
         </h1>
 
         <div className="stagger-item pb-24" style={{ ["--i" as string]: 1 }}>
-          <div className="divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
+          <List lead trail>
             {draft.members.map((member) => {
               const isPayer = draft.payerId === member.id;
               if (editingId === member.id) {
                 return (
-                  <BillMemberEditor
-                    key={member.id}
-                    member={member}
-                    others={draft.members.filter((entry) => entry.id !== member.id)}
-                    onSave={(name) => {
-                      setDraft((prev) => renameBillMember(prev, member.id, name));
-                      setEditingId(null);
-                    }}
-                    onCancel={() => setEditingId(null)}
-                  />
+                  <ListFull key={member.id}>
+                    <BillMemberEditor
+                      member={member}
+                      others={draft.members.filter((entry) => entry.id !== member.id)}
+                      onSave={(name) => {
+                        setDraft((prev) => renameBillMember(prev, member.id, name));
+                        setEditingId(null);
+                      }}
+                      onCancel={() => setEditingId(null)}
+                    />
+                  </ListFull>
                 );
               }
               return (
-                <div
+                <ListRow
                   key={member.id}
-                  className="flex min-h-[52px] items-center justify-between gap-1"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={isPayer}
-                    onClick={() => {
-                      setDraft((prev) => ({
-                        ...prev,
-                        payerId: member.id,
-                        roundUpMemberIds: prev.roundUpMemberIds.filter(
-                          (id) => id !== member.id,
-                        ),
-                      }));
-                      setFieldErrors((prev) => ({ ...prev, payer: undefined }));
-                    }}
-                    className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 text-left"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`h-[18px] w-[18px] shrink-0 rounded-full border transition-all duration-150 ${
-                        isPayer
-                          ? "border-[var(--text)] bg-[var(--text)] shadow-[inset_0_0_0_4px_var(--bg)]"
-                          : "border-[var(--faint)]"
-                      }`}
-                    />
-                    <span
-                      className={`min-w-0 truncate text-[15px] ${
-                        isPayer
-                          ? "font-semibold text-[var(--text)]"
-                          : "text-[var(--text)]"
-                      }`}
-                    >
-                      {member.name}
-                    </span>
-                    {isPayer ? (
-                      <span className="shrink-0 text-[12px] text-[var(--faint)]">
-                        我
-                      </span>
-                    ) : null}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingId(member.id)}
-                    aria-label={`修改 ${member.name}`}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--faint)] transition-colors hover:bg-[var(--control)] hover:text-[var(--text)]"
-                  >
-                    <EditIcon className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveMember(member.id)}
-                    aria-label={`移除 ${member.name}`}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--faint)] transition-colors hover:bg-[var(--control)] hover:text-[var(--text)]"
-                  >
-                    <CloseIcon className="h-4 w-4" />
-                  </button>
-                </div>
+                  lead={<RadioDot checked={isPayer} />}
+                  name={member.name}
+                  tag={isPayer ? "我" : undefined}
+                  role="radio"
+                  checked={isPayer}
+                  onClick={() => {
+                    setDraft((prev) => ({
+                      ...prev,
+                      payerId: member.id,
+                      roundUpMemberIds: prev.roundUpMemberIds.filter((id) => id !== member.id),
+                    }));
+                    setFieldErrors((prev) => ({ ...prev, payer: undefined }));
+                  }}
+                  actions={
+                    <>
+                      <RowIconButton
+                        onClick={() => setEditingId(member.id)}
+                        ariaLabel={`修改 ${member.name}`}
+                      >
+                        <EditIcon className="h-4 w-4" />
+                      </RowIconButton>
+                      <RowIconButton
+                        onClick={() => handleRemoveMember(member.id)}
+                        ariaLabel={`移除 ${member.name}`}
+                      >
+                        <CloseIcon className="h-4 w-4" />
+                      </RowIconButton>
+                    </>
+                  }
+                />
               );
             })}
-
-            <div className="flex min-h-[52px] items-center gap-2">
-              <input
-                type="text"
+            <ListFull>
+              <MemberNameInput
                 value={memberInput}
-                maxLength={MEMBER_NAME_MAX_LENGTH + 4}
-                onChange={(event) => {
-                  setMemberInput(event.target.value);
-                  if (memberInputError) {
-                    setMemberInputError(null);
-                  }
+                onChange={(value) => {
+                  setMemberInput(value);
+                  setMemberInputError(null);
                 }}
-                onCompositionStart={() => setMemberComposing(true)}
-                onCompositionEnd={() => setMemberComposing(false)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !memberComposing) {
-                    event.preventDefault();
-                    handleAddMember();
-                  }
-                }}
-                placeholder="名字"
-                aria-label="新增名字"
-                className="h-[52px] min-w-0 flex-1 bg-transparent px-0 text-[15px] text-[var(--text)] outline-none placeholder:text-[var(--faint)]"
+                onAdd={handleAddMember}
               />
-              <button
-                type="button"
-                onClick={handleAddMember}
-                className="shrink-0 rounded-[8px] px-2.5 py-1.5 text-[14px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--control)] hover:text-[var(--text)]"
-              >
-                新增
-              </button>
-            </div>
-          </div>
+            </ListFull>
+          </List>
 
           {memberInputError ? (
             <p className="mt-2 text-[13px] text-[var(--bad)]" role="alert">
@@ -1085,6 +1019,12 @@ export function BillRoomFlow({
   const activeRoundUpIds = draftSummary
     ? resolveBillRoundUpMemberIds(draft, draftSummary)
     : [];
+  const roundUpMembers = draft.members.filter(
+    (member) => member.id !== draft.payerId && eligibleRoundUpSet.has(member.id),
+  );
+  const roundUpAmounts = formatColumn(
+    roundUpMembers.map((member) => draftSummary?.memberRawTotals[member.id] ?? 0),
+  );
   const roundUpModeLabel: Record<BillRoundUpMode, string> = {
     payer: "付款人吸收",
     fill: "補到沒有缺額",
@@ -1110,58 +1050,44 @@ export function BillRoomFlow({
       </h1>
 
       {draftSummary ? (
-        <section
-          aria-label="每人金額"
-          className="stagger-item mb-6 divide-y divide-[var(--line)] border-t border-b border-[var(--line)]"
+        <List
+          label="每人金額"
+          values={1}
+          className="stagger-item mb-6"
           style={{ ["--i" as string]: 1 }}
         >
           {draft.members.map((member) => {
             const isPayer = draft.payerId === member.id;
             const amount = draftSummary.memberTotals[member.id] ?? 0;
             const rawAmount = draftSummary.memberRawTotals[member.id] ?? amount;
-            const canRoundUp = !isPayer && eligibleRoundUpSet.has(member.id);
-
             return (
-              <div
+              <ListRow
                 key={member.id}
-                className="flex min-h-[50px] items-center justify-between gap-3 py-2"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="min-w-0 truncate text-[15px] text-[var(--text)]">
-                    {member.name}
-                  </span>
-                  {isPayer ? (
-                    <span className="shrink-0 text-[12px] text-[var(--faint)]">
-                      我{unclaimedTotal > 0 ? `　含未認領 ${formatAmount(unclaimedTotal)}` : ""}
-                    </span>
-                  ) : canRoundUp ? (
-                    <span className="shrink-0 text-[12px] tabular-nums text-[var(--faint)]">
-                      {formatAmount(rawAmount)}
-                    </span>
-                  ) : null}
-                </div>
-
-                <div className="flex shrink-0 items-center gap-3">
-                  <span className="min-w-[56px] text-right text-[15px] font-semibold tabular-nums text-[var(--text)]">
-                    {formatAmount(amount)}
-                  </span>
-                </div>
-              </div>
+                name={member.name}
+                tag={
+                  isPayer
+                    ? `我${unclaimedTotal > 0 ? `　含未認領 ${formatAmount(unclaimedTotal)}` : ""}`
+                    : eligibleRoundUpSet.has(member.id)
+                      ? formatAmount(rawAmount)
+                      : undefined
+                }
+                values={[formatAmount(amount)]}
+                strong="bold"
+              />
             );
           })}
-
-          <div className="flex min-h-[46px] items-center justify-between py-2 text-[14px]">
-            <span className="text-[var(--faint)]">
-              總額
-              {draft.serviceFeeEnabled && draftSummary.serviceFee !== 0
-                ? `（含服務費 ${formatAmount(draftSummary.serviceFee)}）`
-                : ""}
-            </span>
-            <span className="font-bold tabular-nums text-[var(--text)]">
-              {formatAmount(draftSummary.total)}
-            </span>
-          </div>
-        </section>
+          <ListRow
+            name="總額"
+            tag={
+              draft.serviceFeeEnabled && draftSummary.serviceFee !== 0
+                ? `含服務費 ${formatAmount(draftSummary.serviceFee)}`
+                : undefined
+            }
+            tone="total"
+            values={[formatAmount(draftSummary.total)]}
+            strong
+          />
+        </List>
       ) : null}
 
       <div
@@ -1177,86 +1103,44 @@ export function BillRoomFlow({
               summary={roundUpModeLabel[roundUpMode]}
             >
               <div className="pb-2">
-                <div
-                  role="radiogroup"
-                  aria-label="差額處理"
-                  className="divide-y divide-[var(--line)]"
-                >
-                  {roundUpModes.map((mode) => {
-                    const selected = roundUpMode === mode;
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        onClick={() =>
-                          setDraft((prev) => setBillRoundUpMode(prev, mode))
-                        }
-                        className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left text-[14px] text-[var(--text)]"
-                      >
-                        <span>{roundUpModeLabel[mode]}</span>
-                        <span
-                          className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] ${
-                            selected
-                              ? "border-[var(--text)]"
-                              : "border-[var(--faint)]"
-                          }`}
-                        >
-                          {selected ? (
-                            <span className="h-2 w-2 rounded-full bg-[var(--text)]" />
-                          ) : null}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <List role="radiogroup" label="差額處理" trail dense>
+                  {roundUpModes.map((mode) => (
+                    <ListRow
+                      key={mode}
+                      name={roundUpModeLabel[mode]}
+                      trail={<RadioDot checked={roundUpMode === mode} />}
+                      role="radio"
+                      checked={roundUpMode === mode}
+                      onClick={() => setDraft((prev) => setBillRoundUpMode(prev, mode))}
+                    />
+                  ))}
+                </List>
                 {hasClaimable ? null : (
-                  <div className="mt-2 divide-y divide-[var(--line)] border-t border-[var(--line)] pl-4">
-                    {draft.members
-                      .filter(
-                        (member) =>
-                          member.id !== draft.payerId &&
-                          eligibleRoundUpSet.has(member.id),
-                      )
-                      .map((member) => {
-                        const checked = activeRoundUpIds.includes(member.id);
-                        return (
-                          <button
-                            key={member.id}
-                            type="button"
-                            role="checkbox"
-                            aria-checked={checked}
-                            onClick={() =>
-                              setDraft((prev) =>
-                                toggleBillMemberRoundUp(
-                                  prev,
-                                  member.id,
-                                  activeRoundUpIds,
-                                ),
-                              )
-                            }
-                            className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left text-[14px] text-[var(--text)]"
-                          >
-                            <span className="min-w-0 truncate">{member.name}</span>
-                            <span className="flex shrink-0 items-center gap-3">
-                              <span className="text-[13px] tabular-nums text-[var(--faint)]">
-                                {formatAmount(
-                                  draftSummary.memberRawTotals[member.id] ?? 0,
-                                )}
-                              </span>
-                              <span
-                                className={`flex h-[20px] w-[20px] items-center justify-center rounded-[6px] border-[1.5px] transition-all duration-150 ${
-                                  checked
-                                    ? "border-[var(--text)] bg-[var(--text)]"
-                                    : "border-[var(--faint)] bg-transparent"
-                                }`}
-                              />
-                            </span>
-                          </button>
-                        );
-                      })}
-                  </div>
+                  <List
+                    values={1}
+                    trail
+                    dense
+                    className="mt-2 border-t border-[var(--line)]"
+                  >
+                    {roundUpMembers.map((member, index) => {
+                      const checked = activeRoundUpIds.includes(member.id);
+                      return (
+                        <ListRow
+                          key={member.id}
+                          name={member.name}
+                          values={[roundUpAmounts[index]]}
+                          trail={<CheckBox checked={checked} />}
+                          role="checkbox"
+                          checked={checked}
+                          onClick={() =>
+                            setDraft((prev) =>
+                              toggleBillMemberRoundUp(prev, member.id, activeRoundUpIds),
+                            )
+                          }
+                        />
+                      );
+                    })}
+                  </List>
                 )}
               </div>
             </Collapsible>

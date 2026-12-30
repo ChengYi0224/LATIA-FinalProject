@@ -10,7 +10,9 @@ import {
 import { Collapsible } from "@/components/collapsible";
 import { ChevronDownIcon, CloseIcon } from "@/components/icons";
 import { Popover } from "@/components/popover";
+import { RowIconButton } from "@/components/row-icon-button";
 import { Stepper } from "@/components/stepper";
+import { TextButton } from "@/components/text-button";
 import {
   calculateRequiredVotes,
   MAX_ROOM_QUESTIONS,
@@ -132,13 +134,7 @@ export function QuestionDraftList({
       <div className="flex items-center justify-between">
         <span className="text-[13px] text-[var(--faint)]">題目</span>
         {questions.length < MAX_ROOM_QUESTIONS ? (
-          <button
-            type="button"
-            onClick={onAddQuestion}
-            className="text-[14px] font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)]"
-          >
-            加一題
-          </button>
+          <TextButton onClick={onAddQuestion}>加一題</TextButton>
         ) : null}
       </div>
       {formError ? (
@@ -236,14 +232,12 @@ export function QuestionDraftList({
                   ) : null}
                 </div>
                 {questions.length > 1 && !question.locked ? (
-                  <button
-                    type="button"
+                  <RowIconButton
                     onClick={() => onRemoveQuestion(question.id)}
-                    aria-label={`移除題目 ${index + 1}`}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--faint)] transition-colors hover:bg-[var(--control)] hover:text-[var(--text)]"
+                    ariaLabel={`移除題目 ${index + 1}`}
                   >
                     <CloseIcon className="h-4 w-4" />
-                  </button>
+                  </RowIconButton>
                 ) : null}
               </div>
               {qError?.text ? (

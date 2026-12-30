@@ -7,8 +7,8 @@ import { BackButton, markInternalNav } from "@/components/back-button";
 import { Banner } from "@/components/banner";
 import {
   BillItemsTable,
+  BillMembersTable,
   BillPaymentInfo,
-  formatAmount,
 } from "@/components/bill-view";
 import {
   closeRoom,
@@ -24,7 +24,7 @@ import { clearBillDraft, pushRecentRoom, removeRecentRoom, saveOwnerKey } from "
 import { copyText } from "@/components/copyable";
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
-import { CheckIcon, MoreIcon } from "@/components/icons";
+import { MoreIcon } from "@/components/icons";
 import { ManageForbiddenScreen } from "@/components/manage-forbidden-screen";
 import { Modal } from "@/components/modal";
 import { Popover } from "@/components/popover";
@@ -416,84 +416,12 @@ export function ManageScreen({ code }: ManageScreenProps) {
         <div className="stagger-item space-y-7" style={{ ["--i" as string]: 1 }}>
           <BillItemsTable bill={bill} expandableShares />
 
-          <section aria-label="名單負擔">
-            <div className="grid grid-cols-[1fr_76px] items-center gap-2 border-b border-[var(--line)] pb-2 text-[12px] text-[var(--faint)]">
-              <span>名單</span>
-              <span className="text-right">負擔</span>
-            </div>
-            <div className="divide-y divide-[var(--line)]">
-              {bill.members.map((member) => {
-                const isPaid = member.paidAt !== null;
-
-                return (
-                  <div
-                    key={member.id}
-                    className="grid min-h-[50px] grid-cols-[1fr_76px] items-center gap-2 py-2 text-[15px]"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5 self-stretch">
-                      {member.isPayer ? (
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span className="min-w-0 text-[var(--text)] wrap-anywhere">
-                            {member.name}
-                          </span>
-                          <span className="shrink-0 text-[12px] text-[var(--faint)]">
-                            付款
-                          </span>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={isPaid}
-                          aria-label={`${member.name} 已收到`}
-                          onClick={() =>
-                            void handleToggleMemberPaid(
-                              member.id,
-                              !isPaid,
-                              member.amount,
-                              member.paidAt,
-                            )
-                          }
-                          className="-my-2 flex min-w-0 flex-1 items-center gap-2.5 self-stretch py-2 text-left"
-                        >
-                          <span
-                            className={`flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-[6px] border-[1.5px] transition-all duration-150 ${
-                              isPaid
-                                ? "border-[var(--ok)] bg-[var(--ok)] text-[#111113]"
-                                : "border-[var(--faint)] bg-transparent text-transparent"
-                            }`}
-                          >
-                            {isPaid ? (
-                              <CheckIcon className="h-3 w-3 stroke-[3] check-draw" />
-                            ) : null}
-                          </span>
-                          <span
-                            className={`min-w-0 wrap-anywhere ${
-                              isPaid ? "text-[var(--muted)]" : "text-[var(--text)]"
-                            }`}
-                          >
-                            {member.name}
-                          </span>
-                          {isPaid ? (
-                            <span className="shrink-0 text-[12px] text-[var(--ok)]">
-                              已收到
-                            </span>
-                          ) : null}
-                        </button>
-                      )}
-                    </div>
-                    <span
-                      className={`text-right ${
-                        isPaid ? "text-[var(--faint)]" : "text-[var(--muted)]"
-                      }`}
-                    >
-                      {formatAmount(member.amount)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          <BillMembersTable
+            bill={bill}
+            onTogglePaid={(member, paid) =>
+              void handleToggleMemberPaid(member.id, paid, member.amount, member.paidAt)
+            }
+          />
 
           <BillPaymentInfo payment={bill.payment} />
         </div>

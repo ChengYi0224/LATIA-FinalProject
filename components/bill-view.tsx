@@ -1,14 +1,16 @@
 "use client";
 
+import { useState } from "react";
 import type {
   PublicBillDto,
   PublicBillItemDto,
   PublicBillMemberDto,
 } from "@/components/client/api";
 import { countUnclaimed } from "@/components/client/claims";
-import { Collapsible } from "@/components/collapsible";
 import { Copyable } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
+import { List, ListRow } from "@/components/list";
+import { PaidRow } from "@/components/paid-row";
 
 export function formatAmount(value: number): string {
   const abs = Math.abs(value);
@@ -17,6 +19,16 @@ export function formatAmount(value: number): string {
   const [intPart, decPart] = fixed.split(".");
   const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return decPart ? `${sign}${formattedInt}.${decPart}` : `${sign}${formattedInt}`;
+}
+
+/** 同一欄的金額。有小數時，整欄用一樣多的小數位，小數點才會對齊。 */
+export function formatColumn(values: ReadonlyArray<number>): string[] {
+  const texts = values.map(formatAmount);
+  const digits = Math.max(...texts.map((text) => text.split(".")[1]?.length ?? 0), 0);
+  return texts.map((text) => {
+    const [int, dec = ""] = text.split(".");
+    return digits > 0 ? `${int}.${dec.padEnd(digits, "0")}` : int;
+  });
 }
 
 /** 還有多少沒有人認領，或大家選的超過數量。全部都沒有人認領時不寫個數。 */
@@ -31,183 +43,140 @@ function getClaimLabel(item: PublicBillItemDto): string {
 
 interface BillItemsTableProps {
   bill: PublicBillDto;
-  /** 傳入選中的成員時顯示三欄（品項、總價、負擔）；未傳入則顯示兩欄（品項、總價）。 */
+  /** 傳入選中的成員時多一欄他的負擔。 */
   selectedMember?: PublicBillMemberDto | null;
-  /** 房主頁可點開每個品項查看各成員的實際份額（最多兩位小數）。 */
+  /** 房主頁可點開每個品項，看各成員的份額。 */
   expandableShares?: boolean;
   /** 還能認領時傳入。讓大家認領的品項整列可以點，點了回到「我的品項」。 */
   onClaim?: () => void;
-  className?: string;
 }
 
-interface BillItemRowProps {
-  item: PublicBillItemDto;
-  member: PublicBillMemberDto | null;
-  gridCols: string;
-  onClaim?: () => void;
-}
-
-function BillItemRow({ item, member, gridCols, onClaim }: BillItemRowProps) {
-  const mine = member && item.claimable ? (item.weights[member.id] ?? 0) : 0;
-  const claimLabel = getClaimLabel(item);
-  const tagClass = "ml-2 text-[12px] whitespace-nowrap";
-  // 還能點進去改的才用強調色
-  const tagColor = onClaim ? "text-[var(--accent)]" : "text-[var(--faint)]";
-  const className = `grid ${gridCols} min-h-[50px] w-full items-center gap-2 py-2 text-left text-[15px]`;
-  const content = (
-    <>
-      <span className="min-w-0 text-[var(--text)] wrap-anywhere">
-        {item.name}
-        {mine > 0 ? (
-          <span className={`${tagClass} ${tagColor}`}>
-            {item.quantity === 1 && mine === 1 ? "已認領" : `認領 ${mine} 個`}
-          </span>
-        ) : null}
-        {claimLabel || (onClaim && mine === 0) ? (
-          <span className={`${tagClass} ${mine > 0 ? "text-[var(--faint)]" : tagColor}`}>
-            {claimLabel || "認領"}
-          </span>
-        ) : null}
-      </span>
-      <span className="text-right tabular-nums text-[var(--muted)]">
-        {formatAmount(item.price)}
-      </span>
-      {member ? (
-        <span className="text-right tabular-nums text-[var(--text)]">
-          {formatAmount(item.shares[member.id] ?? 0)}
-        </span>
-      ) : null}
-    </>
-  );
-  return onClaim ? (
-    <button
-      type="button"
-      onClick={onClaim}
-      aria-label={`${item.name} 認領`}
-      className={`${className} transition-colors hover:bg-[var(--surface)]/70`}
-    >
-      {content}
-    </button>
-  ) : (
-    <div className={className}>{content}</div>
-  );
-}
-
-/**
- * 帳單品項明細與合計表格，供付錢的人與房主共用。
- */
+/** 帳單品項明細與合計，供付錢的人與房主共用。 */
 export function BillItemsTable({
   bill,
   selectedMember = null,
   expandableShares = false,
   onClaim,
-  className = "",
 }: BillItemsTableProps) {
+  const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
   if (bill.items.length === 0) {
-    return <EmptyState title="沒有品項" className={className} />;
+    return <EmptyState title="沒有品項" />;
   }
 
-  const showShareColumn = selectedMember !== null;
-  const gridCols = showShareColumn
-    ? "grid-cols-[1fr_72px_72px]"
-    : "grid-cols-[1fr_76px]";
-  const myItemsSum = selectedMember
-    ? bill.items.reduce(
-        (sum, item) => sum + (item.shares[selectedMember.id] ?? 0),
-        0,
-      )
+  const member = selectedMember;
+  const memberShares = member ? bill.items.map((item) => item.shares[member.id] ?? 0) : [];
+  const feeShare = member
+    ? member.amount - memberShares.reduce((sum, share) => sum + share, 0)
     : 0;
-  const myFeeDiff = selectedMember ? selectedMember.amount - myItemsSum : 0;
+  // 服務費和品項在同一欄，小數位要一樣
+  const shareTexts = formatColumn(
+    bill.serviceFeePct > 0 ? [...memberShares, feeShare] : memberShares,
+  );
 
   return (
-    <section className={className} aria-label="帳單明細">
-      <div
-        className={`grid ${gridCols} items-center gap-2 border-b border-[var(--line)] pb-2 text-[12px] text-[var(--faint)]`}
-      >
-        <span>品項</span>
-        <span className="text-right">總價</span>
-        {showShareColumn ? <span className="text-right">負擔</span> : null}
-      </div>
+    <List label="帳單明細" head={member ? ["品項", "總價", "負擔"] : ["品項", "總價"]}>
+      {bill.items.map((item, index) => {
+        const canClaim = item.claimable && onClaim !== undefined;
+        const mine = member && item.claimable ? (item.weights[member.id] ?? 0) : 0;
+        const claimLabel = getClaimLabel(item) || (canClaim && mine === 0 ? "認領" : "");
+        // 還能點進去改的才用強調色
+        const active = canClaim ? "text-[var(--accent)]" : "";
+        const mineLabel =
+          mine === 0 ? "" : item.quantity === 1 && mine === 1 ? "已認領" : `認領 ${mine} 個`;
+        const memberTexts = formatColumn(
+          bill.members.map((entry) => item.shares[entry.id] ?? 0),
+        );
+        return (
+          <ListRow
+            key={item.id}
+            name={item.name}
+            tag={
+              mineLabel || claimLabel ? (
+                <>
+                  {mineLabel ? <span className={`whitespace-nowrap ${active}`}>{mineLabel}</span> : null}
+                  {claimLabel ? (
+                    <span className={`whitespace-nowrap ${mineLabel ? "ml-2" : active}`}>{claimLabel}</span>
+                  ) : null}
+                </>
+              ) : undefined
+            }
+            values={[formatAmount(item.price), shareTexts[index]]}
+            strong={member !== null}
+            onClick={canClaim ? onClaim : undefined}
+            ariaLabel={canClaim ? `${item.name} 認領` : undefined}
+            expand={
+              expandableShares && !member
+                ? {
+                    open: Boolean(openIds[item.id]),
+                    onToggle: () =>
+                      setOpenIds((prev) => ({ ...prev, [item.id]: !prev[item.id] })),
+                    children: (
+                      <List values={1} dense>
+                        {bill.members.map((entry, entryIndex) => (
+                          <ListRow
+                            key={entry.id}
+                            name={entry.name}
+                            tag={[
+                              entry.isPayer ? "付款" : "",
+                              item.claimable && item.weights[entry.id] > 0
+                                ? `${item.weights[entry.id]} 個`
+                                : "",
+                            ]
+                              .filter(Boolean)
+                              .join("　")}
+                            values={[memberTexts[entryIndex]]}
+                          />
+                        ))}
+                      </List>
+                    ),
+                  }
+                : undefined
+            }
+          />
+        );
+      })}
+      {bill.serviceFeePct > 0 ? (
+        <ListRow
+          name={`服務費 ${bill.serviceFeePct}%`}
+          tone="muted"
+          values={[formatAmount(bill.serviceFee), shareTexts[bill.items.length]]}
+        />
+      ) : null}
+      <ListRow
+        name="合計"
+        tone="total"
+        values={[formatAmount(bill.total), member ? formatAmount(member.amount) : null]}
+        strong={member !== null}
+      />
+    </List>
+  );
+}
 
-      <div className="divide-y divide-[var(--line)]">
-        {bill.items.map((item) =>
-          expandableShares && !showShareColumn ? (
-            <Collapsible
-              key={item.id}
-              label={item.name}
-              summary={[getClaimLabel(item), formatAmount(item.price)]
-                .filter(Boolean)
-                .join("　")}
-              variant="chevron"
-              className="py-1"
-            >
-              <div className="divide-y divide-[var(--line)]/60 pb-2">
-                {bill.members.map((member) => {
-                  const share = item.shares[member.id] ?? 0;
-                  return (
-                    <div
-                      key={member.id}
-                      className="flex min-h-[38px] items-center justify-between gap-2 py-1 text-[13px]"
-                    >
-                      <span className="min-w-0 truncate text-[var(--muted)]">
-                        {member.name}
-                        {member.isPayer ? (
-                          <span className="ml-1.5 text-[12px] text-[var(--faint)]">
-                            付款
-                          </span>
-                        ) : null}
-                        {item.claimable && item.weights[member.id] > 0 ? (
-                          <span className="ml-1.5 text-[12px] text-[var(--faint)]">
-                            {item.weights[member.id]} 個
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="shrink-0 tabular-nums text-[var(--text)]">
-                        {formatAmount(share)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </Collapsible>
-          ) : (
-            <BillItemRow
-              key={item.id}
-              item={item}
-              member={selectedMember}
-              gridCols={gridCols}
-              onClaim={item.claimable ? onClaim : undefined}
-            />
-          ),
-        )}
+interface BillMembersTableProps {
+  bill: PublicBillDto;
+  onTogglePaid: (member: PublicBillMemberDto, nextPaid: boolean) => void;
+}
 
-        {bill.serviceFeePct > 0 ? (
-          <div
-            className={`grid ${gridCols} min-h-[46px] items-center gap-2 py-2 text-[14px] text-[var(--muted)]`}
-          >
-            <span>服務費 {bill.serviceFeePct}%</span>
-            <span className="text-right">{formatAmount(bill.serviceFee)}</span>
-            {showShareColumn ? (
-              <span className="text-right">{formatAmount(myFeeDiff)}</span>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div
-          className={`grid ${gridCols} min-h-[52px] items-center gap-2 py-2 text-[16px] font-bold`}
-        >
-          <span className="text-[var(--text)]">合計</span>
-          <span className="text-right text-[var(--muted)]">
-            {formatAmount(bill.total)}
-          </span>
-          {showShareColumn && selectedMember ? (
-            <span className="text-right text-[var(--text)]">
-              {formatAmount(selectedMember.amount)}
-            </span>
-          ) : null}
-        </div>
-      </div>
-    </section>
+/** 房主頁的名單，勾誰付過錢。 */
+export function BillMembersTable({ bill, onTogglePaid }: BillMembersTableProps) {
+  const amounts = formatColumn(bill.members.map((member) => member.amount));
+  return (
+    <List label="名單負擔" head={["名單", "負擔"]} lead>
+      {bill.members.map((member, index) =>
+        member.isPayer ? (
+          <ListRow key={member.id} name={member.name} tag="付款" values={[amounts[index]]} />
+        ) : (
+          <PaidRow
+            key={member.id}
+            name={member.name}
+            paid={member.paidAt !== null}
+            label="已收到"
+            values={[amounts[index]]}
+            onToggle={() => onTogglePaid(member, member.paidAt === null)}
+          />
+        ),
+      )}
+    </List>
   );
 }
 

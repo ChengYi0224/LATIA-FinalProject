@@ -14,6 +14,7 @@ import type {
   PublicBillMemberDto,
 } from "@/components/client/api";
 import { CheckBox } from "@/components/check-box";
+import { List, ListRow } from "@/components/list";
 import { Stepper } from "@/components/stepper";
 import { TextButton } from "@/components/text-button";
 
@@ -60,11 +61,13 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
           </TextButton>
         </div>
       ) : null}
-      <div
-        className="stagger-item divide-y divide-[var(--line)] border-t border-b border-[var(--line)]"
+      <List
+        className="stagger-item"
         style={{ ["--i" as string]: 1 }}
         role="group"
-        aria-label="我的品項"
+        label="我的品項"
+        lead
+        trail
       >
         {items.map((item) => {
           const count = getCount(item);
@@ -92,21 +95,13 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
                 .join("、");
 
           return (
-            <div key={item.id} className="flex min-h-[76px] items-center gap-3">
-              <button
-                type="button"
-                role="checkbox"
-                aria-checked={picked}
-                aria-label={item.name}
-                disabled={busy || locked}
-                onClick={() => setCount(picked ? 0 : 1)}
-                className="flex min-w-0 flex-1 items-center gap-3 self-stretch py-2 text-left disabled:opacity-50"
-              >
-                <CheckBox checked={picked} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[16px] text-[var(--text)] wrap-anywhere">
-                    {item.name}
-                  </span>
+            <ListRow
+              key={item.id}
+              className="min-h-[76px]"
+              lead={<CheckBox checked={picked} />}
+              name={item.name}
+              note={
+                <>
                   <span className="mt-0.5 block text-[13px] tabular-nums text-[var(--muted)]">
                     {formatAmount(item.price)}
                     {item.quantity > 1 || left < 0 ? (
@@ -122,35 +117,40 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
                       {note}
                     </span>
                   ) : null}
-                </span>
-              </button>
-              {/* 位置先留著，勾選時整列才不會跳動，連點下一項也不會點錯 */}
-              <div
-                className={`flex w-[106px] shrink-0 flex-col items-end gap-0.5 ${
-                  picked ? "" : "invisible"
-                }`}
-              >
-                {locked ? (
-                  <span className="pr-1 text-[15px] tabular-nums text-[var(--muted)]">
-                    {count} 個
+                </>
+              }
+              role="checkbox"
+              checked={picked}
+              ariaLabel={item.name}
+              disabled={busy || locked}
+              onClick={() => setCount(picked ? 0 : 1)}
+              actions={
+                // 位置先留著，勾選時整列才不會跳動，連點下一項也不會點錯
+                <div
+                  className={`flex w-[106px] flex-col items-end gap-0.5 ${picked ? "" : "invisible"}`}
+                >
+                  {locked ? (
+                    <span className="text-[15px] tabular-nums text-[var(--muted)]">
+                      {count} 個
+                    </span>
+                  ) : (
+                    <Stepper
+                      value={count}
+                      max={max}
+                      disabled={busy}
+                      ariaLabel={`${item.name} 個數`}
+                      onChange={setCount}
+                    />
+                  )}
+                  <span className="text-[12px] tabular-nums text-[var(--muted)]">
+                    {formatAmount(getClaimAmount(item, member.id, count))}
                   </span>
-                ) : (
-                  <Stepper
-                    value={count}
-                    max={max}
-                    disabled={busy}
-                    ariaLabel={`${item.name} 個數`}
-                    onChange={setCount}
-                  />
-                )}
-                <span className="pr-1 text-[12px] tabular-nums text-[var(--muted)]">
-                  {formatAmount(getClaimAmount(item, member.id, count))}
-                </span>
-              </div>
-            </div>
+                </div>
+              }
+            />
           );
         })}
-      </div>
+      </List>
 
       <div className="min-h-6 flex-1" />
 

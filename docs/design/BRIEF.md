@@ -31,9 +31,11 @@
 - **版面不要整頁由上往下堆同一種卡片或清單。** 上一版預覽被說「全部由上而下堆疊，很 AI」，請做出有變化的版面。
 - 一個畫面只有一層資訊，其他的不要多餘顯示。
 - 標題用名詞，不用「動詞加名詞」。不寫說明句，不用驚嘆號，不用 emoji。
-- 收據、紙團和按鈕上不放圖示。
+- 收據、紙團和有文字的按鈕上不放圖示。
 - 按鈕不要超大。
 - 名單是 list，不是按鈕或標籤。
+- 清單一律用共用的 `List` 和 `ListRow`，不在各頁自己寫列和欄寬。
+- 對齊：同一欄的名稱靠左同一條線，金額靠右同一條線。沒有勾選框的列也留空位。一列裡的名稱、小字和金額，中心在同一條水平線。
 - 每個品項用一個按鈕在平分和按比例之間切換，不用 tab，**按鈕上不要有文字**，只有圖示。按比例時每個人旁邊是「− 1 ＋」，預設值勾選的是 1，沒勾的是 0。
 - 不常用的功能預設收起，打開開關或點開才出現。
 - 付錢的人和房主的帳單頁是清單：品項、總價、負擔，最下面合計，再下面是付款資訊：銀行代碼和帳號兩個欄位。一般複製只複製帳號，銀行代碼另外可複製。
@@ -46,7 +48,7 @@
 
 ## 共用元件
 
-Copyable、Tooltip、Popover、Modal、Collapsible、Stepper、Toast、Banner、EmptyState。
+Copyable、Tooltip、Popover、Modal、Collapsible、Stepper、Toast、Banner、EmptyState、CheckBox、RadioDot、Switch、TextButton、RowIconButton、SplitCell、MemberNameInput、List、ListRow、PaidRow。
 
 放在 `components/`，清單寫在 `docs/design/COMPONENTS.md`。新增元件時更新清單。改畫面前先照 `ui-review` 的規則檢查。
 
