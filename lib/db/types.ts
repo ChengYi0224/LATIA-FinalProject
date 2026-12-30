@@ -6,6 +6,7 @@ export type RoomStatus = "open" | "closed";
 export type QuestionStatus = "voting" | "revealed";
 export type QuestionOutcome = "passed" | "failed";
 export type SplitMode = "equal" | "ratio";
+export type TripSettlementMethod = "net" | "direct";
 
 export interface RoomRecord {
   id: string;
@@ -46,6 +47,7 @@ export type DbMutationFailure =
   | "member_not_found"
   | "duplicate_name"
   | "too_many_members"
+  | "payments_exist"
   | "conflict"
   | "invalid_input"
   | "unauthorized"

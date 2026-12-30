@@ -8,7 +8,12 @@ import {
   type TripActor,
   type TripMutationResult,
 } from "@/lib/db/trip";
-import type { DbErrorResult, RoomRecord, SplitMode } from "@/lib/db/types";
+import type {
+  DbErrorResult,
+  RoomRecord,
+  SplitMode,
+  TripSettlementMethod,
+} from "@/lib/db/types";
 import { hashClientNetwork } from "@/lib/rooms/quota";
 import { calculateTrip, type TripTransfer } from "@/lib/trip/calculate";
 import {
@@ -65,6 +70,7 @@ export interface PublicTripPaymentDto {
 
 export interface PublicTripDto {
   isOwner: boolean;
+  settlementMethod: TripSettlementMethod;
   members: PublicTripMemberDto[];
   items: PublicTripItemDto[];
   payments: PublicTripPaymentDto[];
@@ -85,16 +91,20 @@ export function buildPublicTripDto(trip: TripDataRecord, isOwner = false): Publi
         weight,
       })),
     })),
-    trip.payments.map((payment) => ({
-      id: payment.id,
-      fromMemberId: payment.fromMemberId,
-      toMemberId: payment.toMemberId,
-      amount: payment.amount,
-    })),
+    {
+      method: trip.settlementMethod,
+      payments: trip.payments.map((payment) => ({
+        id: payment.id,
+        fromMemberId: payment.fromMemberId,
+        toMemberId: payment.toMemberId,
+        amount: payment.amount,
+      })),
+    },
   );
 
   return {
     isOwner,
+    settlementMethod: trip.settlementMethod,
     members: trip.members.map((member) => ({
       id: member.id,
       name: member.name,

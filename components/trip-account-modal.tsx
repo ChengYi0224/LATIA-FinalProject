@@ -48,17 +48,20 @@ export function TripAccountModal({
   // 填到一半房間才被關閉時維持可編輯，送出才會顯示「房間已關閉」
   const [readOnly] = useState(closed);
   // 填自己的才帶入這台裝置上次用過的
-  const toDraft = (entry: PublicTripMemberDto): PaymentInfo =>
-    entry.payment ??
-    (entry.id === actor.memberId ? readSavedPayments()[0] : undefined) ??
-    EMPTY_PAYMENT;
+  const getPrefilled = (entry: PublicTripMemberDto): PaymentInfo | null =>
+    !entry.payment && entry.id === actor.memberId ? (readSavedPayments()[0] ?? null) : null;
 
   const initial = trip.members.find((entry) => entry.id === actor.memberId) ?? trip.members[0];
   const [target, setTarget] = useState(initial);
   const [picking, setPicking] = useState(false);
   /** 表單照哪一份帳號打開。儲存時發現別人改過，就換成最新的那份。 */
   const [opened, setOpened] = useState(initial.payment);
-  const [draft, setDraft] = useState(() => toDraft(initial));
+  const [initialDraft] = useState(() => {
+    const auto = getPrefilled(initial);
+    return { auto, draft: initial.payment ?? auto ?? EMPTY_PAYMENT };
+  });
+  const [prefilled, setPrefilled] = useState<PaymentInfo | null>(initialDraft.auto);
+  const [draft, setDraft] = useState<PaymentInfo>(initialDraft.draft);
   const [errors, setErrors] = useState<Partial<PaymentInfo>>({});
 
   const record = useTripRecord({
@@ -68,6 +71,7 @@ export function TripAccountModal({
     showLatest: (latestTrip) => {
       const latest = latestTrip.members.find((entry) => entry.id === target.id);
       setOpened(latest?.payment ?? null);
+      setPrefilled(null);
       setDraft(latest?.payment ?? EMPTY_PAYMENT);
     },
     onBusyChange,
@@ -82,9 +86,11 @@ export function TripAccountModal({
     if (busy || !next || next.id === target.id) {
       return;
     }
+    const auto = getPrefilled(next);
     setTarget(next);
     setOpened(next.payment);
-    setDraft(toDraft(next));
+    setPrefilled(auto);
+    setDraft(next.payment ?? auto ?? EMPTY_PAYMENT);
     setErrors({});
     record.setError(null);
   };
@@ -119,10 +125,13 @@ export function TripAccountModal({
     }
   };
 
+  const showUnsaved = !readOnly && !opened && prefilled !== null && samePayment(draft, prefilled);
+
   return (
     <Modal
       open
       title="收款帳號"
+      titleAside={showUnsaved ? "未儲存" : undefined}
       onClose={() => {
         if (!busy) {
           onClose();

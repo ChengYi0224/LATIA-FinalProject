@@ -32,7 +32,7 @@ begin
   create function pg_temp.del(p_room uuid, p_item uuid) returns jsonb language sql as
     'select public.delete_trip_item(p_room, p_item, (select revision from public.items where id = p_item))';
 
-  -- 1 建房：只有名單，沒有付款人和花費
+  -- 1 建房：只有名單，沒有付款人和花費，結算預設互相抵銷
   v_res := public.create_trip_room('TRPAAA', ' 花蓮 ', h, array['阿義', ' 小華 ', '小美']);
   v_room := (v_res ->> 'id')::uuid;
   select id into v_a from public.members where room_id = v_room and name = '阿義';
@@ -40,7 +40,7 @@ begin
   select id into v_c from public.members where room_id = v_room and name = '小美';
   if v_b is null or not exists (
     select 1 from public.rooms where id = v_room and name = '花蓮' and type = 'trip'
-      and expected_total = 3 and payer_member_id is null
+      and expected_total = 3 and payer_member_id is null and settlement_method = 'net'
   ) then raise exception 'FAIL 1: 建房資料不對'; end if; n := n + 1;
 
   -- 名單的順序和輸入時一樣，除不盡時才知道誰多付 1 元
@@ -74,14 +74,77 @@ begin
     or (select payer_member_id from public.items where id = v_item) <> v_b
   then raise exception 'FAIL 3: 新增的花費不對'; end if; n := n + 1;
 
-  -- 讀取：名單、先付的人和份數一次拿到
+  -- 讀取：名單、先付的人、份數和結算方式一次拿到
   v_res := public.get_trip(v_room);
   if jsonb_array_length(v_res -> 'members') <> 3
+    or v_res ->> 'settlement_method' <> 'net'
     or v_res #>> '{items,0,name}' <> '火車票'
     or v_res #>> '{items,0,payer_member_id}' <> v_b::text
     or v_res #> '{items,0,weights}' <> pg_temp.fill(v_room, jsonb_build_object(v_a::text, 1, v_b::text, 1))
     or public.get_trip(gen_random_uuid()) is not null
   then raise exception 'FAIL 3b: 讀出來的不對'; end if; n := n + 1;
+
+  -- 3c 切換結算方式
+  v_res := public.set_trip_settlement_method(v_room, 'direct', false);
+  if v_res ->> 'status' <> 'ok'
+    or v_res ->> 'settlement_method' <> 'direct'
+    or public.get_trip(v_room) ->> 'settlement_method' <> 'direct'
+  then raise exception 'FAIL 3c: 切換成 direct 失敗'; end if;
+  v_res := public.set_trip_settlement_method(v_room, 'net', false);
+  if v_res ->> 'status' <> 'ok'
+    or v_res ->> 'settlement_method' <> 'net'
+    or public.get_trip(v_room) ->> 'settlement_method' <> 'net'
+  then raise exception 'FAIL 3c: 切回 net 失敗'; end if;
+  v_ok := false;
+  begin
+    perform public.set_trip_settlement_method(v_room, 'invalid', false);
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 3c: 不合法的結算方式應該被擋'; end if;
+  v_ok := false;
+  begin
+    perform public.set_trip_settlement_method(v_room, null, false);
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 3c: 空的結算方式應該被擋'; end if;
+  v_ok := false;
+  begin
+    perform public.set_trip_settlement_method(v_room, 'direct', null);
+  exception when check_violation then v_ok := true; end;
+  if not v_ok then raise exception 'FAIL 3c: 空的 confirmed 應該被擋'; end if;
+  -- 已有付款紀錄時，未確認不能切換成不同方式
+  insert into public.trip_payments (room_id, from_member_id, to_member_id, amount) values (v_room, v_a, v_b, 100);
+  if public.set_trip_settlement_method(v_room, 'direct', false) ->> 'status' <> 'payments_exist'
+    or (select settlement_method from public.rooms where id = v_room) <> 'net'
+  then raise exception 'FAIL 3c: 有付款紀錄時未確認應該擋下'; end if;
+  if public.set_trip_settlement_method(v_room, 'net', false) ->> 'status' <> 'ok' then
+    raise exception 'FAIL 3c: 維持相同方式不用重新確認';
+  end if;
+  v_res := public.set_trip_settlement_method(v_room, 'direct', true);
+  if v_res ->> 'status' <> 'ok'
+    or (select settlement_method from public.rooms where id = v_room) <> 'direct'
+  then raise exception 'FAIL 3c: 有付款紀錄但已確認應該能切換'; end if;
+  if public.set_trip_settlement_method(v_room, 'net', false) ->> 'status' <> 'payments_exist' then
+    raise exception 'FAIL 3c: 切回 net 也應該要確認';
+  end if;
+  v_res := public.set_trip_settlement_method(v_room, 'net', true);
+  if v_res ->> 'status' <> 'ok'
+    or (select settlement_method from public.rooms where id = v_room) <> 'net'
+  then raise exception 'FAIL 3c: 已確認切回 net 失敗'; end if;
+  delete from public.trip_payments where room_id = v_room;
+  -- 非旅行房間不能改結算方式
+  declare v_bill uuid;
+  begin
+    insert into public.rooms (code, name, type, expected_total, owner_key_hash)
+    values ('BRSTFM', '分帳', 'bill', 2, h) returning id into v_bill;
+    if public.set_trip_settlement_method(v_bill, 'direct', false) ->> 'status' <> 'not_found' then
+      raise exception 'FAIL 3c: 非旅行房間應該回 not_found';
+    end if;
+    v_ok := false;
+    begin
+      update public.rooms set settlement_method = 'direct' where id = v_bill;
+    exception when check_violation then v_ok := true; end;
+    if not v_ok then raise exception 'FAIL 3c: 非旅行房間不能設成 direct'; end if;
+  end;
+  n := n + 1;
 
   -- 4 按比例改平分，再改回來
   perform pg_temp.save(v_room, v_item, '計程車', 300, v_a, 'ratio', pg_temp.fill(v_room, jsonb_build_object(v_a::text, 4, v_c::text, 1)));
@@ -172,11 +235,13 @@ begin
     or pg_temp.del(v_room, v_item) ->> 'status' <> 'item_not_found'
   then raise exception 'FAIL 8: 刪除不對'; end if; n := n + 1;
 
-  -- 9 關閉後不能新增和刪除，整間房刪得掉
+  -- 9 關閉後不能新增、刪除或切換結算方式，整間房刪得掉
   v_item := (pg_temp.save(v_room, null, '晚餐', 90, v_a, 'equal', pg_temp.fill(v_room, jsonb_build_object(v_a::text, 1))) ->> 'id')::uuid;
   update public.rooms set status = 'closed', closed_at = now() where id = v_room;
   if pg_temp.save(v_room, null, '晚餐', 90, v_a, 'equal', pg_temp.fill(v_room, jsonb_build_object(v_a::text, 1))) ->> 'status' <> 'room_closed'
     or pg_temp.del(v_room, v_item) ->> 'status' <> 'room_closed'
+    or public.set_trip_settlement_method(v_room, 'direct', true) ->> 'status' <> 'room_closed'
+    or (select settlement_method from public.rooms where id = v_room) <> 'net'
   then raise exception 'FAIL 9a: 關閉後應該被擋'; end if;
   delete from public.rooms where id = v_room;
   if exists (select 1 from public.items where id = v_item) then raise exception 'FAIL 9b: 花費沒有跟著刪'; end if;
@@ -350,6 +415,10 @@ begin
     exception when insufficient_privilege then v_ok := v_ok and r <> 'service_role'; end;
     begin
       perform public.get_trip(v_other);
+      v_ok := v_ok and r = 'service_role';
+    exception when insufficient_privilege then v_ok := v_ok and r <> 'service_role'; end;
+    begin
+      perform public.set_trip_settlement_method(v_other, 'direct', false);
       v_ok := v_ok and r = 'service_role';
     exception when insufficient_privilege then v_ok := v_ok and r <> 'service_role'; end;
     begin

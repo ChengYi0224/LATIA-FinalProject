@@ -89,9 +89,10 @@ describe("旅行房間資料層", () => {
     }
   });
 
-  it("一次讀出名單（含收款帳號和停用）、先付的人、份數和付款紀錄", async () => {
+  it("一次讀出名單（含收款帳號和停用）、先付的人、份數、付款紀錄和結算方式", async () => {
     const { rpc, db } = rpcClient({
       data: {
+        settlement_method: "direct",
         members: [
           {
             id: "m-a",
@@ -136,6 +137,7 @@ describe("旅行房間資料層", () => {
     expect(await db.getTripByRoom("r")).toEqual({
       ok: true,
       trip: {
+        settlementMethod: "direct",
         members: [
           { id: "m-a", name: "A", isActive: true, payment: { bankCode: "812", account: "1234567890" } },
           { id: "m-b", name: "B", isActive: false, payment: null },
@@ -342,6 +344,41 @@ describe("旅行房間資料層", () => {
     for (const data of [null, {}, { status: "ok" }, { status: "huh" }]) {
       const bad = rpcClient({ data });
       expect(await bad.db.createTripMember("r", "甲")).toEqual({
+        ok: false,
+        reason: "internal_error",
+      });
+    }
+  });
+
+  it("資料庫還是舊的函式時，沒有結算方式，當成互相抵銷", async () => {
+    const { db } = rpcClient({ data: { members: [], items: [] } });
+    expect(await db.getTripByRoom("r")).toMatchObject({ trip: { settlementMethod: "net" } });
+  });
+
+  it("切換結算方式並處理錯誤狀態", async () => {
+    const { rpc, db } = rpcClient({
+      data: { status: "ok", settlement_method: "direct" },
+    });
+    expect(await db.setTripSettlementMethod("r", "direct", true)).toEqual({
+      ok: true,
+      settlementMethod: "direct",
+    });
+    expect(rpc).toHaveBeenCalledWith("set_trip_settlement_method", {
+      p_room_id: "r",
+      p_method: "direct",
+      p_confirmed: true,
+    });
+
+    for (const status of ["not_found", "room_closed", "payments_exist"] as const) {
+      const { db: errDb } = rpcClient({ data: { status } });
+      expect(await errDb.setTripSettlementMethod("r", "net", false)).toEqual({
+        ok: false,
+        reason: status,
+      });
+    }
+    for (const data of [null, {}, { status: "ok" }, { status: "ok", settlement_method: "bad" }]) {
+      const { db: badDb } = rpcClient({ data });
+      expect(await badDb.setTripSettlementMethod("r", "net", false)).toEqual({
         ok: false,
         reason: "internal_error",
       });

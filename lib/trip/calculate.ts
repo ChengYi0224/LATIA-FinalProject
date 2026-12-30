@@ -1,4 +1,5 @@
 import { addFractions, calculateBill, type Fraction } from "@/lib/bill/calculate";
+import type { TripSettlementMethod } from "@/lib/db/types";
 
 export interface TripItemInput {
   id: string;
@@ -12,6 +13,13 @@ export interface TripPaymentInput {
   fromMemberId: string;
   toMemberId: string;
   amount: number;
+}
+
+export interface CalculateTripOptions {
+  /** 結算方式，預設互相抵銷（net）。 */
+  method?: TripSettlementMethod;
+  /** 已經付過的錢，會從結算扣掉。 */
+  payments?: ReadonlyArray<TripPaymentInput>;
 }
 
 export interface TripMemberTotal {
@@ -44,6 +52,11 @@ export interface TripCalculationResult {
 const ZERO = BigInt(0);
 const ONE = BigInt(1);
 
+function compareFractions(a: Fraction, b: Fraction): number {
+  const diff = a.num * b.den - b.num * a.den;
+  return diff > ZERO ? 1 : diff < ZERO ? -1 : 0;
+}
+
 /**
  * 把每個人的實際負擔變成整數元，加起來剛好等於總額：
  * 先全部捨去小數，差的幾元從被捨去最多的人開始各加 1 元，一樣多就照名單順序。
@@ -64,18 +77,89 @@ function roundShares(
     sum += floor;
   }
   // sort 是穩定排序，一樣多的會維持名單順序
-  remainders.sort((a, b) => {
-    const diff = b.rest * a.den - a.rest * b.den;
-    return diff > ZERO ? 1 : diff < ZERO ? -1 : 0;
-  });
+  remainders.sort((a, b) =>
+    compareFractions({ num: b.rest, den: b.den }, { num: a.rest, den: a.den }),
+  );
   for (const { memberId } of remainders.slice(0, total - sum)) {
     rounded.set(memberId, rounded.get(memberId)! + 1);
   }
   return rounded;
 }
 
-/** 欠最多的人先還給該收最多的人，轉帳次數最多是人數減 1。 */
-function settle(
+/**
+ * 把每一筆花費切成整數元，才知道誰欠付款人多少。
+ * 每筆先捨去小數，差的幾元給到這一筆為止被少算最多的人，才不會每次都是同一個人多付。
+ */
+function splitItems(
+  memberIds: ReadonlyArray<string>,
+  items: ReadonlyArray<TripItemInput>,
+): Array<Map<string, number>> {
+  /** 到目前為止，每個人該負擔的減掉已經算給他的。 */
+  const behind = new Map<string, Fraction>(memberIds.map((id) => [id, { num: ZERO, den: ONE }]));
+
+  return items.map((item) => {
+    const den = BigInt(item.shares.reduce((sum, { weight }) => sum + weight, 0));
+    const split = new Map<string, number>();
+    let left = item.price;
+    for (const { memberId, weight } of item.shares) {
+      if (weight === 0) {
+        continue;
+      }
+      const num = BigInt(item.price) * BigInt(weight);
+      const whole = num / den;
+      split.set(memberId, Number(whole));
+      left -= Number(whole);
+      behind.set(memberId, addFractions(behind.get(memberId)!, { num: num % den, den }));
+    }
+
+    const order = memberIds
+      .filter((memberId) => split.has(memberId))
+      .sort((a, b) => compareFractions(behind.get(b)!, behind.get(a)!));
+    for (const memberId of order.slice(0, left)) {
+      split.set(memberId, split.get(memberId)! + 1);
+      behind.set(memberId, addFractions(behind.get(memberId)!, { num: -ONE, den: ONE }));
+    }
+    return split;
+  });
+}
+
+/** 還給付款的人：只看兩個人之間的，不透過第三個人抵銷。 */
+function settleDirect(
+  memberIds: ReadonlyArray<string>,
+  items: ReadonlyArray<TripItemInput>,
+  splits: ReadonlyArray<ReadonlyMap<string, number>>,
+  payments: ReadonlyArray<TripPaymentInput>,
+): TripTransfer[] {
+  const owed = new Map<string, number>();
+  const key = (fromId: string, toId: string) => `${fromId}>${toId}`;
+  const add = (fromId: string, toId: string, amount: number) =>
+    owed.set(key(fromId, toId), (owed.get(key(fromId, toId)) ?? 0) + amount);
+
+  items.forEach((item, index) => {
+    for (const [memberId, amount] of splits[index]) {
+      add(memberId, item.payerMemberId, amount);
+    }
+  });
+  for (const { fromMemberId, toMemberId, amount } of payments) {
+    add(toMemberId, fromMemberId, amount);
+  }
+
+  const transfers: TripTransfer[] = [];
+  memberIds.forEach((a, index) => {
+    for (const b of memberIds.slice(index + 1)) {
+      const amount = (owed.get(key(a, b)) ?? 0) - (owed.get(key(b, a)) ?? 0);
+      if (amount > 0) {
+        transfers.push({ fromMemberId: a, toMemberId: b, amount });
+      } else if (amount < 0) {
+        transfers.push({ fromMemberId: b, toMemberId: a, amount: -amount });
+      }
+    }
+  });
+  return transfers.sort((a, b) => b.amount - a.amount);
+}
+
+/** 互相抵銷：欠最多的人先還給該收最多的人，轉帳次數最多是人數減 1。 */
+function settleNet(
   memberIds: ReadonlyArray<string>,
   totals: Readonly<Record<string, TripMemberTotal>>,
 ): TripTransfer[] {
@@ -108,11 +192,33 @@ function settle(
   return transfers;
 }
 
+/**
+ * 換結算方式之後，這筆是不是退回（只看花費時不用付這筆錢，是因為之前的付款才要還）：
+ * - 換成「還給付款的人」：不算付款紀錄、同一種方式算出來沒有這一對。
+ * - 換回「互相抵銷」：付的人只看花費時沒有欠錢，而且不算付款紀錄的「還給付款的人」也沒有這一對。
+ */
+export function isTripRefund(
+  itemsOnly: {
+    direct: ReadonlyArray<TripTransfer>;
+    netTotals: Readonly<Record<string, TripMemberTotal>>;
+  },
+  method: TripSettlementMethod,
+  { fromMemberId, toMemberId }: TripTransfer,
+): boolean {
+  const owedWithoutPayments = itemsOnly.direct.some(
+    (transfer) => transfer.fromMemberId === fromMemberId && transfer.toMemberId === toMemberId,
+  );
+  if (owedWithoutPayments) {
+    return false;
+  }
+  return method === "direct" || itemsOnly.netTotals[fromMemberId].balance >= 0;
+}
+
 /** 算旅行房間每個人墊了多少、要負擔多少、已付已收多少，以及最後還差誰給誰多少。 */
 export function calculateTrip(
   memberIds: ReadonlyArray<string>,
   items: ReadonlyArray<TripItemInput>,
-  payments: ReadonlyArray<TripPaymentInput> = [],
+  { method = "net", payments = [] }: CalculateTripOptions = {},
 ): TripCalculationResult {
   const bill = calculateBill({ memberIds, payerMemberId: null, items, serviceFeePct: 0 });
 
@@ -156,7 +262,12 @@ export function calculateTrip(
     received.set(payment.toMemberId, prevReceived + payment.amount);
   }
 
-  const shares = roundShares(memberIds, exact, bill.total);
+  const splits = method === "direct" ? splitItems(memberIds, items) : null;
+  const shares = splits
+    ? new Map(
+        memberIds.map((id) => [id, splits.reduce((sum, split) => sum + (split.get(id) ?? 0), 0)]),
+      )
+    : roundShares(memberIds, exact, bill.total);
   const memberTotals: Record<string, TripMemberTotal> = {};
   for (const id of memberIds) {
     const memberPaid = paid.get(id)!;
@@ -176,6 +287,8 @@ export function calculateTrip(
     total: bill.total,
     memberTotals,
     itemShares: Object.fromEntries(bill.items.map((item) => [item.itemId, item.shares])),
-    transfers: settle(memberIds, memberTotals),
+    transfers: splits
+      ? settleDirect(memberIds, items, splits, payments)
+      : settleNet(memberIds, memberTotals),
   };
 }

@@ -134,7 +134,7 @@ interface ListRowProps {
   name: ReactNode;
   /** 名稱後面的淡色小字，例如「付款」「我」。 */
   tag?: ReactNode;
-  tagTone?: "faint" | "ok";
+  tagTone?: "faint" | "ok" | "bad";
   /** 名稱下面的補充。 */
   note?: ReactNode;
   lead?: ReactNode;
@@ -205,7 +205,11 @@ export function ListRow({
             data-col="tag"
             // 往上 1px，小字的中心才會和名稱、金額在同一條水平線
             className={`relative -top-px ml-1 text-[12px] font-normal ${
-              tagTone === "ok" ? "text-[var(--ok)]" : "text-[var(--faint)]"
+              tagTone === "ok"
+                ? "text-[var(--ok)]"
+                : tagTone === "bad"
+                  ? "text-[var(--bad)]"
+                  : "text-[var(--faint)]"
             }`}
           >
             {tag}
