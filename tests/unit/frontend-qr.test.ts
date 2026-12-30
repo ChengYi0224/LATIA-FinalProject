@@ -32,7 +32,7 @@ describe("QR code 產生器與錯誤訊息", () => {
 
   it("API 錯誤代碼轉為白話訊息", () => {
     expect(getApiErrorMessage("not_enough")).toBe("至少 3 人投票才能揭曉");
-    expect(getApiErrorMessage("already_voted")).toBe("這題投過了");
+    expect(getApiErrorMessage("already_voted")).toBe("這題已投票");
     expect(getApiErrorMessage("room_closed")).toBe("房間已關閉");
     expect(getApiErrorMessage("forbidden")).toBe("沒有權限");
     expect(getApiErrorMessage("unknown_code")).toBe("暫時連不上，晚點再試");

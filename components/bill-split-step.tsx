@@ -144,7 +144,7 @@ function AssignSheet({ items, draft, setDraft, onClose, onDone }: AssignSheetPro
             })
           }
         >
-          {allPicked ? "全部清除" : "全選"}
+          {allPicked ? "取消全選" : "全選"}
         </TextButton>
         <SplitModeButton
           isRatio={isRatio}
@@ -210,7 +210,7 @@ export function BillSplitStep({
         ...prev,
         ...Object.fromEntries(missing.map((item) => [item.id, true])),
       }));
-      // 等清單換回依品項分、展開之後再捲過去
+      // 等清單換回依品項、展開之後再捲過去
       requestAnimationFrame(() =>
         document
           .getElementById(`split-${missing[0].id}`)
@@ -278,10 +278,10 @@ export function BillSplitStep({
           <>
             <div className="mb-2 flex min-h-8 items-center justify-between gap-3">
               <TextButton
-                ariaLabel={`${item.name} ${allOn ? "全部清除" : "全選"}`}
+                ariaLabel={`${item.name} ${allOn ? "取消全選" : "全選"}`}
                 onClick={() => setDraft((prev) => assignShares(prev, !allOn, { itemIds: only }))}
               >
-                {allOn ? "全部清除" : "全選"}
+                {allOn ? "取消全選" : "全選"}
               </TextButton>
               {unassigned ? (
                 <span className="flex-1 text-[13px] text-[var(--bad)]" role="alert">
@@ -318,12 +318,12 @@ export function BillSplitStep({
                 />
               ))}
               <ListRow
-                name="讓大家認領"
+                name="開放認領"
                 tone="muted"
                 trail={<CheckBox checked={item.claimable} />}
                 role="checkbox"
                 checked={item.claimable}
-                ariaLabel={`${item.name} 讓大家認領`}
+                ariaLabel={`${item.name} 開放認領`}
                 onClick={() =>
                   setDraft((prev) => setBillItemsClaimable(prev, only, !item.claimable))
                 }
@@ -374,12 +374,12 @@ export function BillSplitStep({
           <>
             <div className="mb-2 flex min-h-8 items-center">
               <TextButton
-                ariaLabel={`${name} ${allOn ? "全部清除" : "全選"}`}
+                ariaLabel={`${name} ${allOn ? "取消全選" : "全選"}`}
                 onClick={() =>
                   setDraft((prev) => assignShares(prev, !allOn, { memberIds: only }))
                 }
               >
-                {allOn ? "全部清除" : "全選"}
+                {allOn ? "取消全選" : "全選"}
               </TextButton>
             </div>
             <List values={1} trail dense>
@@ -418,7 +418,7 @@ export function BillSplitStep({
   ) : (
     <>
       <IconToggle
-        label={byMember ? "依品項分" : "依人分"}
+        label={byMember ? "依品項" : "依名單"}
         align="start"
         onClick={() => setByMember(!byMember)}
       >
@@ -509,14 +509,14 @@ export function BillSplitStep({
               }}
               className="btn-base flex-1"
             >
-              {allClaimable ? "取消認領" : "讓大家認領"}
+              {allClaimable ? "取消認領" : "開放認領"}
             </button>
             <button
               type="button"
               onClick={() => setAssigning(true)}
               className="btn-base btn-primary flex-1"
             >
-              選人
+              分配
             </button>
           </div>
         ) : (

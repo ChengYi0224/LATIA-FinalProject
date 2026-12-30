@@ -461,14 +461,14 @@ def run_batch_items_flow(browser) -> None:
     button("選取").click()
     for name in ("合菜", "湯"):
         checkbox(name).click()
-    button("選人").click()
+    button("分配").click()
     for name in ("阿志", "小安"):
         dialog.get_by_role("checkbox", name=name).click()
     dialog.get_by_role("button", name="套用").click()
     expect(page.get_by_text("2 人")).to_have_count(2)
     for name in ("合菜", "啤酒"):
         checkbox(name).click()
-    button("選人").click()
+    button("分配").click()
     expect(dialog.get_by_role("checkbox", name="阿志")).to_have_attribute("aria-checked", "mixed")
     dialog.get_by_role("checkbox", name="小美").click()
     dialog.get_by_role("button", name="套用").click()
@@ -478,7 +478,7 @@ def run_batch_items_flow(browser) -> None:
         return dialog.get_by_role("textbox", name=f"{member} 份數")
 
     checkbox("湯").click()
-    button("選人").click()
+    button("分配").click()
     dialog.get_by_role("button", name="平分").click()
     ratio("阿志").fill("-1")
     ratio("小安").fill("120")
@@ -486,7 +486,7 @@ def run_batch_items_flow(browser) -> None:
     expect(page.get_by_role("heading", name="分帳")).to_be_visible()
     for name in ("合菜", "湯"):
         checkbox(name).click()
-    button("選人").click()
+    button("分配").click()
     expect(dialog.get_by_role("button", name="按比例")).to_be_visible()
     expect(ratio("小安")).to_have_value("—")
     ratio("小安").click()
@@ -494,7 +494,7 @@ def run_batch_items_flow(browser) -> None:
     expect(ratio("小安")).to_have_value("—")
     dialog.get_by_role("button", name="取消").click()
     checkbox("合菜").click()
-    button("選人").click()
+    button("分配").click()
     expect(ratio("小安")).to_have_value("99")
     assert_aligned(page)
     dialog.get_by_role("button", name="按比例").click()
@@ -504,7 +504,7 @@ def run_batch_items_flow(browser) -> None:
     for name in ("啤酒", "可樂"):
         checkbox(name).click()
     assert_aligned(page)
-    button("讓大家認領").click()
+    button("開放認領").click()
     button("取消").click()
     page.get_by_role("button", name="啤酒").click()
     page.get_by_role("textbox", name="啤酒 數量").fill("6")
@@ -512,13 +512,13 @@ def run_batch_items_flow(browser) -> None:
     assert_aligned(page)
 
     # 點一個人，一次勾他的品項
-    button("依人分").click()
+    button("依名單").click()
     page.get_by_role("button", name="小美").click()
     expect(checkbox("小美 合菜")).to_be_checked()
     checkbox("小美 湯").click()
     page.get_by_role("button", name="阿志").click()
     button("阿志 全選").click()
-    button("阿志 全部清除").click()
+    button("阿志 取消全選").click()
     checkbox("阿志 合菜").click()
     assert_aligned(page)
 
@@ -621,7 +621,7 @@ def run_claim_flow(browser) -> None:
     expect(page.get_by_role("checkbox", name="可樂")).to_be_checked()
     expect(count.get_by_role("status")).to_have_text("2")
     assert_aligned(page)
-    page.get_by_role("button", name="全部清除").click()
+    page.get_by_role("button", name="取消全選").click()
     expect(beer).not_to_be_checked()
     beer.click()
     page.get_by_role("button", name="增加啤酒 個數").click()
@@ -672,20 +672,20 @@ def run_claim_flow(browser) -> None:
     page.reload(wait_until="networkidle")
     expect(beer).to_be_disabled()
     expect(page.get_by_text("2 個", exact=True)).to_be_visible()
-    expect(page.get_by_text("大家共選 8 個")).to_be_visible()
+    expect(page.get_by_text("共認領 8 個")).to_be_visible()
     expect(page.get_by_role("checkbox", name="可樂")).to_be_enabled()
     expect(page.get_by_role("button", name="全選")).to_have_count(0)
 
     # 只有 1 個的品項兩個人都選，要看得出為什麼金額變少
     claims["i-cola"] = {"m-b": 1, "m-c": 1}
     page.reload(wait_until="networkidle")
-    expect(page.get_by_text("1 個，大家共選 2 個")).to_be_visible()
+    expect(page.get_by_text("1 個，共認領 2 個")).to_be_visible()
 
     # 停在「我的品項」時房主勾了已收到，畫面變成帳單，按一次上一頁就回到選身分
     page.goto("about:blank")
     page.goto(f"{BASE_URL}/r/TSTCMA", wait_until="networkidle")
     # 停在帳單頁的人也看得到
-    expect(page.get_by_text("大家共選 2 個")).to_be_visible()
+    expect(page.get_by_text("共認領 2 個")).to_be_visible()
     edit.click()
     expect(title).to_be_visible()
     paid.add("m-b")
@@ -852,7 +852,7 @@ def run_edit_room_flow(browser) -> None:
     open_edit()
 
     page.get_by_label("房間名稱").fill("週六火鍋")
-    page.get_by_role("button", name="修改 鍋底").click()
+    page.get_by_role("button", name="編輯 鍋底").click()
     # 價格清空就按下一步，要留在這一頁，不能存成刪到一半的數字
     page.get_by_label("鍋底 的價格").press("End")
     for _ in "300":
@@ -863,29 +863,29 @@ def run_edit_room_flow(browser) -> None:
     # 按 Escape 放棄，回到原本的價格。沒改完就按「選取」，回來時不會又打開
     expect(page.get_by_label("鍋底 的名稱")).to_be_focused()
     page.get_by_label("鍋底 的價格").press("Escape")
-    expect(page.get_by_role("button", name="修改 鍋底")).to_contain_text("300")
-    page.get_by_role("button", name="修改 鍋底").click()
+    expect(page.get_by_role("button", name="編輯 鍋底")).to_contain_text("300")
+    page.get_by_role("button", name="編輯 鍋底").click()
     page.get_by_label("鍋底 的價格").fill("x")
     page.get_by_role("button", name="選取").click()
     page.get_by_role("button", name="取消", exact=True).click()
-    page.get_by_role("button", name="修改 鍋底").click()
+    page.get_by_role("button", name="編輯 鍋底").click()
     page.get_by_label("鍋底 的價格").fill("330")
     page.get_by_label("鍋底 的價格").press("Enter")
-    expect(page.get_by_role("button", name="修改 鍋底")).to_contain_text("330")
+    expect(page.get_by_role("button", name="編輯 鍋底")).to_contain_text("330")
 
     # 重新整理，改過的還在
     page.reload()
     expect(page.get_by_label("房間名稱")).to_have_value("週六火鍋", timeout=10000)
-    expect(page.get_by_role("button", name="修改 鍋底")).to_contain_text("330")
+    expect(page.get_by_role("button", name="編輯 鍋底")).to_contain_text("330")
 
     page.get_by_role("button", name="下一步").click()
-    page.get_by_role("button", name="修改 丙").click()
+    page.get_by_role("button", name="編輯 丙").click()
     page.get_by_label("丙 的名字").fill("小丙")
     # 有些手機按下一步時輸入框不會離開，也要一次就套用並換頁
     page.evaluate("[...document.querySelectorAll('button')].find((b) => b.textContent === '下一步').click()")
     expect(page.get_by_role("heading", name="分帳")).to_be_visible()
     page.get_by_role("button", name="上一頁").click()
-    expect(page.get_by_role("button", name="修改 小丙")).to_be_visible()
+    expect(page.get_by_role("button", name="編輯 小丙")).to_be_visible()
     assert_aligned(page)
     page.get_by_label("新增名字").fill("丁")
     page.get_by_role("button", name="新增").click()
@@ -893,8 +893,8 @@ def run_edit_room_flow(browser) -> None:
     # 分帳和建房一樣能一次分好幾個。大家認領好的 2 個還在，房主幫小丙加 1 個
     page.get_by_role("button", name="選取").click()
     page.get_by_role("checkbox", name="鍋底").click()
-    page.get_by_role("button", name="選人").click()
-    page.get_by_role("dialog").get_by_role("button", name="全部清除").click()
+    page.get_by_role("button", name="分配").click()
+    page.get_by_role("dialog").get_by_role("button", name="取消全選").click()
     page.get_by_role("dialog").get_by_role("button", name="全選").click()
     page.get_by_role("dialog").get_by_role("button", name="套用").click()
     page.get_by_role("button", name="取消", exact=True).click()
@@ -909,7 +909,7 @@ def run_edit_room_flow(browser) -> None:
     expect(page.get_by_role("textbox", name="題目 2", exact=True)).to_be_disabled()
     expect(page.get_by_role("textbox", name="題目 1", exact=True)).to_be_enabled()
     page.get_by_role("switch", name="匿名投票").click()
-    expect(page.get_by_text("有人投過了，不能關掉")).to_be_visible()
+    expect(page.get_by_text("已有投票，無法關閉")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "360px 有橫向捲軸"
 
     click_to_confirm(page, page.get_by_role("button", name="儲存"))
@@ -972,7 +972,7 @@ def run_edit_conflict_flow(browser) -> None:
 
     page.route("**/api/**", handle)
     page.goto(f"{BASE_URL}/manage/TSTEDT/edit?k=mock-owner-key-1234567890&step=bill-items")
-    expect(page.get_by_role("button", name="修改 鍋底")).to_be_visible(timeout=10000)
+    expect(page.get_by_role("button", name="編輯 鍋底")).to_be_visible(timeout=10000)
     next_step = page.get_by_role("button", name="下一步")
 
     for heading in ("名單", "分帳", "確認明細"):
@@ -981,7 +981,7 @@ def run_edit_conflict_flow(browser) -> None:
     room["bill"]["items"][0]["name"] = "甜點"
     room["version"] = "v2"
     page.get_by_role("button", name="儲存").click()
-    replaced = page.get_by_text("房間在別的裝置改過，已換成最新的")
+    replaced = page.get_by_text("房間已在其他裝置變更，已載入最新內容")
     expect(replaced).to_be_visible()
     assert saved == []
 
@@ -1551,7 +1551,7 @@ def run_receipt_quantity_flow(browser) -> None:
             page.get_by_label("新增名字").press("Enter")
         next_step.click()
         page.get_by_role("button", name="啤酒").click()
-        page.get_by_role("checkbox", name="啤酒 讓大家認領").click()
+        page.get_by_role("checkbox", name="啤酒 開放認領").click()
         expect(page.get_by_role("textbox", name="啤酒 數量")).to_have_value("6")
         next_step.click()
         page.get_by_role("button", name="儲存").click()

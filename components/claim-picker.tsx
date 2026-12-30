@@ -57,7 +57,7 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
               )
             }
           >
-            {allPicked ? "全部清除" : "全選"}
+            {allPicked ? "取消全選" : "全選"}
           </TextButton>
         </div>
       ) : null}
@@ -87,7 +87,7 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
           const setCount = (next: number) =>
             setChanges((prev) => ({ ...prev, [item.id]: next }));
           const note = locked
-            ? `${settled.map((entry) => entry.name).join("、")}付過了`
+            ? `${settled.map((entry) => entry.name).join("、")} 已收到`
             : others
                 .map((entry) =>
                   counted ? `${entry.name} ${item.weights[entry.id]}` : entry.name,
@@ -107,8 +107,8 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
                     {item.quantity > 1 || left < 0 ? (
                       <span className="ml-2 text-[12px] text-[var(--faint)]">
                         {item.quantity} 個
-                        {left > 0 && left < item.quantity ? `，剩 ${left} 個` : ""}
-                        {left < 0 ? `，大家共選 ${item.quantity - left} 個` : ""}
+                        {left > 0 && left < item.quantity ? `，剩餘 ${left} 個` : ""}
+                        {left < 0 ? `，共認領 ${item.quantity - left} 個` : ""}
                       </span>
                     ) : null}
                   </span>

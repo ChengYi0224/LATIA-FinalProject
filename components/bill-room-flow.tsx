@@ -646,7 +646,7 @@ export function BillRoomFlow({
                     <ListRow
                       key={item.id}
                       {...row}
-                      ariaLabel={`修改 ${item.name}`}
+                      ariaLabel={`編輯 ${item.name}`}
                       onClick={() => setEditingId(item.id)}
                       actions={
                         <RowIconButton
@@ -940,7 +940,7 @@ export function BillRoomFlow({
                     <>
                       <RowIconButton
                         onClick={() => setEditingId(member.id)}
-                        ariaLabel={`修改 ${member.name}`}
+                        ariaLabel={`編輯 ${member.name}`}
                       >
                         <EditIcon className="h-4 w-4" />
                       </RowIconButton>
@@ -1203,7 +1203,7 @@ export function BillRoomFlow({
             open={draft.signalEnabled}
             onOpenChange={(nextOpen) => {
               if (!nextOpen && draft.questions.some((question) => question.locked)) {
-                showToast("有人投過了，不能關掉");
+                showToast("已有投票，無法關閉");
                 return;
               }
               setDraft((prev) => ({ ...prev, signalEnabled: nextOpen }));

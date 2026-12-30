@@ -31,12 +31,12 @@ export function formatColumn(values: ReadonlyArray<number>): string[] {
   });
 }
 
-/** 還有多少沒有人認領，或大家選的超過數量。全部都沒有人認領時不寫個數。 */
+/** 還有多少沒有人認領，或大家認領的超過數量。全部都沒有人認領時不寫個數。 */
 function getClaimLabel(item: PublicBillItemDto): string {
   const left = countUnclaimed(item);
   if (left === 0) {
     const claimed = Object.values(item.weights).reduce((sum, count) => sum + count, 0);
-    return item.claimable && claimed > item.quantity ? `大家共選 ${claimed} 個` : "";
+    return item.claimable && claimed > item.quantity ? `共認領 ${claimed} 個` : "";
   }
   return left === item.quantity ? "未認領" : `${left} 個未認領`;
 }

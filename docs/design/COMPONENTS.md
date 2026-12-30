@@ -21,7 +21,7 @@
 - 檔案：[components/tooltip.tsx](../../components/tooltip.tsx)
 - 用途：滑鼠移入、鍵盤聚焦或手機輕點時顯示一句以內的短說明，包住停用按鈕時仍可觸發。
 - 取代：瀏覽器內建 `title` 提示、寫在畫面上的常駐說明小字。
-- 目前使用：房主頁停用的「揭曉」按鈕、分帳頁平分與按比例、依品項分與依人分的切換圖示按鈕。
+- 目前使用：房主頁停用的「揭曉」按鈕、分帳頁平分與按比例、依品項與依名單的切換圖示按鈕。
 
 ## Popover
 
@@ -52,7 +52,7 @@
 
 - 檔案：[components/check-box.tsx](../../components/check-box.tsx)
 - 用途：勾選框的外觀，放在 `role="checkbox"` 的按鈕裡，整列都可以點。`checked="mixed"` 是一次選好幾個品項時，有的有分給他、有的沒有。勾誰付過錢時加 `paid`，勾起來是綠底打勾。
-- 目前使用：品項和分帳的選取、分帳頁勾選每個人和「讓大家認領」、付錢的人的「我的品項」、差額處理逐人改、PaidRow。
+- 目前使用：品項和分帳的選取、分帳頁勾選每個人和「開放認領」、付錢的人的「我的品項」、差額處理逐人改、PaidRow。
 
 ## RadioDot
 
@@ -70,13 +70,13 @@
 
 - 檔案：[components/stepper.tsx](../../components/stepper.tsx)
 - 用途：「− 數字 ＋」微調元件，支援上下限、動畫與可選的直接輸入模式。一次改好幾個、原本各不相同時加 `mixed`，顯示「—」。
-- 目前使用：建房頁的預計人數、成立門檻、分帳按比例時的個人份數、讓大家認領的品項數量、「我的品項」各自幾個。
+- 目前使用：建房頁的預計人數、成立門檻、分帳按比例時的個人份數、開放認領的品項數量、「我的品項」各自幾個。
 
 ## TextButton
 
 - 檔案：[components/text-button.tsx](../../components/text-button.tsx)
 - 用途：清單上方的文字按鈕。
-- 目前使用：品項頁、分帳頁和「我的品項」的「選取」「全選」「全部清除」「取消」，題目的「加一題」。
+- 目前使用：品項頁、分帳頁和「我的品項」的「選取」「全選」「取消全選」「全部清除」「取消」，題目的「加一題」。
 
 ## RowIconButton
 
@@ -88,7 +88,7 @@
 
 - 檔案：[components/split-cell.tsx](../../components/split-cell.tsx)
 - 用途：一個人在一個品項的份數。平分是勾選框，按比例和認領是 Stepper。
-- 目前使用：分帳頁依品項分、依人分，一次分好幾個品項的視窗。
+- 目前使用：分帳頁依品項、依名單，一次分好幾個品項的視窗。
 
 ## Copyable
 
@@ -155,7 +155,7 @@
 | PaidRow | [components/paid-row.tsx](../../components/paid-row.tsx) | 房主頁名單上勾誰付過錢的一列 |
 | MemberNameInput | [components/member-name-input.tsx](../../components/member-name-input.tsx) | 名單最後一列打名字加人 |
 | SignalRoomForm | [components/signal-room-form.tsx](../../components/signal-room-form.tsx) | 匿名投票房間的表單，建房和編輯房間共用 |
-| ClaimPicker | [components/claim-picker.tsx](../../components/claim-picker.tsx) | 付錢的人選完身分後，勾選讓大家認領的品項哪些是自己的，各幾個 |
+| ClaimPicker | [components/claim-picker.tsx](../../components/claim-picker.tsx) | 付錢的人選完身分後，勾選開放認領的品項哪些是自己的，各幾個 |
 | PaymentFields | [components/payment-fields.tsx](../../components/payment-fields.tsx) | 確認明細的銀行代碼和帳號，點帳號會列出用過的，可以選或逐筆刪除 |
 | BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（站內導覽優先 `router.back()`，直接開網址則回退並搭配 `nav-back` 轉場動畫） |
 | PageTransition | [components/page-transition.tsx](../../components/page-transition.tsx) | 頁面外框，整合 React `ViewTransition` 與載入進場動畫，支援 `wide` 寬版容器給後台使用 |

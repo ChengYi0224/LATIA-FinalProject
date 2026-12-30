@@ -251,7 +251,7 @@ export function QuestionDraftList({
 
               {question.locked ? (
                 <p className="mt-2.5 pl-6 text-[13px] text-[var(--faint)]">
-                  有人投過了
+                  已有投票
                 </p>
               ) : (
                 <Collapsible

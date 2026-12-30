@@ -329,7 +329,7 @@ export function AdminRoomsPanel({
               onClick={() => void handleConfirmClose()}
               className="btn-base btn-primary flex-1"
             >
-              {closing ? "關閉中" : "確定關閉"}
+              {closing ? "關閉中" : "關閉"}
             </button>
           </>
         }
@@ -368,7 +368,7 @@ export function AdminRoomsPanel({
               onClick={() => void handleConfirmDelete()}
               className="btn-base btn-danger flex-1"
             >
-              {deleting ? "刪除中" : "確定刪除"}
+              {deleting ? "刪除中" : "刪除"}
             </button>
           </>
         }

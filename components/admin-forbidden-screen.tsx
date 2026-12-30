@@ -40,7 +40,7 @@ export function AdminForbiddenScreen() {
               {signingOut ? "登出中" : "登出"}
             </button>
             <Link href="/" className="btn-base btn-sm">
-              首頁
+              回首頁
             </Link>
           </div>
         }

@@ -560,7 +560,7 @@ export function AdminTemplatesPanel({
       {/* 模板新增 / 編輯 Modal */}
       <Modal
         open={templateModalOpen}
-        title={editingTemplate ? "編輯題目模板" : "新題目模板"}
+        title={editingTemplate ? "題目模板" : "新題目模板"}
         onClose={() => {
           if (!savingTemplate) {
             setTemplateModalOpen(false);
@@ -709,7 +709,7 @@ export function AdminTemplatesPanel({
       {/* 台詞新增 / 編輯 Modal */}
       <Modal
         open={phraseModalOpen}
-        title={editingPhrase ? "編輯台詞" : "新台詞"}
+        title={editingPhrase ? "台詞" : "新台詞"}
         onClose={() => {
           if (!savingPhrase) {
             setPhraseModalOpen(false);
@@ -865,7 +865,7 @@ export function AdminTemplatesPanel({
               onClick={() => void handleConfirmDeletePhrase()}
               className="btn-base btn-danger flex-1"
             >
-              {deletingPhrase ? "刪除中" : "確定刪除"}
+              {deletingPhrase ? "刪除中" : "刪除"}
             </button>
           </>
         }
