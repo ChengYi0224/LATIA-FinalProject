@@ -48,6 +48,7 @@ export interface AdminQuestionStatDto {
 export interface AdminStatsDto {
   billRooms: number;
   signalRooms: number;
+  tripRooms: number;
   questions: AdminQuestionStatDto[];
 }
 

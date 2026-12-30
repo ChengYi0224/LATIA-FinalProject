@@ -30,14 +30,14 @@ import {
 } from "@/components/client/bill-split";
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
-import { EqualIcon, ListIcon, PersonIcon, RatioIcon } from "@/components/icons";
+import { IconToggle, SplitModeButton } from "@/components/icon-toggle";
+import { ListIcon, PersonIcon } from "@/components/icons";
 import { List, ListRow } from "@/components/list";
 import { Modal } from "@/components/modal";
 import { PageTitle } from "@/components/page-title";
 import { SplitCell } from "@/components/split-cell";
 import { Stepper } from "@/components/stepper";
 import { SelectAllButton, TextButton } from "@/components/text-button";
-import { Tooltip } from "@/components/tooltip";
 import { ITEM_QUANTITY_MAX } from "@/lib/validation/room";
 
 interface BillSplitStepProps {
@@ -46,41 +46,6 @@ interface BillSplitStepProps {
   header: ReactNode;
   onBackToItems: () => void;
   onNext: () => void;
-}
-
-/** 只有圖示的切換按鈕。 */
-function IconToggle({
-  label,
-  align,
-  onClick,
-  children,
-}: {
-  label: string;
-  align: "start" | "end";
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip content={label} align={align}>
-      <button
-        type="button"
-        aria-label={label}
-        onClick={onClick}
-        className="inline-flex h-8 w-10 items-center justify-center rounded-full bg-[var(--control)] text-[var(--text)] transition-all duration-150 hover:bg-[var(--control-hover)] active:scale-90 [&>svg]:h-[15px] [&>svg]:w-[15px]"
-      >
-        {children}
-      </button>
-    </Tooltip>
-  );
-}
-
-/** 平分和按比例的切換，圖示是現在的分法。 */
-function SplitModeButton({ isRatio, onClick }: { isRatio: boolean; onClick: () => void }) {
-  return (
-    <IconToggle label={isRatio ? "按比例" : "平分"} align="end" onClick={onClick}>
-      {isRatio ? <RatioIcon /> : <EqualIcon />}
-    </IconToggle>
-  );
 }
 
 interface AssignSheetProps {

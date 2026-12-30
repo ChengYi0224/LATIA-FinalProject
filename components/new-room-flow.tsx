@@ -42,6 +42,7 @@ import {
   useSignalRoomForm,
   type SignalRoomValues,
 } from "@/components/signal-room-form";
+import { TripRoomFlow } from "@/components/trip-room-flow";
 import { useToast } from "@/components/toast";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
 import { managePath } from "@/lib/rooms/link";
@@ -66,8 +67,9 @@ export function NewRoomFlow() {
   const { showToast } = useToast();
 
   const rawStep = searchParams.get("step");
-  const step: "type" | "signal" | "share" | BillStep =
-    rawStep === "signal" || rawStep === "share"
+  // 「旅行」還沒放在建立房間頁，做到能改名單才放。先用 /new?step=trip 打開
+  const step: "type" | "signal" | "trip" | "share" | BillStep =
+    rawStep === "signal" || rawStep === "trip" || rawStep === "share"
       ? rawStep
       : isBillStep(rawStep)
         ? rawStep
@@ -125,7 +127,7 @@ export function NewRoomFlow() {
     router.push("/new?step=signal", { transitionTypes: ["nav-forward"] });
   };
 
-  const handleBackFromSignal = useCallback(() => {
+  const handleBackFromForm = useCallback(() => {
     if (pushedInternalStepRef.current) {
       pushedInternalStepRef.current = false;
       router.back();
@@ -143,8 +145,11 @@ export function NewRoomFlow() {
   });
 
   const handleRoomCreated = useCallback(
-    (room: PublicRoomDto, ownerKey: string) => {
-      saveOwnerKey(room.code, ownerKey);
+    // 旅行房間大家用同一頁，沒有房主金鑰，首頁和分享頁才不會出現「房主頁面」
+    (room: PublicRoomDto, ownerKey: string | null) => {
+      if (ownerKey) {
+        saveOwnerKey(room.code, ownerKey);
+      }
       pushRecentRoom(room.code);
       setCreatedRoom({ code: room.code, name: room.name, ownerKey });
       finishBill();
@@ -222,6 +227,10 @@ export function NewRoomFlow() {
         </div>
       </div>
     );
+  }
+
+  if (step === "trip") {
+    return <TripRoomFlow onBack={handleBackFromForm} onCreated={handleRoomCreated} />;
   }
 
   if (isBillStep(step)) {
@@ -320,7 +329,7 @@ export function NewRoomFlow() {
             href={roomPath}
             transitionTypes={["nav-forward"]}
             onClick={markInternalNav}
-            className="btn-base flex-1"
+            className={`btn-base flex-1 ${ownerPath ? "" : "btn-primary"}`}
           >
             前往房間
           </Link>
@@ -344,7 +353,7 @@ export function NewRoomFlow() {
   return (
     <SignalRoomForm
       form={signalForm}
-      onBack={handleBackFromSignal}
+      onBack={handleBackFromForm}
       onSubmit={handleCreateSignal}
       hasTypeStep
     />

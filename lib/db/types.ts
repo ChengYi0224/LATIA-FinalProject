@@ -1,7 +1,7 @@
 import type { VoteAnswer } from "@/lib/validation/vote";
 import type { Sha256Hex } from "@/lib/vote/crypto";
 
-export type RoomType = "bill" | "signal";
+export type RoomType = "bill" | "signal" | "trip";
 export type RoomStatus = "open" | "closed";
 export type QuestionStatus = "voting" | "revealed";
 export type QuestionOutcome = "passed" | "failed";
@@ -39,6 +39,8 @@ export type DbMutationFailure =
   | "question_locked"
   | "gone"
   | "stale"
+  | "item_not_found"
+  | "too_many_items"
   | "conflict"
   | "invalid_input"
   | "unauthorized"
@@ -148,6 +150,7 @@ export interface AdminQuestionStatRecord {
 export interface AdminStatsRecord {
   billRooms: number;
   signalRooms: number;
+  tripRooms: number;
   questions: AdminQuestionStatRecord[];
 }
 

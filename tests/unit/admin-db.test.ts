@@ -632,6 +632,7 @@ describe("後台資料層 CRUD 與 RPC", () => {
         data: {
           bill_rooms: "3",
           signal_rooms: 2,
+          trip_rooms: 1,
           questions: [
             {
               template_id: TEMPLATE_ID,
@@ -662,6 +663,7 @@ describe("後台資料層 CRUD 與 RPC", () => {
       data: {
         billRooms: 3,
         signalRooms: 2,
+        tripRooms: 1,
         questions: [
           {
             templateId: TEMPLATE_ID,
@@ -683,11 +685,20 @@ describe("後台資料層 CRUD 與 RPC", () => {
       },
     });
 
+    // 網站先上線、資料庫還沒更新
+    const oldFake = createFakeAdminClient({
+      rpc: () => ({ data: { bill_rooms: 1, signal_rooms: 1, questions: [] }, error: null }),
+    });
+    expect(await createAdminDb(oldFake.client).getStats()).toMatchObject({
+      ok: true,
+      data: { tripRooms: 0 },
+    });
+
     for (const badData of [
       [],
-      { bill_rooms: "bad", signal_rooms: 0, questions: [] },
-      { bill_rooms: 1, signal_rooms: 1, questions: "not-array" },
-      { bill_rooms: 1, signal_rooms: 1, questions: [{ uses: "x" }] },
+      { bill_rooms: "bad", signal_rooms: 0, trip_rooms: 0, questions: [] },
+      { bill_rooms: 1, signal_rooms: 1, trip_rooms: 1, questions: "not-array" },
+      { bill_rooms: 1, signal_rooms: 1, trip_rooms: 1, questions: [{ uses: "x" }] },
     ]) {
       const badFake = createFakeAdminClient({
         rpc: () => ({ data: badData, error: null }),

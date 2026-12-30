@@ -18,6 +18,7 @@
 | 開房的人 | 建立房間（收據和紙團）、分帳四個畫面（品項、名單、分帳、確認明細）、匿名投票的設定、分享 |
 | 付錢的人 | 選身分、我的品項、帳單（和投票同一頁）、結果 |
 | 房主 | 帳單加名單負擔加投票卡片、「⋯」選單、編輯 |
+| 旅行的所有人 | 旅行建房、選身分、花費、結算、花費視窗 |
 | 管理員 | 登入、題目與台詞、房間管理、數據摘要 |
 
 ## 使用者的要求
@@ -33,9 +34,10 @@
 - 標題用名詞，不用「動詞加名詞」。不寫說明句，不用驚嘆號，不用 emoji。
 - 確認視窗的標題寫「…確認」，例如「關閉房間確認」。會影響到誰、之後不能做什麼，寫在內文，不寫進標題。
 - 確認視窗的按鈕不能疊在剛才按的按鈕上，不然連按兩下就直接確認了。
-- 收據、紙團和有文字的按鈕上不放圖示。
+- 收據、紙團和有文字的按鈕上不放圖示。旅行花費頁的「結算」是連到另一頁的標題，旁邊有箭頭，是使用者看 mock 選的。
 - 按鈕不要超大。
 - 名單是 list，不是按鈕或標籤。
+- 旅行的結算一筆是一張車票，花費視窗整張是車票。
 - 清單一律用共用的 `List` 和 `ListRow`，不在各頁自己寫列和欄寬。
 - 對齊：同一欄的名稱靠左同一條線，金額靠右同一條線。沒有勾選框的列也留空位。一列裡的名稱、小字和金額，中心在同一條水平線。
 - 畫面用字用短的名詞，不用口語句子。
@@ -55,7 +57,7 @@
 
 ## 共用元件
 
-Copyable、Tooltip、Popover、Modal、Collapsible、Stepper、Toast、Banner、EmptyState、CheckBox、RadioDot、Switch、TextButton、RowIconButton、SplitCell、MemberNameInput、List、ListRow、PaidRow、PageTitle、BottomBar。
+Copyable、Tooltip、Popover、Modal、Collapsible、Stepper、Toast、Banner、EmptyState、CheckBox、RadioDot、Switch、TextButton、RowIconButton、SplitCell、IconToggle、MemberNameInput、RoomNameField、List、ListRow、PaidRow、PageTitle、BottomBar。
 
 放在 `components/`，清單寫在 `docs/design/COMPONENTS.md`。新增元件時更新清單。改畫面前先照 `ui-review` 的規則檢查。
 

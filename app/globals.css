@@ -424,6 +424,67 @@ button {
       var(--tooth) calc(var(--tooth) / 2) round no-repeat;
 }
 
+/* 車票的紙，左右各一個半圓缺口。旅行的結算和花費視窗共用 */
+.ticket-row,
+.ticket-sheet {
+  --notch: 8px;
+  --notch-y: 50%;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .5 -.2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E"),
+    linear-gradient(155deg, #3b3b41, #2a2a2e);
+  mask:
+    radial-gradient(circle at 0 var(--notch-y), transparent var(--notch), #000 calc(var(--notch) + 0.5px)) left /
+      51% 100% no-repeat,
+    radial-gradient(circle at 100% var(--notch-y), transparent var(--notch), #000 calc(var(--notch) + 0.5px)) right /
+      51% 100% no-repeat;
+}
+
+/* 花費視窗整張是票，缺口在虛線的兩端。紙比頁面亮，線和按鈕的顏色跟著換 */
+.ticket-sheet {
+  --notch: 9px;
+  --notch-y: 73px;
+  --line: rgba(255, 255, 255, 0.1);
+  --surface: rgba(255, 255, 255, 0.08);
+  --control: rgba(255, 255, 255, 0.13);
+  --control-hover: rgba(255, 255, 255, 0.2);
+  --muted: #b9b9c0;
+  --faint: #8e8e96;
+  --bg: #333338;
+  padding: 0 20px;
+}
+
+.ticket-sheet > header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px;
+  align-items: center;
+  gap: 12px;
+  height: 74px;
+  border-bottom: 1.5px dashed rgba(255, 255, 255, 0.22);
+}
+
+.ticket-input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: none;
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 600;
+  outline: 0;
+  transition: border-color 160ms ease;
+}
+
+.ticket-input:focus {
+  border-bottom-color: var(--accent);
+}
+
+.ticket-input::placeholder {
+  color: var(--faint);
+  font-weight: 400;
+}
+
 .crumple {
   border: 0;
   background: none;

@@ -151,7 +151,9 @@ function parseAdminStatsRecord(raw: unknown): AdminStatsRecord | null {
   const row = raw as Record<string, unknown>;
   const billRooms = toNonNegativeInteger(row.bill_rooms);
   const signalRooms = toNonNegativeInteger(row.signal_rooms);
-  if (billRooms === null || signalRooms === null) {
+  // 網站先上線、資料庫還沒更新時沒有這個數字
+  const tripRooms = toNonNegativeInteger(row.trip_rooms ?? 0);
+  if (billRooms === null || signalRooms === null || tripRooms === null) {
     return null;
   }
   const rawQuestions = row.questions ?? [];
@@ -166,7 +168,7 @@ function parseAdminStatsRecord(raw: unknown): AdminStatsRecord | null {
     }
     questions.push(parsed);
   }
-  return { billRooms, signalRooms, questions };
+  return { billRooms, signalRooms, tripRooms, questions };
 }
 
 function getPublicSupabaseEnv(): { url: string; publishableKey: string } {

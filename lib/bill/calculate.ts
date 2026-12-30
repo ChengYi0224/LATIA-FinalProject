@@ -45,7 +45,7 @@ export interface BillCalculationResult {
   items: BillItemCalculation[];
 }
 
-interface Fraction {
+export interface Fraction {
   num: bigint;
   den: bigint;
 }
@@ -72,7 +72,7 @@ function gcd(a: bigint, b: bigint): bigint {
   return x === ZERO ? ONE : x;
 }
 
-function addFractions(a: Fraction, b: Fraction): Fraction {
+export function addFractions(a: Fraction, b: Fraction): Fraction {
   const num = a.num * b.den + b.num * a.den;
   const den = a.den * b.den;
   const divisor = gcd(num, den);

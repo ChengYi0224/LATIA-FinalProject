@@ -136,6 +136,7 @@ beforeEach(() => {
   state.stats = {
     billRooms: 1,
     signalRooms: 1,
+    tripRooms: 1,
     questions: [
       {
         templateId: "10000000-0000-0000-0000-000000000001",
@@ -340,7 +341,7 @@ describe("後台數據摘要 API", () => {
     ).toBe(403);
   });
 
-  it("回傳分帳房間數、匿名投票房間數、各題目使用與成立率，不含票數", async () => {
+  it("回傳三種房間的數量、各題目使用與成立率，不含票數", async () => {
     const res = await getStats(new Request("http://localhost/api/admin/stats"));
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
@@ -350,6 +351,7 @@ describe("後台數據摘要 API", () => {
       "billRooms",
       "questions",
       "signalRooms",
+      "tripRooms",
     ]);
     expect(Object.keys(json.questions[0]).sort()).toEqual([
       "avgSecondsToReveal",
@@ -361,6 +363,7 @@ describe("後台數據摘要 API", () => {
     ]);
     expect(json.billRooms).toBe(1);
     expect(json.signalRooms).toBe(1);
+    expect(json.tripRooms).toBe(1);
     expect(json.questions[0].passRate).toBe(1);
     expect(json.questions[0].avgSecondsToReveal).toBe(600);
   });

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { mapDbResultString, mapPgErrorCode } from "@/lib/db/errors";
+import { logDbError, mapDbResultString, mapPgErrorCode } from "@/lib/db/errors";
 import { getServiceRoleClient } from "@/lib/db/supabase";
 import type {
   DbErrorResult,
@@ -164,10 +164,6 @@ interface ItemShareRow {
 interface RoomStatusRow {
   status: RoomStatus;
   closed_at: string | null;
-}
-
-function logDbError(operation: string, code: string | undefined): void {
-  console.error(`[db:${operation}] error code=${code ?? "unknown"}`);
 }
 
 function toMemberRecord(row: MemberRow): MemberRecord {

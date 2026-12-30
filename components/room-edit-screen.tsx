@@ -111,7 +111,7 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
       signalVersionRef.current = data.version;
       signalForm.reset(createSignalValues(data));
     }
-    setState({ kind: "ready", type: data.room.type, loadId: Date.now() });
+    setState({ kind: "ready", type: data.bill ? "bill" : "signal", loadId: Date.now() });
   });
 
   useEffect(() => {

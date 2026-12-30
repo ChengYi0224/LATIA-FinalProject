@@ -49,6 +49,8 @@ interface ListProps {
   className?: string;
   style?: CSSProperties;
   dataCat?: string;
+  /** 每一列自己是一張，中間留空隙，不畫分隔線。結算的車票用。 */
+  separate?: boolean;
   children: ReactNode;
 }
 
@@ -63,6 +65,7 @@ export function List({
   className = "",
   style,
   dataCat,
+  separate = false,
   children,
 }: ListProps) {
   const columns = [
@@ -72,7 +75,9 @@ export function List({
     trail ? "auto" : "",
   ].join(" ");
 
-  const frame = head || dense ? "" : "border-t border-b border-[var(--line)]";
+  const lines = separate
+    ? "gap-y-0.5"
+    : `divide-y divide-[var(--line)] ${head || dense ? "" : "border-t border-b border-[var(--line)]"}`;
 
   return (
     <ListContext value={{ lead, values, trail, dense }}>
@@ -81,7 +86,7 @@ export function List({
         role={role}
         data-cat={dataCat}
         data-list={trail ? "trail" : "plain"}
-        className={`grid gap-x-3 divide-y divide-[var(--line)] ${frame} ${className}`}
+        className={`grid gap-x-3 ${lines} ${className}`}
         style={{ ...style, gridTemplateColumns: columns }}
       >
         {head ? (
@@ -149,8 +154,8 @@ interface ListRowProps {
   checked?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
-  /** 點開才顯示的內容。 */
-  expand?: { open: boolean; onToggle: () => void; children: ReactNode };
+  /** 點開才顯示的內容。箭頭預設在名稱後面，hideArrow 是箭頭另外放在右邊。 */
+  expand?: { open: boolean; onToggle: () => void; hideArrow?: boolean; children: ReactNode };
   id?: string;
   className?: string;
 }
@@ -203,7 +208,7 @@ export function ListRow({
             {tag}
           </span>
         ) : null}
-        {expand ? (
+        {expand && !expand.hideArrow ? (
           <ChevronDownIcon
             className={`ml-2 inline h-4 w-4 align-[-3px] text-[var(--faint)] transition-transform duration-200 ${
               expand.open ? "rotate-180" : ""

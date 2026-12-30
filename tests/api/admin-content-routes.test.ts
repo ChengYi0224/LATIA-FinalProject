@@ -112,7 +112,7 @@ function makeFakeDb(): AdminDb {
     deleteRoom: vi.fn(async () => ({ ok: false as const, reason: "not_found" as const })),
     getStats: vi.fn(async () => ({
       ok: true as const,
-      data: { billRooms: 0, signalRooms: 0, questions: [] },
+      data: { billRooms: 0, signalRooms: 0, tripRooms: 0, questions: [] },
     })),
   };
 }

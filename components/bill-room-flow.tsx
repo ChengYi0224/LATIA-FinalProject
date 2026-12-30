@@ -60,6 +60,7 @@ import { PaymentFields } from "@/components/payment-fields";
 import { QuestionDraftList } from "@/components/question-draft-list";
 import { RadioDot } from "@/components/radio-dot";
 import { useReceiptCat } from "@/components/receipt-cat";
+import { RoomNameField } from "@/components/room-name-field";
 import { RowIconButton } from "@/components/row-icon-button";
 import { SelectAllButton, TextButton } from "@/components/text-button";
 import { useToast } from "@/components/toast";
@@ -476,34 +477,17 @@ export function BillRoomFlow({
           style={{ ["--i" as string]: 1 }}
         >
           <EggCat cue={receiptCat.phase} />
-          <div>
-            <label
-              htmlFor="bill-room-name"
-              className="mb-1.5 block text-[13px] text-[var(--faint)]"
-            >
-              房間名稱
-            </label>
-            <input
-              id="bill-room-name"
-              type="text"
-              value={draft.name}
-              maxLength={ROOM_NAME_MAX_LENGTH}
-              onChange={(event) => {
-                setDraft((prev) => ({ ...prev, name: event.target.value }));
-                if (fieldErrors.name) {
-                  setFieldErrors((prev) => ({ ...prev, name: undefined }));
-                }
-              }}
-              placeholder="週五聚餐"
-              aria-invalid={fieldErrors.name ? true : undefined}
-              className="w-full border-0 border-b border-[var(--line-bright)] bg-transparent px-0 py-2 text-[20px] font-semibold text-[var(--text)] outline-none transition-colors placeholder:font-normal placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
-            />
-            {fieldErrors.name ? (
-              <p className="mt-1.5 text-[13px] text-[var(--bad)]" role="alert">
-                {fieldErrors.name}
-              </p>
-            ) : null}
-          </div>
+          <RoomNameField
+            value={draft.name}
+            placeholder="週五聚餐"
+            error={fieldErrors.name}
+            onChange={(next) => {
+              setDraft((prev) => ({ ...prev, name: next }));
+              if (fieldErrors.name) {
+                setFieldErrors((prev) => ({ ...prev, name: undefined }));
+              }
+            }}
+          />
 
           <div>
             <div className="grid grid-cols-[1fr_104px_auto] items-center gap-2">

@@ -15,6 +15,11 @@ export async function POST(
     return authCheck.response;
   }
 
+  // 旅行房間不用關閉就能結清
+  if (authCheck.room.type === "trip") {
+    return dbErrorResponse("not_found");
+  }
+
   const closeRes = await closeRoom(authCheck.room.id);
   if (!closeRes.ok) {
     return dbErrorResponse(closeRes.reason);
