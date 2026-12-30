@@ -1,3 +1,4 @@
+import type { ForeignCurrency, TripCurrency } from "@/lib/trip/currency";
 import type { VoteAnswer } from "@/lib/validation/vote";
 import { normalizeRoomCode } from "@/lib/rooms/code";
 import type { PaymentInfo } from "@/lib/validation/room";
@@ -105,6 +106,10 @@ export interface PublicTripItemDto {
   id: string;
   name: string;
   price: number;
+  currency: TripCurrency;
+  /** 外幣的金額和匯率，台幣是 null。price 是換算後的台幣。 */
+  originalAmount: number | null;
+  exchangeRate: number | null;
   payerMemberId: string;
   /** 最後編輯的人。 */
   editorMemberId: string | null;
@@ -149,15 +154,17 @@ export interface TripActor {
   ownerKey: string | null;
 }
 
-export interface TripItemPayload {
+export type TripItemPayload = {
   name: string;
-  price: number;
   payerId: string;
   editorId: string;
   splitMode: "equal" | "ratio";
   /** 要列出全部的人，不用分的填 0。 */
   weights: Record<string, number>;
-}
+} & (
+  | { price: number }
+  | { currency: ForeignCurrency; originalAmount: number; exchangeRate: number }
+);
 
 export interface CreateTripRoomPayload {
   type: "trip";

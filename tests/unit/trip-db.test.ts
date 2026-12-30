@@ -4,6 +4,9 @@ import { createTripDb } from "@/lib/db/trip";
 import type { Sha256Hex } from "@/lib/vote/crypto";
 
 const ITEM = {
+  currency: "TWD" as const,
+  originalAmount: null,
+  exchangeRate: null,
   name: "火車票",
   price: 1500,
   payerId: "m-b",
@@ -63,6 +66,16 @@ describe("旅行房間資料層", () => {
       "save_trip_item",
       expect.objectContaining({ p_item_id: "i-1", p_revision: 2 }),
     );
+    const jpy = { ...ITEM, currency: "JPY" as const, originalAmount: 1500, exchangeRate: 0.215 };
+    await db.saveTripItem("r", null, jpy);
+    expect(rpc).toHaveBeenLastCalledWith(
+      "save_trip_item",
+      expect.objectContaining({
+        p_currency: "JPY",
+        p_original_amount: 1500,
+        p_exchange_rate: 0.215,
+      }),
+    );
     await db.deleteTripItem("r", { id: "i-1", revision: 2 });
     expect(rpc).toHaveBeenLastCalledWith("delete_trip_item", {
       p_room_id: "r",
@@ -115,6 +128,9 @@ describe("旅行房間資料層", () => {
             id: "i-1",
             name: "票",
             price: 10,
+            currency: "JPY",
+            original_amount: 46.5,
+            exchange_rate: 0.215,
             split_mode: "equal",
             payer_member_id: "m-a",
             editor_member_id: "m-a",
@@ -148,6 +164,9 @@ describe("旅行房間資料層", () => {
             id: "i-1",
             name: "票",
             price: 10,
+            currency: "JPY",
+            originalAmount: 46.5,
+            exchangeRate: 0.215,
             splitMode: "equal",
             payerMemberId: "m-a",
             editorMemberId: "m-a",

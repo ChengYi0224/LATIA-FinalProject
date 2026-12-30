@@ -7,6 +7,7 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from decimal import ROUND_HALF_UP, Decimal
 from playwright.sync_api import sync_playwright, expect
 
 
@@ -2225,6 +2226,9 @@ def make_trip_api():
                 "id": item["id"],
                 "name": item["name"],
                 "price": item["price"],
+                "currency": item.get("currency", "TWD"),
+                "originalAmount": item.get("originalAmount"),
+                "exchangeRate": item.get("exchangeRate"),
                 "payerMemberId": item["payerId"],
                 "editorMemberId": item["editorId"],
                 "revision": item["revision"],
@@ -2421,6 +2425,9 @@ def make_trip_api():
                 state["payments"].pop(index)
             route.fulfill(json={"id": pay_id})
             return
+        if body and "exchangeRate" in body:
+            twd = Decimal(str(body["originalAmount"])) * Decimal(str(body["exchangeRate"]))
+            body = {**body, "price": int(twd.quantize(Decimal(1), rounding=ROUND_HALF_UP))}
         if req.method == "POST":
             item_id = f"i-{len(state['requests'])}"
             weights = {m["id"]: body["weights"].get(m["id"], 0) for m in state["members"]}
@@ -3930,6 +3937,118 @@ def run_trip_ai_link_flow(browser) -> None:
 
 
 
+def run_trip_currency_flow(browser) -> None:
+    """旅行花費記外幣：幣別平常收起來，選了外幣才填匯率，清單和刪除確認看得到原本的金額。"""
+    state, handle = make_trip_api()
+    context = browser.new_context(viewport={"width": 360, "height": 740})
+    context.route("**/api/**", handle)
+    page = context.new_page()
+    page.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+    page.get_by_role("radio", name="阿義").click()
+    dialog = page.get_by_role("dialog")
+
+    def currency_row(text: str):
+        return dialog.get_by_role("button", name=f"幣別 {text}", exact=True)
+
+    # 平常收起來，只用台幣的人不用碰
+    page.get_by_role("button", name="新增花費").click()
+    expect(currency_row("TWD")).to_have_attribute("aria-expanded", "false")
+    maybe_shot(page, "trip-currency-closed.png")
+    dialog.get_by_label("花費名稱").fill("拉麵")
+    currency_row("TWD").click()
+    expect(dialog.get_by_role("radio", name="TWD")).to_have_attribute("aria-checked", "true")
+    expect(dialog.get_by_label("匯率")).to_have_count(0)
+    dialog.get_by_role("radio", name="JPY").click()
+    dialog.get_by_label("價格").fill("1500")
+    expect(dialog.get_by_label("價格")).to_have_value("1,500")
+
+    # 沒填匯率就算收起來，按儲存也會打開並說明
+    currency_row("JPY").click()
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_role("alert")).to_have_text("填匯率")
+    expect(currency_row("JPY")).to_have_attribute("aria-expanded", "true")
+    for price, rate, message in (
+        ("1500", "0", "匯率大於 0"),
+        ("1500", "0.1234567", "6 位小數"),
+        ("12.345", "0.215", "2 位小數"),
+        ("1000000", "0.215", "換算後超過台幣 100,000"),
+    ):
+        dialog.get_by_label("價格").fill(price)
+        dialog.get_by_label("匯率").fill(rate)
+        dialog.get_by_role("button", name="儲存").click()
+        expect(dialog.get_by_role("alert")).to_contain_text(message)
+    assert state["requests"] == [], state["requests"]
+
+    # 匯率欄位沒有固定範例數字，打 .5 和 .215 都能換算
+    assert dialog.get_by_label("匯率").get_attribute("placeholder") is None
+    dialog.get_by_label("價格").fill(".5")
+    dialog.get_by_label("匯率").fill("32.15")
+    expect(dialog.get_by_text("台幣 16")).to_be_visible()
+    dialog.get_by_label("價格").fill("1000")
+    dialog.get_by_label("匯率").fill(".215")
+    expect(dialog.get_by_text("台幣 215")).to_be_visible()
+
+    # 322.5 四捨五入成 323，分攤照台幣算
+    dialog.get_by_label("價格").fill("1500")
+    dialog.get_by_label("匯率").fill("0.215")
+    expect(dialog.get_by_text("台幣 323")).to_be_visible()
+    assert_no_hscroll(page, "選外幣")
+    assert_aligned(page)
+    maybe_shot(page, "trip-currency-open.png")
+    dialog.get_by_role("button", name="分攤 平分 3 人").click()
+    expect(currency_row("JPY × 0.215")).to_have_attribute("aria-expanded", "false")
+    expect(dialog.get_by_text("107.67")).to_have_count(3)
+    assert_aligned(page)
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog).to_have_count(0)
+    assert state["requests"][-1] == ("POST", "/rooms/TRPAAA/items", {
+        "name": "拉麵", "currency": "JPY", "originalAmount": 1500, "exchangeRate": 0.215,
+        "payerId": "m-0", "editorId": "m-0", "splitMode": "equal",
+        "weights": {"m-0": 1, "m-1": 1, "m-2": 1},
+    }), state["requests"][-1]
+
+    # 清單看得到原本的金額，總價用台幣
+    expect(page.get_by_text("阿義 付款　JPY 1,500")).to_be_visible()
+    expect(page.get_by_label("花費", exact=True)).to_contain_text("323")
+    assert_no_hscroll(page, "外幣清單")
+    assert_aligned(page)
+    expect(page.get_by_text("已儲存")).to_have_css("opacity", "0", timeout=5000)
+    maybe_shot(page, "trip-currency-list.png")
+
+    # 打開時帶回原本的內容。換幣別要重新填匯率。別人先改過就換成最新的
+    page.get_by_role("button", name="拉麵").click()
+    expect(dialog.get_by_label("價格")).to_have_value("1,500")
+    currency_row("JPY × 0.215").click()
+    dialog.get_by_role("radio", name="USD").click()
+    expect(dialog.get_by_label("匯率")).to_have_value("")
+    dialog.get_by_label("匯率").fill("32.15")
+    dialog.get_by_label("價格").fill("12.5")
+    expect(dialog.get_by_text("台幣 402")).to_be_visible()
+    state["items"][0].update(currency="EUR", originalAmount=10, exchangeRate=34.5, price=345, revision=2)
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("內容已變更，請重新確認")).to_be_visible()
+    expect(dialog.get_by_label("價格")).to_have_value("10")
+    expect(dialog.get_by_label("匯率")).to_have_value("34.5")
+
+    click_to_confirm(page, dialog.get_by_role("button", name="刪除"))
+    confirm = page.get_by_role("dialog", name="刪除花費確認")
+    expect(confirm).to_contain_text("EUR 10")
+    expect(confirm).to_contain_text("345")
+    confirm.get_by_role("button", name="取消").click()
+
+    # 改回台幣
+    if currency_row("EUR × 34.5").get_attribute("aria-expanded") == "false":
+        currency_row("EUR × 34.5").click()
+    dialog.get_by_role("radio", name="TWD").click()
+    dialog.get_by_label("價格").fill("300")
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_text("EUR 10")).to_have_count(0)
+    assert state["requests"][-1][2]["price"] == 300 and "currency" not in state["requests"][-1][2]
+    context.close()
+    print("PASS: trip currency flow")
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -3951,6 +4070,7 @@ def main() -> int:
                     run_trip_members_flow(browser)
                     run_trip_settlement_flow(browser)
                     run_trip_ai_link_flow(browser)
+                    run_trip_currency_flow(browser)
                     return 0
                 run_599_flow(browser)
                 run_100_flow(browser)
@@ -3979,6 +4099,7 @@ def main() -> int:
                 run_trip_members_flow(browser)
                 run_trip_settlement_flow(browser)
                 run_trip_ai_link_flow(browser)
+                run_trip_currency_flow(browser)
             finally:
                 browser.close()
         return 0

@@ -1,4 +1,13 @@
 import { z } from "zod";
+import {
+  convertToTwd,
+  EXCHANGE_RATE_DECIMALS,
+  EXCHANGE_RATE_MAX,
+  FOREIGN_CURRENCIES,
+  hasAtMostDecimals,
+  ORIGINAL_AMOUNT_DECIMALS,
+  ORIGINAL_AMOUNT_MAX,
+} from "@/lib/trip/currency";
 import { URL_TOKEN_PATTERN, uuidSchema } from "@/lib/validation/vote";
 
 export const ROOM_NAME_MAX_LENGTH = 40;
@@ -351,24 +360,52 @@ export function isValidAiToken(value: string): boolean {
   return aiTokenSchema.safeParse(value).success;
 }
 
+const tripItemFields = {
+  name: itemNameSchema,
+  payerId: z.guid(),
+  editorId: z.guid(),
+  splitMode: z.enum(["equal", "ratio"]),
+  weights: z.record(z.guid(), z.number().int().min(SHARE_WEIGHT_MIN).max(SHARE_WEIGHT_MAX)),
+};
+const tripPriceSchema = z.number().int().min(ITEM_PRICE_MIN).max(ITEM_PRICE_MAX);
+
+const twdItemSchema = z
+  .object({ ...tripItemFields, currency: z.literal("TWD").optional(), price: tripPriceSchema })
+  .strict()
+  .transform((item) => ({
+    ...item,
+    currency: "TWD" as const,
+    originalAmount: null,
+    exchangeRate: null,
+  }));
+
+const foreignItemSchema = z
+  .object({
+    ...tripItemFields,
+    currency: z.enum(FOREIGN_CURRENCIES),
+    originalAmount: z
+      .number()
+      .min(0)
+      .max(ORIGINAL_AMOUNT_MAX)
+      .refine((value) => hasAtMostDecimals(value, ORIGINAL_AMOUNT_DECIMALS)),
+    exchangeRate: z
+      .number()
+      .positive()
+      .max(EXCHANGE_RATE_MAX)
+      .refine((value) => hasAtMostDecimals(value, EXCHANGE_RATE_DECIMALS)),
+  })
+  .strict()
+  .transform((item) => ({ ...item, price: convertToTwd(item.originalAmount, item.exchangeRate) }))
+  .refine((item) => item.price <= ITEM_PRICE_MAX, "Converted amount out of range");
+
 /**
  * 旅行房間的一筆花費。weights 是 {成員 id: 份數}，至少一個人大於 0。
+ * 台幣填 price，外幣填 originalAmount 和 exchangeRate，price 由這裡換算。
  * 視窗開著時有人加進名單，漏掉的新成員會補 0；修改時漏掉原本份數大於 0 的成員仍會擋下。
  * editorId 是記這筆的人。
  */
 export const tripItemBodySchema = z
-  .object({
-    name: itemNameSchema,
-    price: z.number().int().min(ITEM_PRICE_MIN).max(ITEM_PRICE_MAX),
-    payerId: z.guid(),
-    editorId: z.guid(),
-    splitMode: z.enum(["equal", "ratio"]),
-    weights: z.record(
-      z.guid(),
-      z.number().int().min(SHARE_WEIGHT_MIN).max(SHARE_WEIGHT_MAX),
-    ),
-  })
-  .strict()
+  .union([twdItemSchema, foreignItemSchema])
   .refine((item) => Object.keys(item.weights).length <= EXPECTED_TOTAL_MAX, "Too many members")
   .refine(
     (item) => item.splitMode === "ratio" || Object.values(item.weights).every((w) => w <= 1),

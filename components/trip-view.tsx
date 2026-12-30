@@ -50,6 +50,13 @@ function alignNotch(footer: HTMLDivElement | null) {
   };
 }
 
+/** 「JPY 1,500」：外幣的原本金額。台幣沒有。 */
+export function getOriginalAmountText(item: PublicTripItemDto): string | undefined {
+  return item.originalAmount === null
+    ? undefined
+    : `${item.currency} ${formatAmount(item.originalAmount)}`;
+}
+
 /** 名字旁邊的小字。 */
 export function getMemberTag(member: { isActive: boolean }): string | undefined {
   return member.isActive ? undefined : "已停用";
@@ -81,16 +88,29 @@ export function TripItemsTable({ trip, member, onSelectItem }: TripItemsTablePro
 
   return (
     <List label="花費" head={["花費", "總價", "負擔"]}>
-      {trip.items.map((item, index) => (
-        <ListRow
-          key={item.id}
-          name={item.name}
-          tag={`${getTripMemberName(trip, item.payerMemberId)} 付款`}
-          values={[formatAmount(item.price), shares[index]]}
-          strong
-          onClick={onSelectItem ? () => onSelectItem(item) : undefined}
-        />
-      ))}
+      {trip.items.map((item, index) => {
+        const payer = `${getTripMemberName(trip, item.payerMemberId)} 付款`;
+        const original = getOriginalAmountText(item);
+        return (
+          <ListRow
+            key={item.id}
+            name={item.name}
+            tag={
+              original ? (
+                <>
+                  {`${payer}　`}
+                  <span className="whitespace-nowrap">{original}</span>
+                </>
+              ) : (
+                payer
+              )
+            }
+            values={[formatAmount(item.price), shares[index]]}
+            strong
+            onClick={onSelectItem ? () => onSelectItem(item) : undefined}
+          />
+        );
+      })}
       <ListRow
         name="合計"
         tone="total"

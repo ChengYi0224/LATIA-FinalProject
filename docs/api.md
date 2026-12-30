@@ -206,7 +206,7 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
 }
 ```
 
-- `room.type` 為 `"trip"` 時額外包含 `trip`。`isOwner` 代表這次請求帶的 `x-owner-key` 是否正確。`settlementMethod` 是結算方式：`"net"` 是互相抵銷（預設），`"direct"` 是還給付款的人。名單照加入順序排。`isActive` 是 `false` 代表已停用，停用之前的花費、負擔和結算都留著，也能繼續被選來分攤或付錢。`share` 是整數元，全部人加起來等於 `total`。`paid` 是先墊的花費總額，`sent` 是已付給別人的付款紀錄總額，`received` 是已收到別人付的付款紀錄總額。`balance` 是 `paid - share + sent - received`，正的代表別人要給他，負的代表他要給別人（付得比該付的多時會反過來）。`payment` 是該成員留的收款帳號（銀行代碼與帳號，未填為 `null`）。`shares` 是實際份額，最多兩位小數。`editorMemberId` 是最後編輯的人，`revision` 是這筆的版本，每改一次加 1：
+- `room.type` 為 `"trip"` 時額外包含 `trip`。`isOwner` 代表這次請求帶的 `x-owner-key` 是否正確。`settlementMethod` 是結算方式：`"net"` 是互相抵銷（預設），`"direct"` 是還給付款的人。名單照加入順序排。`isActive` 是 `false` 代表已停用，停用之前的花費、負擔和結算都留著，也能繼續被選來分攤或付錢。`share` 是整數元，全部人加起來等於 `total`。`paid` 是先墊的花費總額，`sent` 是已付給別人的付款紀錄總額，`received` 是已收到別人付的付款紀錄總額。`balance` 是 `paid - share + sent - received`，正的代表別人要給他，負的代表他要給別人（付得比該付的多時會反過來）。`payment` 是該成員留的收款帳號（銀行代碼與帳號，未填為 `null`）。金額都是台幣，花費記外幣時 `currency`、`originalAmount`、`exchangeRate` 是原本的幣別、金額和匯率，`price` 是換算後的。`shares` 是實際份額，最多兩位小數。`editorMemberId` 是最後編輯的人，`revision` 是這筆的版本，每改一次加 1：
 
 ```json
 {
@@ -242,6 +242,9 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
         "id": "40000000-0000-0000-0000-000000000001",
         "name": "火車票",
         "price": 1500,
+        "currency": "TWD",
+        "originalAmount": null,
+        "exchangeRate": null,
         "payerMemberId": "30000000-0000-0000-0000-000000000001",
         "editorMemberId": "30000000-0000-0000-0000-000000000002",
         "revision": 1,
@@ -309,6 +312,7 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
 }
 ```
 
+- 外幣不帶 `price`，改帶 `"currency": "JPY"`、`"originalAmount": 1500`、`"exchangeRate": 0.215`。`currency` 可以是 `JPY`、`USD`、`EUR`、`KRW`、`CNY`、`HKD`、`THB`，省略或 `TWD` 是台幣。`originalAmount` 是 0 到 100000000，最多兩位小數。`exchangeRate` 大於 0，最多 1000，最多六位小數。後端四捨五入換算成 `price`，超過 100000 回 `400`。
 - `price` 是 0 到 100000 的整數。`weights` 的 key 必須是這間房的成員，不用分的填 0，至少一個人大於 0。`splitMode` 是 `equal` 時份數只能是 0 或 1，`ratio` 時是 0 到 99。
 - 花費視窗開著時如果有人加進名單，`weights` 漏掉的新成員會自動補 0，不會存不進去。修改時如果漏掉原本份數大於 0 的成員仍回 `400`；版本不符則先回 `409`（`conflict`）。
 - 停用的成員仍可當作付款人、編輯人或分攤對象。
@@ -492,9 +496,9 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
 
 | 工具 | 說明 |
 |---|---|
-| `get_trip` | 查詢房間總額、本人名稱（`me`）、每位成員（含收款帳號 `payment`，有填是 `{ bank_code, account }`、沒填是 `null`；只能看，不能填、改、刪）、每筆花費和付款紀錄（含 `expense_id`、`payment_id` 與 `revision`）、每人金額與結算。房間關閉後仍可查詢 |
-| `add_expense` | 新增一筆花費，最後編輯者自動記為連結本人。`paid_by` 必填，未指定誰付款時 AI 應先問清楚。`split_with` 與 `shares` 都未填時，沒停用的人平分。新增一樣會扣建房額度 |
-| `update_expense` | 修改一筆花費，只更新有填的欄位。必帶 `expense_id` 與 `revision`，版本不符回衝突錯誤 |
+| `get_trip` | 查詢房間總額、本人名稱（`me`）、每位成員（含收款帳號 `payment`，有填是 `{ bank_code, account }`、沒填是 `null`；只能看，不能填、改、刪）、每筆花費（外幣時 `amount` 是原幣金額，另有 `currency`、`exchange_rate` 與換算後的 `amount_twd`）和付款紀錄（含 `expense_id`、`payment_id` 與 `revision`）、每人金額與結算。房間關閉後仍可查詢 |
+| `add_expense` | 新增一筆花費，外幣填 `currency` 和 `exchange_rate`（沒說匯率時 AI 應先問清楚），最後編輯者自動記為連結本人。`paid_by` 必填，未指定誰付款時 AI 應先問清楚。`split_with` 與 `shares` 都未填時，沒停用的人平分。新增一樣會扣建房額度 |
+| `update_expense` | 修改一筆花費，只更新有填的欄位。原本是外幣且有填 `amount` 時一定要填 `currency`；換幣別時要一起填 `amount`，換成別的外幣也要填 `exchange_rate`；台幣不能填 `exchange_rate`。必帶 `expense_id` 與 `revision`，版本不符回衝突錯誤 |
 | `delete_expense` | 刪除一筆花費。必帶 `expense_id` 與 `revision`，版本不符回衝突錯誤；成功後回傳最新房間狀態 |
 | `add_payment` | 記一筆本人付給別人的錢。別人付的不能代記 |
 | `update_payment`、`delete_payment` | 修改、刪除一筆本人付的或本人收的付款紀錄。必帶 `payment_id` 與 `revision` |
