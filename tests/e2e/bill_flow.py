@@ -1075,6 +1075,67 @@ def open_payment_step(page) -> None:
     page.get_by_label("銀行代碼", exact=True).click()
 
 
+def touch_drag(page, x: float, y: float, dy: float, steps: int = 8) -> int:
+    """用 CDP 送真實觸控拖曳，回傳過程中觸發了幾次 pointercancel。"""
+    page.evaluate(
+        "() => { window.__pc = 0; document.addEventListener('pointercancel', () => { window.__pc += 1; }, { capture: true }); }"
+    )
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    for i in range(1, steps + 1):
+        cdp.send(
+            "Input.dispatchTouchEvent",
+            {"type": "touchMove", "touchPoints": [{"x": x, "y": y + dy * i / steps}]},
+        )
+        page.wait_for_timeout(16)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.wait_for_timeout(100)
+    return page.evaluate("() => window.__pc")
+
+
+def assert_account_double_tap_safe(page, bank, account, history, saved_list, label: str, touch: bool = False) -> None:
+    """展開清單會讓帳號欄移位，連按兩下不能誤選或刪掉用過的帳號。"""
+    bank.fill("555")
+    account.fill("55556666")
+    # 確認輸入完清單是收起的，之後連按才會剛展開
+    expect(history).to_have_count(0)
+    # 等視窗滑入動畫結束，量到的座標才準
+    page.wait_for_timeout(350)
+    box = account.bounding_box()
+    cy = box["y"] + box["height"] / 2
+    # 中央測誤選，右側 20px 測誤按移除鈕
+    targets = [
+        ("center", box["x"] + box["width"] / 2),
+        ("right", box["x"] + box["width"] - 20),
+    ]
+    for pos, tx in targets:
+        if touch:
+            attempts = [(f"touch-{gap}ms", gap, True) for gap in (120, 250)]
+        else:
+            attempts = [("mouse-dbl", 0, False), ("mouse-120ms", 120, False)]
+        for kind, gap, use_touch in attempts:
+            bank.fill("555")
+            account.fill("55556666")
+            if use_touch:
+                page.touchscreen.tap(tx, cy)
+                page.wait_for_timeout(gap)
+                page.touchscreen.tap(tx, cy)
+            elif gap == 0:
+                page.mouse.dblclick(tx, cy)
+            else:
+                page.mouse.click(tx, cy)
+                page.wait_for_timeout(gap)
+                page.mouse.click(tx, cy)
+            page.wait_for_timeout(100)
+            expect(bank, f"{label} {kind} {pos} 誤改銀行代碼").to_have_value("555")
+            expect(account, f"{label} {kind} {pos} 誤改帳號").to_have_value("55556666")
+            assert page.evaluate("JSON.parse(localStorage.getItem('signal:payments') || '[]')") == saved_list, (
+                f"{label} {kind} {pos} 誤刪用過的帳號"
+            )
+            page.keyboard.press("Escape")
+            expect(history).to_have_count(0)
+
+
 def run_payment_history_flow(browser) -> None:
     """用過的收款帳號會記住，可以選，也可以逐筆刪除。"""
     context = browser.new_context(viewport={"width": 390, "height": 844})
@@ -1105,13 +1166,18 @@ def run_payment_history_flow(browser) -> None:
     account.click()
     expect(history.get_by_role("listitem")).to_have_count(2)
     maybe_shot(page, "payment-history.png")
+    page.wait_for_timeout(450)
     history.get_by_role("button", name="822 11112222", exact=True).click()
     expect(account).to_have_value("11112222")
     expect(history).to_have_count(0)
 
-    # 選完再點一次還會出現，Esc 關閉後游標留在帳號欄
+    # 選完再點一次還會出現，清單不能蓋住上方的「匿名投票」，Esc 關閉後游標留在帳號欄
     account.click()
     expect(history).to_be_visible()
+    switch_box = switch.bounding_box()
+    history_box = history.bounding_box()
+    assert history_box["y"] >= switch_box["y"] + switch_box["height"], f"清單蓋住匿名投票：{history_box} {switch_box}"
+    assert history_box["y"] + history_box["height"] <= page.viewport_size["height"], f"清單超出畫面：{history_box}"
     page.keyboard.press("Tab")
     page.keyboard.press("Escape")
     expect(history).to_have_count(0)
@@ -1119,6 +1185,7 @@ def run_payment_history_flow(browser) -> None:
 
     # 刪除其他筆，欄位不變；刪除欄位裡這筆，欄位清空
     account.click()
+    page.wait_for_timeout(450)
     history.get_by_role("button", name="移除 822 33334444").click()
     expect(account).to_have_value("11112222")
     expect(account).to_be_focused()
@@ -1133,6 +1200,58 @@ def run_payment_history_flow(browser) -> None:
     page.wait_for_url("**step=share**")
     assert page.evaluate("localStorage.getItem('signal:payments')") == "[]", "刪掉的帳號又記回來"
     assert captured[1]["payment"] == {"bankCode": "822", "account": "33334444"}, captured[1]
+
+    # 小螢幕 390x600：連按兩下不能誤選或刪掉用過的帳號，捲動時清單不要收起來
+    three_saved = [
+        {"bankCode": "822", "account": "9988776655"},
+        {"bankCode": "013", "account": "11112222"},
+        {"bankCode": "700", "account": "33334444"},
+    ]
+    for is_touch in (False, True):
+        small_ctx = browser.new_context(viewport={"width": 390, "height": 600}, has_touch=is_touch)
+        small = small_ctx.new_page()
+        install_mock_routes(small, [])
+        open_payment_step(small)
+        small.evaluate(
+            "(list) => localStorage.setItem('signal:payments', JSON.stringify(list))",
+            three_saved,
+        )
+        s_bank = small.get_by_label("銀行代碼", exact=True)
+        s_account = small.get_by_label("帳號", exact=True)
+        s_history = small.get_by_role("list", name="用過的帳號")
+        assert_account_double_tap_safe(
+            small,
+            s_bank,
+            s_account,
+            s_history,
+            three_saved,
+            f"分帳3筆({'touch' if is_touch else 'mouse'})",
+            touch=is_touch,
+        )
+        if is_touch:
+            # 剛展開後立刻用鍵盤 Enter 選取不能被擋
+            s_account.tap()
+            expect(s_history).to_be_visible()
+            small.keyboard.press("Tab")
+            small.keyboard.press("Enter")
+            expect(s_account).to_have_value("9988776655")
+            expect(s_history).to_have_count(0)
+            # 手指從清單內與清單外拖曳捲動，清單不能收起來
+            s_account.tap()
+            expect(s_history).to_be_visible()
+            small.wait_for_timeout(150)
+            h_box = s_history.bounding_box()
+            pc_in = touch_drag(small, h_box["x"] + h_box["width"] / 2, h_box["y"] + h_box["height"] / 2, 60)
+            assert pc_in > 0, "清單內拖曳沒有觸發 pointercancel"
+            expect(s_history).to_be_visible()
+            pc_out = touch_drag(small, 20, 180, 60)
+            assert pc_out > 0, "清單外拖曳沒有觸發 pointercancel"
+            expect(s_history).to_be_visible()
+            # 捲動後點外面仍要能收起
+            small.touchscreen.tap(20, 180)
+            expect(s_history).to_have_count(0)
+        small_ctx.close()
+
     context.close()
     print("PASS: payment history flow")
 
@@ -2082,7 +2201,7 @@ def run_trip_flow(browser) -> None:
     expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text("小美→阿義")
     expect(rows.last).to_contain_text("小華→阿義")
-    expect(friend.get_by_label("名單")).to_contain_text("先付")
+    expect(friend.get_by_label("名單")).to_contain_text("付款")
     assert_aligned(friend)
     maybe_shot(friend, "trip-settle.png")
     # 重新整理還在結算，手機返回鍵和上一頁都回到花費
@@ -2262,26 +2381,37 @@ def run_trip_payments_flow(browser) -> None:
 
     # 房主填自己的帳號，並代填小華的 20 碼長帳號
     owner.get_by_role("button", name="結算").click()
-    owner.get_by_role("button", name="收款帳號").click()
-    owner.get_by_label("成員收款帳號").get_by_role("button", name="阿義").click()
+    def open_account(page):
+        page.get_by_role("button", name="更多").click()
+        page.get_by_role("menuitem", name="收款帳號").click()
+
+    open_account(owner)
     owner_dialog.get_by_label("銀行代碼").fill("812")
-    owner_dialog.get_by_label("帳號").fill("0123456789")
+    owner_dialog.get_by_label("帳號", exact=True).fill("0123456789")
     owner_dialog.get_by_role("button", name="儲存").click()
     expect(owner_dialog).to_have_count(0)
-    owner.get_by_label("成員收款帳號").get_by_role("button", name="小華").click()
+    open_account(owner)
+    expect(owner_dialog.get_by_label("帳號", exact=True)).to_have_value("0123456789")
+    owner_dialog.get_by_role("button", name="收款人 阿義").click()
+    assert_aligned(owner)
+    owner_dialog.get_by_role("radio", name="小華").click()
+    # 換人之後是他自己的帳號，不會帶入房主的
+    expect(owner_dialog.get_by_label("帳號", exact=True)).to_have_value("")
     owner_dialog.get_by_label("銀行代碼").fill("013")
     # 填到一半按返回鍵只關視窗，不離開結算頁
     owner.go_back()
     expect(owner_dialog).to_have_count(0)
     expect(owner.get_by_role("heading", name="結算")).to_be_visible()
-    owner.get_by_label("成員收款帳號").get_by_role("button", name="小華").click()
+    open_account(owner)
+    owner_dialog.get_by_role("button", name="收款人 阿義").click()
+    owner_dialog.get_by_role("radio", name="小華").click()
     owner_dialog.get_by_label("銀行代碼").fill("013")
-    owner_dialog.get_by_label("帳號").fill("00001111222233334444")
-    owner_dialog.get_by_role("button", name="儲存").click()
-    expect(owner_dialog).to_have_count(0)
-    assert_aligned(owner)
+    owner_dialog.get_by_label("帳號", exact=True).fill("00001111222233334444")
     owner.wait_for_timeout(1900)
     maybe_shot(owner, "trip-owner-accounts.png")
+    owner_dialog.get_by_role("button", name="儲存").click()
+    expect(owner_dialog).to_have_count(0)
+    assert state["member_payments"]["m-1"] == {"bankCode": "013", "account": "00001111222233334444"}
     # 代填別人的不會記進房主自己手機的常用帳號
     saved = owner.evaluate("JSON.parse(localStorage.getItem('signal:payments') || '[]')")
     assert saved == [{"bankCode": "812", "account": "0123456789"}], saved
@@ -2319,21 +2449,137 @@ def run_trip_payments_flow(browser) -> None:
     assert_no_hscroll(friend, "小美結算頁")
     maybe_shot(friend, "trip-settle-account-in-ticket.png")
 
+    # 房主（360x740 觸控）點「收款人」時，用過的帳號不能蓋住它，也不能誤選；
+    # 連按兩下不能誤選或刪掉用過的帳號；Escape 先關清單再關視窗
+    for saved_list in (
+        [{"bankCode": "822", "account": "9988776655"}],
+        [
+            {"bankCode": "822", "account": "9988776655"},
+            {"bankCode": "013", "account": "11112222"},
+        ],
+        [
+            {"bankCode": "822", "account": "9988776655"},
+            {"bankCode": "013", "account": "11112222"},
+            {"bankCode": "700", "account": "33334444"},
+        ],
+    ):
+        for is_touch in (False, True):
+            touch_ctx = browser.new_context(viewport={"width": 360, "height": 740}, has_touch=is_touch)
+            touch_ctx.route("**/api/**", handle)
+            touch = touch_ctx.new_page()
+            touch.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+            touch.evaluate("localStorage.setItem('signal:owner-key:TRPAAA', 'owner')")
+            touch.evaluate(
+                "(list) => localStorage.setItem('signal:payments', JSON.stringify(list))",
+                saved_list,
+            )
+            touch.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+            touch.get_by_role("radio", name="阿義").click()
+            touch.get_by_role("button", name="結算").click()
+            open_account(touch)
+            t_dialog = touch.get_by_role("dialog")
+            t_bank = t_dialog.get_by_label("銀行代碼")
+            t_account = t_dialog.get_by_label("帳號", exact=True)
+            t_history = t_dialog.get_by_role("list", name="用過的帳號")
+            assert_account_double_tap_safe(
+                touch,
+                t_bank,
+                t_account,
+                t_history,
+                saved_list,
+                f"旅行{len(saved_list)}筆({'touch' if is_touch else 'mouse'})",
+                touch=is_touch,
+            )
+            if is_touch:
+                # 剛展開後立刻用鍵盤 Enter 選取不能被擋
+                t_account.tap()
+                expect(t_history).to_be_visible()
+                touch.keyboard.press("Tab")
+                touch.keyboard.press("Enter")
+                expect(t_account).to_have_value("9988776655")
+                expect(t_history).to_have_count(0)
+                t_bank.fill("700")
+                t_account.fill("55556666")
+                t_account.tap()
+                expect(t_history).to_be_visible()
+                picker = t_dialog.get_by_role("button", name="收款人 阿義")
+                picker_box = picker.bounding_box()
+                history_box = t_history.bounding_box()
+                overlaps = not (
+                    history_box["y"] >= picker_box["y"] + picker_box["height"]
+                    or history_box["y"] + history_box["height"] <= picker_box["y"]
+                    or history_box["x"] >= picker_box["x"] + picker_box["width"]
+                    or history_box["x"] + history_box["width"] <= picker_box["x"]
+                )
+                assert not overlaps, f"用過的帳號蓋住收款人（{len(saved_list)} 筆）：{history_box} {picker_box}"
+                touch.touchscreen.tap(picker_box["x"] + 20, picker_box["y"] + picker_box["height"] / 2)
+                expect(t_dialog.get_by_role("radio", name="小華")).to_be_visible()
+                expect(t_bank).to_have_value("700")
+                expect(t_account).to_have_value("55556666")
+                # 打開清單時按 Escape 只關清單，再按一次才關視窗
+                t_account.tap()
+                expect(t_history).to_be_visible()
+                touch.keyboard.press("Escape")
+                expect(t_history).to_have_count(0)
+                expect(t_dialog).to_be_visible()
+                expect(t_account).to_have_value("55556666")
+                touch.keyboard.press("Escape")
+                expect(t_dialog).to_have_count(0)
+            touch_ctx.close()
+
     # 小美按「收款帳號」會自動帶入上次用過的 822 / 9988776655
-    acct_section = friend.get_by_label("收款帳號")
-    acct_section.get_by_role("button", name="收款帳號").click()
-    expect(acct_section.get_by_label("銀行代碼")).to_have_value("822")
-    expect(acct_section.get_by_label("帳號")).to_have_value("9988776655")
+    friend.get_by_role("button", name="更多").click()
+    maybe_shot(friend, "trip-settle-menu.png")
+    friend.get_by_role("menuitem", name="收款帳號").click()
+    account_dialog = friend.get_by_role("dialog")
+    expect(account_dialog.get_by_role("button", name="收款人")).to_have_count(0)
+    expect(account_dialog.get_by_label("銀行代碼")).to_have_value("822")
+    expect(account_dialog.get_by_label("帳號", exact=True)).to_have_value("9988776655")
+    maybe_shot(friend, "trip-account-modal.png")
     # 小美還沒存，房主先代填了，小美存的不能蓋掉，畫面換成房主填的
     state["member_payments"]["m-2"] = {"bankCode": "013", "account": "99999999"}
-    acct_section.get_by_role("button", name="儲存").click()
-    expect(acct_section.get_by_text("內容已變更，請重新確認")).to_be_visible()
-    expect(acct_section.get_by_label("帳號")).to_have_value("99999999")
-    acct_section.get_by_label("銀行代碼").fill("822")
-    acct_section.get_by_label("帳號").fill("9988776655")
-    acct_section.get_by_role("button", name="儲存").click()
+    account_dialog.get_by_role("button", name="儲存").click()
+    expect(account_dialog.get_by_text("內容已變更，請重新確認")).to_be_visible()
+    expect(account_dialog.get_by_label("帳號", exact=True)).to_have_value("99999999")
+    # 儲存已寫入伺服器但回應中斷，再按一次儲存應當成已儲存
+    dropped = {"save": True, "clear": True}
+
+    def drop_after_save(route):
+        if route.request.method == "PUT" and route.request.url.endswith("/account"):
+            body = json.loads(route.request.post_data)
+            if body["payment"] is not None and dropped["save"]:
+                dropped["save"] = False
+                state["member_payments"]["m-2"] = body["payment"]
+                route.abort()
+                return
+            if body["payment"] is None and dropped["clear"]:
+                dropped["clear"] = False
+                state["member_payments"]["m-2"] = None
+                route.abort()
+                return
+        route.fallback()
+
+    friend_ctx.route("**/api/**", drop_after_save)
+    account_dialog.get_by_label("銀行代碼").fill("822")
+    account_dialog.get_by_label("帳號", exact=True).fill("9988776655")
+    account_dialog.get_by_role("button", name="儲存").click()
+    expect(account_dialog.get_by_text("連不上網路")).to_be_visible()
+    account_dialog.get_by_role("button", name="儲存").click()
     expect(friend.get_by_text("已儲存")).to_be_visible()
+    expect(account_dialog).to_have_count(0)
     assert state["member_payments"]["m-2"] == {"bankCode": "822", "account": "9988776655"}
+    # 清除成功但回應中斷，再按一次清除應當成已清除
+    friend.wait_for_timeout(1900)
+    open_account(friend)
+    account_dialog.get_by_role("button", name="清除").click()
+    expect(account_dialog.get_by_text("連不上網路")).to_be_visible()
+    account_dialog.get_by_role("button", name="清除").click()
+    expect(friend.get_by_text("已清除")).to_be_visible()
+    expect(account_dialog).to_have_count(0)
+    assert state["member_payments"]["m-2"] is None
+    friend_ctx.unroute("**/api/**", drop_after_save)
+    # 還原小美帳號，供後續關閉房間後檢查
+    state["member_payments"]["m-2"] = {"bankCode": "822", "account": "9988776655"}
 
     # 小美從車票按「付款」，帶入剩餘 500，改填 700 後變多付
     my_ticket.get_by_role("button", name="付款").click()
@@ -2442,13 +2688,41 @@ def run_trip_payments_flow(browser) -> None:
     friend.wait_for_timeout(200)
     assert max(friend.evaluate(off)) < 1, friend.evaluate(off)
 
-    # 管理員關閉房間後，只能複製帳號，不能再付款或新增
+    # 管理員關閉房間後，只能複製帳號，不能再付款或新增；「⋯」的收款帳號只能看和複製
     state["status"] = "closed"
     friend.reload(wait_until="networkidle")
     expect(friend.get_by_text("房間已關閉")).to_be_visible()
     expect(friend.get_by_role("button", name="付款")).to_have_count(0)
     expect(friend.get_by_role("button", name="新增")).to_have_count(0)
     expect(friend.get_by_role("button", name="複製帳號")).to_be_visible()
+    open_account(friend)
+    closed_dialog = friend.get_by_role("dialog")
+    expect(closed_dialog.get_by_role("button", name="複製銀行代碼")).to_contain_text("822")
+    expect(closed_dialog.get_by_role("button", name="複製帳號")).to_contain_text("9988776655")
+    expect(closed_dialog.locator("input")).to_have_count(0)
+    expect(closed_dialog.get_by_role("button", name="儲存")).to_have_count(0)
+    expect(closed_dialog.get_by_role("button", name="清除")).to_have_count(0)
+    expect(closed_dialog.get_by_role("button", name="收款人")).to_have_count(0)
+    maybe_shot(friend, "trip-closed-account.png")
+    closed_dialog.get_by_role("button", name="關閉").click()
+    # 本人沒填時也留著「⋯ → 收款帳號」，顯示未填
+    state["member_payments"]["m-2"] = None
+    friend.reload(wait_until="networkidle")
+    open_account(friend)
+    expect(closed_dialog.get_by_text("未填")).to_be_visible()
+    expect(closed_dialog.locator("input")).to_have_count(0)
+    closed_dialog.get_by_role("button", name="關閉").click()
+    # 房主在關閉後可以換人看帳號和複製
+    owner.reload(wait_until="networkidle")
+    expect(owner.get_by_text("房間已關閉")).to_be_visible()
+    open_account(owner)
+    expect(owner_dialog.get_by_role("button", name="複製帳號")).to_contain_text("00001111222233334444")
+    owner_dialog.get_by_role("button", name="收款人 阿義").click()
+    owner_dialog.get_by_role("radio", name="小美").click()
+    expect(owner_dialog.get_by_text("未填")).to_be_visible()
+    expect(owner_dialog.locator("input")).to_have_count(0)
+    expect(owner_dialog.get_by_role("button", name="儲存")).to_have_count(0)
+    owner_dialog.get_by_role("button", name="關閉").click()
 
     friend_ctx.close()
     owner_ctx.close()

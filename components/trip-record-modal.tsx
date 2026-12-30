@@ -103,7 +103,7 @@ interface TripRecordOptions {
   ownerKey: string | null;
   isNew: boolean;
   /** 新增時斷線，不知道存進去沒有。 */
-  unsureMessage: string;
+  unsureMessage?: string;
   /** 別人剛改過，把表單換成最新的內容。這筆已經不在就回傳要顯示的文字。 */
   showLatest: (trip: PublicTripDto) => string | void;
   onBusyChange: (busy: boolean) => void;
@@ -111,7 +111,15 @@ interface TripRecordOptions {
   onRefresh: () => Promise<void>;
 }
 
-/** 儲存和刪除一筆花費或付款紀錄的流程。 */
+type RunOptions = {
+  /** 成功後的通知文字。不傳就照 save／delete 預設。 */
+  toast?: string;
+  onSaved?: () => void;
+  /** 衝突但伺服器上已經是要存的內容，就當作已儲存。 */
+  isAlreadySaved?: (trip: PublicTripDto) => boolean;
+};
+
+/** 儲存和刪除旅行花費、付款紀錄或收款帳號的流程。 */
 export function useTripRecord({
   code,
   ownerKey,
@@ -127,15 +135,15 @@ export function useTripRecord({
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [confirming, setConfirming] = useState(false);
 
-  const loadLatest = async (): Promise<string> => {
-    const res = await fetchRoom(code, null, ownerKey);
-    if (!res.ok) {
-      return res.message;
-    }
-    return (res.data.trip && showLatest(res.data.trip)) || "內容已變更，請重新確認";
+  const finish = async (kind: "save" | "delete", options?: RunOptions) => {
+    options?.onSaved?.();
+    await onRefresh();
+    onBusyChange(false);
+    showToast(options?.toast ?? (kind === "save" ? "已儲存" : "已刪除"));
+    onClose();
   };
 
-  const run = async (kind: "save" | "delete", action: () => Promise<ApiResult<unknown>>) => {
+  const run = async (kind: "save" | "delete", action: () => Promise<ApiResult<unknown>>, options?: RunOptions) => {
     if (busy) {
       return;
     }
@@ -144,15 +152,15 @@ export function useTripRecord({
     setError(null);
     const res = await action();
     if (res.ok) {
-      await onRefresh();
-      onBusyChange(false);
-      showToast(kind === "save" ? "已儲存" : "已刪除");
-      onClose();
-      return;
+      return finish(kind, options);
     }
     if (res.error === "conflict") {
-      setError(await loadLatest());
-    } else if (isNew && (res.error === "network_error" || res.error === "internal_error")) {
+      const latest = await fetchRoom(code, null, ownerKey);
+      if (latest.ok && latest.data.trip && options?.isAlreadySaved?.(latest.data.trip)) {
+        return finish(kind, options);
+      }
+      setError(!latest.ok ? latest.message : (latest.data.trip && showLatest(latest.data.trip)) || "內容已變更，請重新確認");
+    } else if (isNew && unsureMessage && (res.error === "network_error" || res.error === "internal_error")) {
       // 可能已經存進去，只是沒收到結果，直接再存會多一筆
       setError(unsureMessage);
     } else {

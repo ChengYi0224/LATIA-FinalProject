@@ -29,8 +29,20 @@ if (typeof document !== "undefined") {
 /** 和剛才那顆按鈕至少隔這麼遠，手指稍微偏掉也不會按到。 */
 const SAFE_GAP = 16;
 
-/** 確認視窗剛打開的這段時間，連按的第二下會點到遮罩，不能把視窗關掉。 */
+/** 剛打開的這段時間，連按的第二下會點到新出現的地方，先不處理。 */
 const DOUBLE_TAP_MS = 400;
+
+/** 記錄打開的時間，用來擋掉剛展開時的連按；鍵盤操作（detail === 0）不擋。 */
+export function useDoubleTapGuard(active: boolean) {
+  const openedAtRef = useRef(0);
+  useLayoutEffect(() => {
+    if (active) {
+      openedAtRef.current = performance.now();
+    }
+  }, [active]);
+  return (event: { detail: number }) =>
+    active && event.detail > 0 && performance.now() - openedAtRef.current < DOUBLE_TAP_MS;
+}
 
 /** 確認視窗放哪裡，按鈕才不會疊在剛才按的那顆上。預設在底部，會疊到就往上移。 */
 function findSafePlace(sheet: HTMLElement, actions: HTMLElement): "bottom" | "center" | "top" {
@@ -85,11 +97,11 @@ export function Modal({
   const scrimRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
-  const openedAtRef = useRef(0);
+  const isTooSoon = useDoubleTapGuard(open && confirm);
 
   // onClose 每次重畫都是新的；放進相依會讓下面的 focus 重跑，搶走輸入框焦點
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !event.defaultPrevented) {
       onClose();
     }
   });
@@ -112,7 +124,6 @@ export function Modal({
 
   // 畫出來之前就要決定位置，不然會看到它跳一下
   useLayoutEffect(() => {
-    openedAtRef.current = performance.now();
     if (open && confirm && scrimRef.current && sheetRef.current && actionsRef.current) {
       scrimRef.current.dataset.place = findSafePlace(sheetRef.current, actionsRef.current);
     }
@@ -128,8 +139,7 @@ export function Modal({
       ref={scrimRef}
       className="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-[2px]"
       onClick={(event) => {
-        const tooSoon = confirm && performance.now() - openedAtRef.current < DOUBLE_TAP_MS;
-        if (event.target === event.currentTarget && !tooSoon) {
+        if (event.target === event.currentTarget && !isTooSoon(event)) {
           onClose();
         }
       }}
