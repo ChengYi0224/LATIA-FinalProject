@@ -991,8 +991,10 @@ def run_edit_conflict_flow(browser) -> None:
     page.reload()
     expect(replaced).to_be_visible(timeout=10000)
 
-    page.get_by_role("button", name="上一頁").click()
-    page.get_by_role("button", name="上一頁").click()
+    # 換完頁才按下一次，不然電腦忙的時候兩下只算一次
+    for heading in ("分帳", "名單"):
+        page.get_by_role("button", name="上一頁").click()
+        expect(page.get_by_role("heading", name=heading)).to_be_visible()
     page.get_by_role("button", name="移除 丙").click()
     next_step.click()
     expect(page.get_by_role("button", name="冰淇淋")).to_be_visible()
@@ -1053,16 +1055,19 @@ def run_vote_offline_flow(browser) -> None:
 
 
 def open_payment_step(page) -> None:
-    page.goto(f"{BASE_URL}/new?step=bill-items")
+    # 等畫面準備好、每一步換完頁才往下填，電腦忙的時候才不會漏掉
+    page.goto(f"{BASE_URL}/new?step=bill-items", wait_until="networkidle")
     page.locator("#bill-room-name").fill("火鍋聚餐")
     page.get_by_label("品項名稱").fill("鍋底")
     page.get_by_label("品項價格").fill("100")
     page.get_by_role("button", name="下一步").click()
+    expect(page.get_by_role("heading", name="名單")).to_be_visible()
     for name in ("甲", "乙"):
         page.get_by_label("新增名字").fill(name)
         page.get_by_role("button", name="新增").click()
-    page.get_by_role("button", name="下一步").click()
-    page.get_by_role("button", name="下一步").click()
+    for heading in ("分帳", "確認明細"):
+        page.get_by_role("button", name="下一步").click()
+        expect(page.get_by_role("heading", name=heading)).to_be_visible()
     page.get_by_role("switch", name="付款資訊").click()
     # 展開動畫的第一格高度是 0，這時改寫銀行代碼會變成空白。先點得到欄位才往下填
     page.get_by_label("銀行代碼", exact=True).click()
