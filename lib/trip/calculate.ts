@@ -7,12 +7,23 @@ export interface TripItemInput {
   shares: ReadonlyArray<{ memberId: string; weight: number }>;
 }
 
+export interface TripPaymentInput {
+  id: string;
+  fromMemberId: string;
+  toMemberId: string;
+  amount: number;
+}
+
 export interface TripMemberTotal {
-  /** 先幫大家墊了多少。 */
+  /** 先幫大家墊的花費總額。 */
   paid: number;
-  /** 自己要負擔多少，整數元。 */
+  /** 自己要負擔的花費，整數元。 */
   share: number;
-  /** paid - share。正的是別人要給他，負的是他要給別人。 */
+  /** 已經付給別人的付款紀錄總額。 */
+  sent: number;
+  /** 已經收到別人付的付款紀錄總額。 */
+  received: number;
+  /** paid - share + sent - received。正的是別人要給他，負的是他要給別人。 */
   balance: number;
 }
 
@@ -97,14 +108,17 @@ function settle(
   return transfers;
 }
 
-/** 算旅行房間每個人墊了多少、要負擔多少，以及最後誰給誰多少。 */
+/** 算旅行房間每個人墊了多少、要負擔多少、已付已收多少，以及最後還差誰給誰多少。 */
 export function calculateTrip(
   memberIds: ReadonlyArray<string>,
   items: ReadonlyArray<TripItemInput>,
+  payments: ReadonlyArray<TripPaymentInput> = [],
 ): TripCalculationResult {
   const bill = calculateBill({ memberIds, payerMemberId: null, items, serviceFeePct: 0 });
 
   const paid = new Map(memberIds.map((id) => [id, 0]));
+  const sent = new Map(memberIds.map((id) => [id, 0]));
+  const received = new Map(memberIds.map((id) => [id, 0]));
   const exact = new Map<string, Fraction>(
     memberIds.map((id) => [id, { num: ZERO, den: ONE }]),
   );
@@ -126,13 +140,35 @@ export function calculateTrip(
     }
   });
 
+  for (const payment of payments) {
+    const prevSent = sent.get(payment.fromMemberId);
+    const prevReceived = received.get(payment.toMemberId);
+    if (prevSent === undefined || prevReceived === undefined) {
+      throw new Error(`Unknown member in payment ${payment.id}`);
+    }
+    if (payment.fromMemberId === payment.toMemberId) {
+      throw new Error(`Payment ${payment.id} must be between different members`);
+    }
+    if (!Number.isSafeInteger(payment.amount) || payment.amount <= 0) {
+      throw new Error(`Invalid payment amount in payment ${payment.id}`);
+    }
+    sent.set(payment.fromMemberId, prevSent + payment.amount);
+    received.set(payment.toMemberId, prevReceived + payment.amount);
+  }
+
   const shares = roundShares(memberIds, exact, bill.total);
   const memberTotals: Record<string, TripMemberTotal> = {};
   for (const id of memberIds) {
+    const memberPaid = paid.get(id)!;
+    const memberShare = shares.get(id)!;
+    const memberSent = sent.get(id)!;
+    const memberReceived = received.get(id)!;
     memberTotals[id] = {
-      paid: paid.get(id)!,
-      share: shares.get(id)!,
-      balance: paid.get(id)! - shares.get(id)!,
+      paid: memberPaid,
+      share: memberShare,
+      sent: memberSent,
+      received: memberReceived,
+      balance: memberPaid - memberShare + memberSent - memberReceived,
     };
   }
 

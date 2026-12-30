@@ -163,6 +163,12 @@ npm run test:e2e
 $env:BASE_URL="http://127.0.0.1:3000"; npm run test:e2e
 ```
 
+只跑旅行的流程：
+
+```powershell
+$env:E2E_ONLY="trip"; npm run test:e2e
+```
+
 ### 資料庫 SQL 測試
 
 `supabase/tests/` 放的是資料表限制、RLS 權限與資料庫函式的 SQL 測試檔。將檔案整段貼到 Supabase 的 SQL Editor 執行，結尾出現 `PASS` 開頭的訊息代表通過。測試結束會自動透過例外還原，不會留下測試資料。

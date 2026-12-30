@@ -83,10 +83,12 @@ def wait_for_server(url: str, timeout_sec: float = 45.0) -> None:
 
 
 def launch_browser(p):
-    try:
-        return p.chromium.launch()
-    except Exception:
-        return p.chromium.launch(channel="chrome")
+    for channel in (None, "chrome", "msedge"):
+        try:
+            return p.chromium.launch() if channel is None else p.chromium.launch(channel=channel)
+        except Exception:
+            continue
+    raise RuntimeError("No Chromium browser available")
 
 
 def install_mock_routes(page, captured_payloads: list):
@@ -1728,43 +1730,171 @@ def run_first_visit_flow(browser) -> None:
 
 
 def make_trip_api():
-    """假的旅行房間：記住花費，照平分算金額，畫面才能一路操作下去。"""
+    """假的旅行房間：記住花費、付款紀錄與收款帳號，照餘額算結算。"""
     names = ["阿義", "小華", "小美"]
-    state = {"status": "open", "items": [], "requests": []}
+    state = {
+        "status": "open",
+        "items": [],
+        "payments": [],
+        "member_payments": {f"m-{i}": None for i in range(len(names))},
+        "requests": [],
+    }
 
-    def trip():
-        members = [{"id": f"m-{i}", "name": name, "paid": 0, "share": 0} for i, name in enumerate(names)]
+    def trip(is_owner: bool):
+        members = [
+            {
+                "id": f"m-{i}",
+                "name": name,
+                "paid": 0,
+                "share": 0,
+                "sent": 0,
+                "received": 0,
+                "payment": state["member_payments"][f"m-{i}"],
+            }
+            for i, name in enumerate(names)
+        ]
+        by_id = {m["id"]: m for m in members}
         items = []
         for item in state["items"]:
             count = sum(item["weights"].values())
             shares = {k: item["price"] * w / count for k, w in item["weights"].items()}
-            items.append({"id": item["id"], "name": item["name"], "price": item["price"],
-                          "payerMemberId": item["payerId"], "editorMemberId": item["editorId"],
-                          "revision": item["revision"], "splitMode": item["splitMode"],
-                          "shares": shares, "weights": item["weights"]})
+            items.append({
+                "id": item["id"],
+                "name": item["name"],
+                "price": item["price"],
+                "payerMemberId": item["payerId"],
+                "editorMemberId": item["editorId"],
+                "revision": item["revision"],
+                "splitMode": item["splitMode"],
+                "shares": shares,
+                "weights": item["weights"],
+            })
             for member in members:
                 member["share"] += shares[member["id"]]
                 member["paid"] += item["price"] if item["payerId"] == member["id"] else 0
+        for p in state["payments"]:
+            by_id[p["fromMemberId"]]["sent"] += p["amount"]
+            by_id[p["toMemberId"]]["received"] += p["amount"]
         for member in members:
-            member["balance"] = member["paid"] - member["share"]
-        # 測試資料只會有一個人該收錢
-        top = max(members, key=lambda m: m["balance"])
-        transfers = [{"fromMemberId": m["id"], "toMemberId": top["id"], "amount": -m["balance"]}
-                     for m in members if m["balance"] < 0]
-        return {"members": members, "items": items, "transfers": transfers,
-                "total": sum(item["price"] for item in items)}
+            member["balance"] = member["paid"] - member["share"] + member["sent"] - member["received"]
+        creditors = sorted(
+            [{"id": m["id"], "left": m["balance"]} for m in members if m["balance"] > 0],
+            key=lambda x: -x["left"],
+        )
+        debtors = sorted(
+            [{"id": m["id"], "left": -m["balance"]} for m in members if m["balance"] < 0],
+            key=lambda x: -x["left"],
+        )
+        transfers = []
+        c = 0
+        for debtor in debtors:
+            while debtor["left"] > 0 and c < len(creditors):
+                creditor = creditors[c]
+                amount = min(debtor["left"], creditor["left"])
+                transfers.append({
+                    "fromMemberId": debtor["id"],
+                    "toMemberId": creditor["id"],
+                    "amount": amount,
+                })
+                debtor["left"] -= amount
+                creditor["left"] -= amount
+                if creditor["left"] == 0:
+                    c += 1
+        payments = [
+            {
+                "id": p["id"],
+                "fromMemberId": p["fromMemberId"],
+                "toMemberId": p["toMemberId"],
+                "amount": p["amount"],
+                "editorMemberId": p["editorMemberId"],
+                "revision": p["revision"],
+            }
+            for p in state["payments"]
+        ]
+        return {
+            "isOwner": is_owner,
+            "members": members,
+            "items": items,
+            "payments": payments,
+            "transfers": transfers,
+            "total": sum(item["price"] for item in items),
+        }
 
     def handle(route):
         req = route.request
         path, _, query = req.url.partition("?")
+        params = dict(part.split("=", 1) for part in query.split("&") if "=" in part)
         body = json.loads(req.post_data) if req.post_data else None
+        is_owner = req.headers.get("x-owner-key") == "owner"
         room = {"code": "TRPAAA", "name": "花蓮三天兩夜", "type": "trip", "status": state["status"]}
         if req.method == "GET":
-            route.fulfill(json={"room": room, "questions": [], "trip": trip()})
+            route.fulfill(json={"room": room, "questions": [], "trip": trip(is_owner)})
             return
         state["requests"].append((req.method, path.split("/api")[1], body))
         if path.endswith("/api/rooms"):
             route.fulfill(status=201, json={"room": room, "ownerKey": "owner"})
+            return
+        if state["status"] != "open":
+            route.fulfill(status=409, json={"error": "room_closed"})
+            return
+        if path.endswith("/account"):
+            member_id = path.rsplit("/members/", 1)[1].split("/", 1)[0]
+            actor_id = body.get("actorId")
+            if not is_owner and actor_id != member_id:
+                route.fulfill(status=403, json={"error": "forbidden"})
+                return
+            if state["member_payments"][member_id] != body["previous"]:
+                route.fulfill(status=409, json={"error": "conflict"})
+                return
+            state["member_payments"][member_id] = body["payment"]
+            route.fulfill(json={"id": member_id})
+            return
+        if "/payments" in path:
+            if req.method == "POST":
+                editor_id = body.get("editorId")
+                if not is_owner and editor_id != body["fromMemberId"]:
+                    route.fulfill(status=403, json={"error": "forbidden"})
+                    return
+                pay_id = f"p-{len(state['requests'])}"
+                state["payments"].append({
+                    "id": pay_id,
+                    "fromMemberId": body["fromMemberId"],
+                    "toMemberId": body["toMemberId"],
+                    "amount": body["amount"],
+                    "editorMemberId": editor_id,
+                    "revision": 1,
+                })
+                route.fulfill(status=201, json={"id": pay_id})
+                return
+            pay_id = path.rsplit("/", 1)[1]
+            index = next((i for i, p in enumerate(state["payments"]) if p["id"] == pay_id), None)
+            if index is None:
+                route.fulfill(status=404, json={"error": "payment_not_found"})
+                return
+            existing = state["payments"][index]
+            actor_id = params.get("actorId") if req.method == "DELETE" else body.get("editorId")
+            revision = int(params["revision"])
+            if revision != existing["revision"]:
+                route.fulfill(status=409, json={"error": "conflict"})
+                return
+            if not is_owner and actor_id not in (existing["fromMemberId"], existing["toMemberId"]):
+                route.fulfill(status=403, json={"error": "forbidden"})
+                return
+            if req.method == "PUT":
+                if not is_owner and actor_id not in (body["fromMemberId"], body["toMemberId"]):
+                    route.fulfill(status=403, json={"error": "forbidden"})
+                    return
+                state["payments"][index] = {
+                    **existing,
+                    "fromMemberId": body["fromMemberId"],
+                    "toMemberId": body["toMemberId"],
+                    "amount": body["amount"],
+                    "editorMemberId": actor_id,
+                    "revision": revision + 1,
+                }
+            else:
+                state["payments"].pop(index)
+            route.fulfill(json={"id": pay_id})
             return
         if req.method == "POST":
             item_id = f"i-{len(state['requests'])}"
@@ -1776,7 +1906,7 @@ def make_trip_api():
         if index is None:
             route.fulfill(status=404, json={"error": "item_not_found"})
             return
-        revision = int(query.removeprefix("revision="))
+        revision = int(params["revision"])
         if revision != state["items"][index]["revision"]:
             route.fulfill(status=409, json={"error": "conflict"})
             return
@@ -1821,7 +1951,9 @@ def run_trip_new_flow(browser) -> None:
         "members": [{"name": "阿義"}, {"name": "小華"}, {"name": "小美"}]}), state["requests"]
     assert len(state["requests"]) == 1, state["requests"]
 
-    # 大家用同一頁，沒有房主頁面
+    # 房主金鑰已存在手機，但分享頁和最近的房間都沒有「房主頁面」
+    assert page.evaluate("localStorage.getItem('signal:owner-key:TRPAAA')") == "owner"
+    assert page.evaluate("localStorage.getItem('signal:room-type:TRPAAA')") == "trip"
     expect(page.get_by_role("link", name="前往房間")).to_be_visible()
     expect(page.get_by_role("link", name="房主頁面")).to_have_count(0)
     expect(page.get_by_role("button", name="複製房主連結")).to_have_count(0)
@@ -1950,6 +2082,7 @@ def run_trip_flow(browser) -> None:
     expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text("小美→阿義")
     expect(rows.last).to_contain_text("小華→阿義")
+    expect(friend.get_by_label("名單")).to_contain_text("先付")
     assert_aligned(friend)
     maybe_shot(friend, "trip-settle.png")
     # 重新整理還在結算，手機返回鍵和上一頁都回到花費
@@ -2072,6 +2205,256 @@ def run_trip_flow(browser) -> None:
     print("PASS: trip flow")
 
 
+def assert_no_hscroll(page, label: str) -> None:
+    overflow = page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert overflow <= 0, f"{label} 有橫向捲軸（超出 {overflow}px）"
+
+
+def run_trip_payments_flow(browser) -> None:
+    """旅行付款紀錄與收款帳號：房主辨識、帳號複製、代填、多付反轉、併發衝突、刪除確認與 360px。"""
+    state, handle = make_trip_api()
+    owner_ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    owner_ctx.route("**/api/**", handle)
+    owner = owner_ctx.new_page()
+
+    # 建房後手機存下房主金鑰，但最近房間不出現房主頁面按鈕
+    owner.goto(f"{BASE_URL}/new?step=trip", wait_until="networkidle")
+    owner.get_by_label("房間名稱").fill("花蓮三天兩夜")
+    for name in ("阿義", "小華", "小美"):
+        owner.get_by_label("新增名字").fill(name)
+        owner.get_by_label("新增名字").press("Enter")
+    owner.get_by_role("button", name="儲存").click()
+    owner.wait_for_url("**/new?step=share&code=TRPAAA")
+    owner.goto(BASE_URL, wait_until="networkidle")
+    owner.get_by_role("textbox").first.focus()
+    expect(owner.get_by_text("TRPAAA")).to_be_visible()
+    expect(owner.get_by_text("房主頁面")).to_have_count(0)
+
+    # 還沒花費時，從「⋯ → 結算」進結算頁先記一筆公費
+    owner.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+    owner.get_by_role("radio", name="阿義").click()
+    expect(owner.get_by_text("沒有花費")).to_be_visible()
+    owner.get_by_role("button", name="更多").click()
+    owner.get_by_role("menuitem", name="結算").click()
+    expect(owner.get_by_role("heading", name="結算")).to_be_visible()
+    expect(owner.get_by_text("沒有付款紀錄")).to_be_visible()
+
+    # 房主代記公費（小美 → 阿義 500），回花費頁無花費也要顯示結算
+    owner.get_by_role("button", name="新增").click()
+    owner_dialog = owner.get_by_role("dialog")
+    owner_dialog.get_by_label("金額").fill("500")
+    owner_dialog.get_by_role("button", name="付款人 阿義").click()
+    assert_aligned(owner)
+    owner_dialog.get_by_role("radio", name="小美").click()
+    owner_dialog.get_by_role("button", name="收款人 小華").click()
+    assert_aligned(owner)
+    owner_dialog.get_by_role("radio", name="阿義").click()
+    owner_dialog.get_by_role("button", name="儲存").click()
+    expect(owner_dialog).to_have_count(0)
+    expect(owner.get_by_label("結算").locator(".ticket-row")).to_contain_text("阿義→小美")
+    owner.get_by_role("button", name="上一頁").click()
+    expect(owner.get_by_text("沒有花費")).to_be_visible()
+    expect(owner.get_by_role("button", name="結算")).to_be_visible()
+    owner.wait_for_timeout(1900)
+    maybe_shot(owner, "trip-prepaid-no-items.png")
+
+    # 房主填自己的帳號，並代填小華的 20 碼長帳號
+    owner.get_by_role("button", name="結算").click()
+    owner.get_by_role("button", name="收款帳號").click()
+    owner.get_by_label("成員收款帳號").get_by_role("button", name="阿義").click()
+    owner_dialog.get_by_label("銀行代碼").fill("812")
+    owner_dialog.get_by_label("帳號").fill("0123456789")
+    owner_dialog.get_by_role("button", name="儲存").click()
+    expect(owner_dialog).to_have_count(0)
+    owner.get_by_label("成員收款帳號").get_by_role("button", name="小華").click()
+    owner_dialog.get_by_label("銀行代碼").fill("013")
+    # 填到一半按返回鍵只關視窗，不離開結算頁
+    owner.go_back()
+    expect(owner_dialog).to_have_count(0)
+    expect(owner.get_by_role("heading", name="結算")).to_be_visible()
+    owner.get_by_label("成員收款帳號").get_by_role("button", name="小華").click()
+    owner_dialog.get_by_label("銀行代碼").fill("013")
+    owner_dialog.get_by_label("帳號").fill("00001111222233334444")
+    owner_dialog.get_by_role("button", name="儲存").click()
+    expect(owner_dialog).to_have_count(0)
+    assert_aligned(owner)
+    owner.wait_for_timeout(1900)
+    maybe_shot(owner, "trip-owner-accounts.png")
+    # 代填別人的不會記進房主自己手機的常用帳號
+    saved = owner.evaluate("JSON.parse(localStorage.getItem('signal:payments') || '[]')")
+    assert saved == [{"bankCode": "812", "account": "0123456789"}], saved
+
+    # 新增一筆花費（阿義先付 3000 三人平分）：扣掉小美先付 500，只剩 500
+    state["items"].append({
+        "id": "i-1",
+        "name": "民宿",
+        "price": 3000,
+        "payerId": "m-0",
+        "editorId": "m-0",
+        "revision": 1,
+        "splitMode": "equal",
+        "weights": {"m-0": 1, "m-1": 1, "m-2": 1},
+    })
+
+    # 朋友（小美，360px 寬）看結算車票：自己要付的車票裡直接顯示收款帳號和「付款」按鈕
+    friend_ctx = browser.new_context(viewport={"width": 360, "height": 740})
+    friend_ctx.route("**/api/**", handle)
+    friend = friend_ctx.new_page()
+    friend.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+    friend.evaluate(
+        "localStorage.setItem('signal:payments', JSON.stringify([{bankCode:'822',account:'9988776655'}]))"
+    )
+    friend.get_by_role("radio", name="小美").click()
+    friend.get_by_role("button", name="結算").click()
+    my_ticket = friend.get_by_label("結算").locator(".ticket-row").first
+    expect(my_ticket).to_contain_text("小美→阿義")
+    expect(my_ticket).to_contain_text("500")
+    expect(my_ticket.get_by_role("button", name="複製銀行代碼")).to_contain_text("812")
+    expect(my_ticket.get_by_role("button", name="複製帳號")).to_contain_text("0123456789")
+    # 複製按鈕維持標準高度 48px
+    assert abs(my_ticket.get_by_role("button", name="複製帳號").bounding_box()["height"] - 48) <= 1
+    assert_aligned(friend)
+    assert_no_hscroll(friend, "小美結算頁")
+    maybe_shot(friend, "trip-settle-account-in-ticket.png")
+
+    # 小美按「收款帳號」會自動帶入上次用過的 822 / 9988776655
+    acct_section = friend.get_by_label("收款帳號")
+    acct_section.get_by_role("button", name="收款帳號").click()
+    expect(acct_section.get_by_label("銀行代碼")).to_have_value("822")
+    expect(acct_section.get_by_label("帳號")).to_have_value("9988776655")
+    # 小美還沒存，房主先代填了，小美存的不能蓋掉，畫面換成房主填的
+    state["member_payments"]["m-2"] = {"bankCode": "013", "account": "99999999"}
+    acct_section.get_by_role("button", name="儲存").click()
+    expect(acct_section.get_by_text("內容已變更，請重新確認")).to_be_visible()
+    expect(acct_section.get_by_label("帳號")).to_have_value("99999999")
+    acct_section.get_by_label("銀行代碼").fill("822")
+    acct_section.get_by_label("帳號").fill("9988776655")
+    acct_section.get_by_role("button", name="儲存").click()
+    expect(friend.get_by_text("已儲存")).to_be_visible()
+    assert state["member_payments"]["m-2"] == {"bankCode": "822", "account": "9988776655"}
+
+    # 小美從車票按「付款」，帶入剩餘 500，改填 700 後變多付
+    my_ticket.get_by_role("button", name="付款").click()
+    f_dialog = friend.get_by_role("dialog")
+    expect(f_dialog.get_by_label("金額")).to_have_value("500")
+    assert_no_hscroll(friend, "付款視窗")
+    friend.wait_for_timeout(1900)
+    maybe_shot(friend, "trip-payment-modal.png")
+    f_dialog.get_by_label("金額").fill("700")
+    f_dialog.get_by_role("button", name="儲存").click()
+    expect(f_dialog).to_have_count(0)
+    # 三人互相抵銷後：阿義還該收 800、小華欠 1,000、小美反轉成多付 200，所以小華→小美 200 排第一
+    expect(friend.get_by_label("結算").locator(".ticket-row").first).to_contain_text("小華→小美")
+    expect(friend.get_by_label("結算").locator(".ticket-row").first).to_contain_text("200")
+    expect(friend.get_by_label("結算").locator(".ticket-row").last).to_contain_text("小華→阿義")
+    expect(friend.get_by_label("結算").locator(".ticket-row").last).to_contain_text("800")
+    assert_no_hscroll(friend, "多付反轉結算頁")
+    maybe_shot(friend, "trip-payment-reversed.png")
+
+    # 兩個人同時改同一筆：阿義（收款人）先改 500 → 600，小美後改 900 被擋並換成 600
+    owner.reload(wait_until="networkidle")
+    owner.locator('[data-list][aria-label="付款紀錄"]').get_by_role("button").first.click()
+    friend.locator('[data-list][aria-label="付款紀錄"]').get_by_role("button").first.click()
+    owner_dialog.get_by_label("金額").fill("600")
+    owner_dialog.get_by_role("button", name="儲存").click()
+    expect(owner_dialog).to_have_count(0)
+    f_dialog.get_by_label("金額").fill("900")
+    f_dialog.get_by_role("button", name="儲存").click()
+    expect(f_dialog.get_by_text("內容已變更，請重新確認")).to_be_visible()
+    expect(f_dialog.get_by_label("金額")).to_have_value("600")
+
+    # 刪除付款確認：按鈕不疊到原本按鈕，取消後保留，確認後刪除
+    click_to_confirm(friend, f_dialog.get_by_role("button", name="刪除"))
+    expect(friend.get_by_role("dialog", name="刪除付款確認")).to_be_visible()
+    maybe_shot(friend, "trip-payment-delete.png")
+    f_dialog.get_by_role("button", name="取消").click()
+    expect(f_dialog.get_by_label("金額")).to_have_value("600")
+    f_dialog.get_by_role("button", name="刪除").click()
+    f_dialog.get_by_role("button", name="刪除").click()
+    expect(f_dialog).to_have_count(0)
+
+    # 收款人被房主換掉時，原本的收款人拿舊內容來存，要看到最新的，不是沒有權限
+    friend.get_by_role("button", name="付款", exact=True).click()
+    f_dialog.get_by_label("金額").fill("300")
+    f_dialog.get_by_role("button", name="儲存").click()
+    expect(f_dialog).to_have_count(0)
+    friend.locator('[data-list][aria-label="付款紀錄"]').get_by_role("button").last.click()
+    state["payments"][-1].update(fromMemberId="m-1", toMemberId="m-0", amount=350, revision=2)
+    f_dialog.get_by_label("金額").fill("400")
+    f_dialog.get_by_role("button", name="儲存").click()
+    expect(f_dialog.get_by_text("內容已變更，請重新確認")).to_be_visible()
+    expect(f_dialog.get_by_label("金額")).to_have_value("350")
+    f_dialog.get_by_role("button", name="關閉").click() if f_dialog.get_by_role(
+        "button", name="關閉"
+    ).count() else friend.keyboard.press("Escape")
+    expect(f_dialog).to_have_count(0)
+    state["payments"].pop()
+    friend.reload(wait_until="networkidle")
+
+    # 儲存中按返回鍵，視窗要留著，失敗才有地方說
+    friend.get_by_role("button", name="新增").click()
+    f_dialog.get_by_label("金額").fill("50")
+    waiting = []
+    friend_ctx.route("**/payments", lambda route: waiting.append(route))
+    f_dialog.get_by_role("button", name="儲存").click()
+    expect(f_dialog.get_by_role("button", name="儲存中")).to_be_visible()
+    friend.go_back()
+    expect(f_dialog.get_by_role("button", name="儲存中")).to_be_visible()
+    waiting[0].abort()
+    expect(f_dialog.get_by_text("連線中斷，付款可能已儲存，請先確認清單")).to_be_visible()
+    friend_ctx.unroute("**/payments")
+
+    # 視窗開著時重新整理，之後按一次上一頁就回花費
+    friend.reload(wait_until="networkidle")
+    expect(f_dialog).to_have_count(0)
+    expect(friend.get_by_role("heading", name="結算")).to_be_visible()
+    friend.wait_for_timeout(300)
+    friend.get_by_role("button", name="上一頁").click()
+    expect(friend.get_by_role("heading", name="花蓮三天兩夜")).to_be_visible()
+    friend.get_by_role("button", name="結算").click()
+
+    # 沒填帳號的收款人：清掉阿義的帳號後，小美車票只看到金額和「付款」按鈕
+    state["member_payments"]["m-0"] = None
+    friend.reload(wait_until="networkidle")
+    my_ticket = friend.get_by_label("結算").locator(".ticket-row").first
+    expect(my_ticket.get_by_role("button", name="複製帳號")).to_have_count(0)
+    expect(my_ticket.get_by_role("button", name="付款")).to_be_visible()
+
+    # 阿義的帳號有 20 碼，360px 也不會有橫向捲軸
+    state["member_payments"]["m-0"] = {"bankCode": "013", "account": "00001111222233334444"}
+    friend.reload(wait_until="networkidle")
+    expect(friend.get_by_role("button", name="複製帳號")).to_contain_text("00001111222233334444")
+    assert_no_hscroll(friend, "20碼長帳號結算頁")
+
+    # 名字長到換行時，車票的缺口還在虛線的位置
+    off = """() => [...document.querySelectorAll('.ticket-row--split')].map((row) => {
+        const line = row.querySelector('.border-dashed').getBoundingClientRect().top;
+        return Math.abs(parseFloat(getComputedStyle(row).getPropertyValue('--notch-y'))
+            - (line - row.getBoundingClientRect().top));
+    })"""
+    assert friend.evaluate(off) and max(friend.evaluate(off)) < 1, friend.evaluate(off)
+    friend.evaluate("""() => {
+        const name = document.querySelector('.ticket-row--split [data-col="name"]');
+        name.style.minHeight = '90px';
+    }""")
+    friend.wait_for_timeout(200)
+    assert max(friend.evaluate(off)) < 1, friend.evaluate(off)
+
+    # 管理員關閉房間後，只能複製帳號，不能再付款或新增
+    state["status"] = "closed"
+    friend.reload(wait_until="networkidle")
+    expect(friend.get_by_text("房間已關閉")).to_be_visible()
+    expect(friend.get_by_role("button", name="付款")).to_have_count(0)
+    expect(friend.get_by_role("button", name="新增")).to_have_count(0)
+    expect(friend.get_by_role("button", name="複製帳號")).to_be_visible()
+
+    friend_ctx.close()
+    owner_ctx.close()
+    print("PASS: trip payments flow")
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -2086,6 +2469,11 @@ def main() -> int:
         with sync_playwright() as p:
             browser = launch_browser(p)
             try:
+                if os.environ.get("E2E_ONLY") == "trip":
+                    run_trip_new_flow(browser)
+                    run_trip_flow(browser)
+                    run_trip_payments_flow(browser)
+                    return 0
                 run_599_flow(browser)
                 run_100_flow(browser)
                 run_batch_items_flow(browser)
@@ -2107,6 +2495,7 @@ def main() -> int:
                 run_first_visit_flow(browser)
                 run_trip_new_flow(browser)
                 run_trip_flow(browser)
+                run_trip_payments_flow(browser)
             finally:
                 browser.close()
         return 0

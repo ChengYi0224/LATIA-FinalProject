@@ -19,6 +19,7 @@ import { keepLocalVotes } from "@/components/client/room-votes";
 import {
   getOrCreateVoteToken,
   pushRecentRoom,
+  readOwnerKey,
   readSelectedMember,
   saveSelectedMember,
 } from "@/components/client/storage";
@@ -75,6 +76,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
   const { showToast } = useToast();
 
   const [voteToken, setVoteToken] = useState<string | null>(null);
+  const [ownerKey, setOwnerKey] = useState<string | null>(null);
   const [state, setState] = useState<LoadState>(
     validCode ? { kind: "loading" } : { kind: "not_found" },
   );
@@ -107,7 +109,8 @@ export function RoomScreen({ code }: RoomScreenProps) {
       }
 
       const ticket = loadGuardRef.current.startLoad();
-      const res = await fetchRoom(normalizedCode, token);
+      const storedOwnerKey = readOwnerKey(normalizedCode);
+      const res = await fetchRoom(normalizedCode, token, storedOwnerKey);
       if (!loadGuardRef.current.finishLoad(ticket)) {
         return;
       }
@@ -189,6 +192,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
     }
     const timer = window.setTimeout(() => {
       setVoteToken(token);
+      setOwnerKey(readOwnerKey(normalizedCode));
       void loadRoom(token);
     }, 0);
     return () => {
@@ -496,6 +500,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
         room={room}
         trip={trip}
         member={tripMember}
+        ownerKey={ownerKey}
         settling={billView === "settle"}
         onOpenSettle={handleOpenSettle}
         onBack={handleBackToPicker}

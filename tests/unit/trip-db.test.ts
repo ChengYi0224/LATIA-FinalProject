@@ -89,10 +89,25 @@ describe("旅行房間資料層", () => {
     }
   });
 
-  it("一次讀出名單、先付的人和份數", async () => {
+  it("一次讀出名單（含收款帳號）、先付的人、份數和付款紀錄", async () => {
     const { rpc, db } = rpcClient({
       data: {
-        members: [{ id: "m-a", name: "A" }],
+        members: [
+          {
+            id: "m-a",
+            name: "A",
+            payment_bank_code: "812",
+            payment_account: "1234567890",
+          },
+          {
+            id: "m-b",
+            name: "B",
+            payment_bank_code: null,
+            payment_account: null,
+          },
+          // 資料庫還是舊的函式時，沒有收款帳號這兩欄
+          { id: "m-c", name: "C" },
+        ],
         items: [
           {
             id: "i-1",
@@ -102,7 +117,17 @@ describe("旅行房間資料層", () => {
             payer_member_id: "m-a",
             editor_member_id: "m-a",
             revision: 2,
-            weights: { "m-a": 1 },
+            weights: { "m-a": 1, "m-b": 1 },
+          },
+        ],
+        payments: [
+          {
+            id: "p-1",
+            from_member_id: "m-b",
+            to_member_id: "m-a",
+            amount: 5,
+            editor_member_id: "m-b",
+            revision: 1,
           },
         ],
       },
@@ -110,7 +135,11 @@ describe("旅行房間資料層", () => {
     expect(await db.getTripByRoom("r")).toEqual({
       ok: true,
       trip: {
-        members: [{ id: "m-a", name: "A" }],
+        members: [
+          { id: "m-a", name: "A", payment: { bankCode: "812", account: "1234567890" } },
+          { id: "m-b", name: "B", payment: null },
+          { id: "m-c", name: "C", payment: null },
+        ],
         items: [
           {
             id: "i-1",
@@ -120,7 +149,17 @@ describe("旅行房間資料層", () => {
             payerMemberId: "m-a",
             editorMemberId: "m-a",
             revision: 2,
-            weights: { "m-a": 1 },
+            weights: { "m-a": 1, "m-b": 1 },
+          },
+        ],
+        payments: [
+          {
+            id: "p-1",
+            fromMemberId: "m-b",
+            toMemberId: "m-a",
+            amount: 5,
+            editorMemberId: "m-b",
+            revision: 1,
           },
         ],
       },
@@ -128,6 +167,109 @@ describe("旅行房間資料層", () => {
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith("get_trip", { p_room_id: "r" });
   });
+
+  it("新增、修改、刪除付款紀錄與設定收款帳號", async () => {
+    const { rpc, db } = rpcClient({ data: { status: "ok", id: "p-1" } });
+    expect(
+      await db.saveTripPayment(
+        "r",
+        null,
+        { isOwner: false, memberId: "m-b" },
+        { fromMemberId: "m-b", toMemberId: "m-a", amount: 500 },
+      ),
+    ).toEqual({ ok: true, id: "p-1" });
+    expect(rpc).toHaveBeenLastCalledWith("save_trip_payment", {
+      p_room_id: "r",
+      p_payment_id: null,
+      p_revision: null,
+      p_is_owner: false,
+      p_actor_member_id: "m-b",
+      p_from_member_id: "m-b",
+      p_to_member_id: "m-a",
+      p_amount: 500,
+    });
+
+    await db.saveTripPayment(
+      "r",
+      { id: "p-1", revision: 2 },
+      { isOwner: true, memberId: null },
+      { fromMemberId: "m-b", toMemberId: "m-a", amount: 600 },
+    );
+    expect(rpc).toHaveBeenLastCalledWith("save_trip_payment", {
+      p_room_id: "r",
+      p_payment_id: "p-1",
+      p_revision: 2,
+      p_is_owner: true,
+      p_actor_member_id: null,
+      p_from_member_id: "m-b",
+      p_to_member_id: "m-a",
+      p_amount: 600,
+    });
+
+    await db.deleteTripPayment(
+      "r",
+      { id: "p-1", revision: 3 },
+      { isOwner: false, memberId: "m-a" },
+    );
+    expect(rpc).toHaveBeenLastCalledWith("delete_trip_payment", {
+      p_room_id: "r",
+      p_payment_id: "p-1",
+      p_revision: 3,
+      p_is_owner: false,
+      p_actor_member_id: "m-a",
+    });
+
+    await db.setTripMemberAccount(
+      "r",
+      "m-a",
+      { isOwner: true, memberId: null },
+      { bankCode: "812", account: "1234567890" },
+      null,
+    );
+    expect(rpc).toHaveBeenLastCalledWith("set_trip_member_account", {
+      p_room_id: "r",
+      p_member_id: "m-a",
+      p_is_owner: true,
+      p_actor_member_id: null,
+      p_bank_code: "812",
+      p_account: "1234567890",
+      p_previous_bank_code: null,
+      p_previous_account: null,
+    });
+
+    await db.setTripMemberAccount(
+      "r",
+      "m-a",
+      { isOwner: false, memberId: "m-a" },
+      null,
+      { bankCode: "812", account: "1234567890" },
+    );
+    expect(rpc).toHaveBeenLastCalledWith("set_trip_member_account", {
+      p_room_id: "r",
+      p_member_id: "m-a",
+      p_is_owner: false,
+      p_actor_member_id: "m-a",
+      p_bank_code: null,
+      p_account: null,
+      p_previous_bank_code: "812",
+      p_previous_account: "1234567890",
+    });
+  });
+
+  it.each(["forbidden", "payment_not_found", "too_many_payments"])(
+    "付款函式回 %s 時照原因回傳",
+    async (status) => {
+      const { db } = rpcClient({ data: { status } });
+      expect(
+        await db.saveTripPayment(
+          "r",
+          null,
+          { isOwner: false, memberId: "m-b" },
+          { fromMemberId: "m-b", toMemberId: "m-a", amount: 500 },
+        ),
+      ).toEqual({ ok: false, reason: status });
+    },
+  );
 
   it("不是旅行房間時回 not_found", async () => {
     const { db } = rpcClient({ data: null });

@@ -7,6 +7,7 @@ const ROOM_ID = "00000000-0000-0000-0000-000000000020";
 const M_A = "30000000-0000-0000-0000-000000000001";
 const M_B = "30000000-0000-0000-0000-000000000002";
 const I_1 = "40000000-0000-0000-0000-000000000001";
+const P_1 = "50000000-0000-0000-0000-000000000001";
 const OWNER_KEY = "owner-key-trip-room-secret";
 
 const state = vi.hoisted(() => ({
@@ -42,18 +43,37 @@ vi.mock("@/lib/db/trip", () => {
     getTripByRoom: vi.fn(async () => ({ ok: true, trip: state.trip })),
     saveTripItem: vi.fn(async (_room: string, item: { id: string } | null) => mutate(item?.id ?? I_1)),
     deleteTripItem: vi.fn(async (_room: string, item: { id: string }) => mutate(item.id)),
+    saveTripPayment: vi.fn(async (_room: string, payment: { id: string } | null) =>
+      mutate(payment?.id ?? P_1),
+    ),
+    deleteTripPayment: vi.fn(async (_room: string, payment: { id: string }) => mutate(payment.id)),
+    setTripMemberAccount: vi.fn(async (_room: string, memberId: string) => mutate(memberId)),
   };
 });
 
 import { DELETE as deleteItem, PUT as putItem } from "@/app/api/rooms/[code]/items/[id]/route";
 import { POST as postItem } from "@/app/api/rooms/[code]/items/route";
+import { PUT as putMemberAccount } from "@/app/api/rooms/[code]/members/[id]/account/route";
+import {
+  DELETE as deletePayment,
+  PUT as putPayment,
+} from "@/app/api/rooms/[code]/payments/[id]/route";
+import { POST as postPayment } from "@/app/api/rooms/[code]/payments/route";
 import { PATCH as patchMember } from "@/app/api/rooms/[code]/manage/members/[id]/route";
 import { POST as postClose } from "@/app/api/rooms/[code]/manage/close/route";
 import { GET as getManage } from "@/app/api/rooms/[code]/manage/route";
 import { GET as getRoom } from "@/app/api/rooms/[code]/route";
 import { POST as postRoom } from "@/app/api/rooms/route";
 import { closeRoom, createRoom, setMemberPaid, takeRoomQuota } from "@/lib/db/bill";
-import { createTripRoom, deleteTripItem, saveTripItem } from "@/lib/db/trip";
+import {
+  createTripRoom,
+  deleteTripItem,
+  deleteTripPayment,
+  getTripByRoom,
+  saveTripItem,
+  saveTripPayment,
+  setTripMemberAccount,
+} from "@/lib/db/trip";
 
 const BODY = {
   name: "晚餐",
@@ -97,8 +117,8 @@ beforeEach(() => {
   };
   state.trip = {
     members: [
-      { id: M_A, name: "阿義" },
-      { id: M_B, name: "小華" },
+      { id: M_A, name: "阿義", payment: null },
+      { id: M_B, name: "小華", payment: { bankCode: "812", account: "1234567890" } },
     ],
     items: [
       {
@@ -112,6 +132,7 @@ beforeEach(() => {
         weights: { [M_A]: 1, [M_B]: 1 },
       },
     ],
+    payments: [],
   };
 });
 
@@ -265,5 +286,285 @@ describe("旅行房間 API", () => {
     expect((await getManage(req("GET", undefined, owner), roomCtx)).status).toBe(404);
     expect(setMemberPaid).not.toHaveBeenCalled();
     expect(closeRoom).not.toHaveBeenCalled();
+  });
+
+  it("房間頁依 x-owner-key 回報 isOwner，錯誤金鑰仍可瀏覽", async () => {
+    const asGuest = await (await getRoom(req("GET"), roomCtx)).json();
+    expect(asGuest.trip.isOwner).toBe(false);
+
+    const asWrong = await getRoom(req("GET", undefined, { "x-owner-key": "wrong" }), roomCtx);
+    expect(asWrong.status).toBe(200);
+    expect((await asWrong.json()).trip.isOwner).toBe(false);
+
+    const asOwner = await (
+      await getRoom(req("GET", undefined, { "x-owner-key": OWNER_KEY }), roomCtx)
+    ).json();
+    expect(asOwner.trip.isOwner).toBe(true);
+  });
+
+  it("房間頁結算會扣掉付款紀錄，多付時方向反過來", async () => {
+    state.trip.payments = [
+      {
+        id: P_1,
+        fromMemberId: M_A,
+        toMemberId: M_B,
+        amount: 1000,
+        editorMemberId: M_A,
+        revision: 2,
+      },
+    ];
+    const body = await (await getRoom(req("GET"), roomCtx)).json();
+    expect(body.trip.total).toBe(1500);
+    expect(body.trip.members).toEqual([
+      { id: M_A, name: "阿義", paid: 0, share: 750, sent: 1000, received: 0, balance: 250, payment: null },
+      {
+        id: M_B,
+        name: "小華",
+        paid: 1500,
+        share: 750,
+        sent: 0,
+        received: 1000,
+        balance: -250,
+        payment: { bankCode: "812", account: "1234567890" },
+      },
+    ]);
+    expect(body.trip.payments).toEqual(state.trip.payments);
+    expect(body.trip.transfers).toEqual([{ fromMemberId: M_B, toMemberId: M_A, amount: 250 }]);
+  });
+
+  it("新增付款紀錄：付款人自記與房主代記", async () => {
+    const payBody = { fromMemberId: M_A, toMemberId: M_B, amount: 300, editorId: M_A };
+    const created = await postPayment(req("POST", payBody), roomCtx);
+    expect(created.status).toBe(201);
+    expect(created.headers.get("cache-control")).toBe("no-store");
+    expect(await created.json()).toEqual({ id: P_1 });
+    expect(saveTripPayment).toHaveBeenLastCalledWith(
+      ROOM_ID,
+      null,
+      { isOwner: false, memberId: M_A },
+      { fromMemberId: M_A, toMemberId: M_B, amount: 300 },
+    );
+    expect(takeRoomQuota).toHaveBeenCalledWith(expect.any(String), 1);
+
+    // 金額邊界與大寫 UUID
+    expect((await postPayment(req("POST", { ...payBody, amount: 1 }), roomCtx)).status).toBe(201);
+    expect((await postPayment(req("POST", { ...payBody, amount: 10000000 }), roomCtx)).status).toBe(
+      201,
+    );
+    const upper = await postPayment(
+      req("POST", {
+        fromMemberId: M_A.toUpperCase(),
+        toMemberId: M_B.toUpperCase(),
+        amount: 100,
+        editorId: M_A.toUpperCase(),
+      }),
+      roomCtx,
+    );
+    expect(upper.status).toBe(201);
+
+    const byOwner = await postPayment(
+      req(
+        "POST",
+        { fromMemberId: M_A, toMemberId: M_B, amount: 400 },
+        { "x-owner-key": OWNER_KEY },
+      ),
+      roomCtx,
+    );
+    expect(byOwner.status).toBe(201);
+    expect(saveTripPayment).toHaveBeenLastCalledWith(
+      ROOM_ID,
+      null,
+      { isOwner: true, memberId: null },
+      { fromMemberId: M_A, toMemberId: M_B, amount: 400 },
+    );
+  });
+
+  it("新增付款紀錄：擋無權限、錯誤金鑰、跨站、不合法資料、上限與超額", async () => {
+    const stranger = "60000000-0000-0000-0000-000000000001";
+    const payBody = { fromMemberId: M_A, toMemberId: M_B, amount: 300, editorId: M_A };
+
+    expect(
+      (await postPayment(req("POST", payBody, { "sec-fetch-site": "cross-site" }), roomCtx))
+        .status,
+    ).toBe(403);
+    expect(
+      (await postPayment(req("POST", payBody, { "x-owner-key": "wrong" }), roomCtx)).status,
+    ).toBe(403);
+    expect(
+      (await postPayment(req("POST", { ...payBody, editorId: M_B }), roomCtx)).status,
+    ).toBe(403);
+    // 非房主缺少 editorId 時直接擋下，不查房間資料
+    vi.mocked(getTripByRoom).mockClear();
+    expect((await postPayment(req("POST", { ...payBody, editorId: null }), roomCtx)).status).toBe(
+      400,
+    );
+    expect(getTripByRoom).not.toHaveBeenCalled();
+
+    for (const patch of [
+      { amount: 0 },
+      { amount: -10 },
+      { amount: 12.5 },
+      { amount: 10000001 },
+      { toMemberId: M_A },
+      { toMemberId: M_A.toUpperCase() },
+      { fromMemberId: stranger },
+      { editorId: stranger },
+    ]) {
+      expect((await postPayment(req("POST", { ...payBody, ...patch }), roomCtx)).status).toBe(
+        400,
+      );
+    }
+
+    state.trip.payments = Array.from({ length: 200 }, (_, i) => ({
+      id: `50000000-0000-0000-0000-${String(i).padStart(12, "0")}`,
+      fromMemberId: M_A,
+      toMemberId: M_B,
+      amount: 10,
+      editorMemberId: M_A,
+      revision: 1,
+    }));
+    const fullRes = await postPayment(req("POST", payBody), roomCtx);
+    expect(fullRes.status).toBe(409);
+    expect(await fullRes.json()).toEqual({ error: "too_many_payments" });
+
+    state.room.status = "closed";
+    expect((await postPayment(req("POST", payBody), roomCtx)).status).toBe(409);
+    expect(takeRoomQuota).not.toHaveBeenCalled();
+
+    state.room.status = "open";
+    state.trip.payments = [];
+    state.quota = false;
+    expect((await postPayment(req("POST", payBody), roomCtx)).status).toBe(429);
+    expect(saveTripPayment).not.toHaveBeenCalled();
+  });
+
+  it("修改與刪除付款紀錄：檢查版本、權限與錯誤對照", async () => {
+    const payBody = { fromMemberId: M_A, toMemberId: M_B, amount: 500, editorId: M_A };
+    const putReq = (headers = {}, query = "?revision=2", body: unknown = payBody) =>
+      req("PUT", body, headers, query);
+    const delReq = (headers = {}, query = "?revision=2&actorId=" + M_B) =>
+      req("DELETE", undefined, headers, query);
+
+    expect((await putPayment(putReq(), ctx(P_1))).status).toBe(200);
+    expect(saveTripPayment).toHaveBeenLastCalledWith(
+      ROOM_ID,
+      { id: P_1, revision: 2 },
+      { isOwner: false, memberId: M_A },
+      { fromMemberId: M_A, toMemberId: M_B, amount: 500 },
+    );
+
+    expect((await deletePayment(delReq(), ctx(P_1))).status).toBe(200);
+    expect(deleteTripPayment).toHaveBeenLastCalledWith(
+      ROOM_ID,
+      { id: P_1, revision: 2 },
+      { isOwner: false, memberId: M_B },
+    );
+    expect(
+      (await deletePayment(delReq({ "x-owner-key": OWNER_KEY }, "?revision=2"), ctx(P_1))).status,
+    ).toBe(200);
+    expect(deleteTripPayment).toHaveBeenLastCalledWith(
+      ROOM_ID,
+      { id: P_1, revision: 2 },
+      { isOwner: true, memberId: null },
+    );
+
+    expect((await putPayment(putReq({}, ""), ctx(P_1))).status).toBe(400);
+    for (const query of ["?revision=0", "?revision=-1", "?revision=1000000000"]) {
+      expect((await putPayment(putReq({}, query), ctx(P_1))).status).toBe(400);
+      expect((await deletePayment(delReq({}, query + "&actorId=" + M_B), ctx(P_1))).status).toBe(
+        400,
+      );
+    }
+    expect((await putPayment(putReq({}, "?revision=2", { ...payBody, editorId: null }), ctx(P_1))).status).toBe(400);
+    expect((await putPayment(putReq({ "x-owner-key": "wrong" }), ctx(P_1))).status).toBe(403);
+    expect((await putPayment(putReq({ "sec-fetch-site": "cross-site" }), ctx(P_1))).status).toBe(403);
+    expect((await putPayment(putReq(), ctx("not-a-uuid"))).status).toBe(404);
+    expect((await deletePayment(delReq({}, "?revision=2"), ctx(P_1))).status).toBe(400);
+    expect((await deletePayment(delReq({}, "?revision=2&actorId=bad"), ctx(P_1))).status).toBe(400);
+
+    const putOk = await putPayment(putReq(), ctx(P_1));
+    expect(putOk.headers.get("cache-control")).toBe("no-store");
+    const delOk = await deletePayment(delReq(), ctx(P_1));
+    expect(delOk.headers.get("cache-control")).toBe("no-store");
+
+    state.failure = "stale";
+    const conflictRes = await putPayment(putReq(), ctx(P_1));
+    expect(conflictRes.status).toBe(409);
+    expect(await conflictRes.json()).toEqual({ error: "conflict" });
+
+    state.failure = "payment_not_found";
+    expect((await deletePayment(delReq(), ctx(P_1))).status).toBe(404);
+
+    state.failure = "forbidden";
+    expect((await deletePayment(delReq(), ctx(P_1))).status).toBe(403);
+  });
+
+  it("成員收款帳號：本人設定與清除、房主代填、錯誤擋下", async () => {
+    const opened = { bankCode: "013", account: "87654321" };
+    const valid = {
+      payment: { bankCode: "812", account: "1234567890" },
+      previous: opened,
+      actorId: M_A,
+    };
+    const setRes = await putMemberAccount(req("PUT", valid), ctx(M_A));
+    expect(setRes.status).toBe(200);
+    expect(setRes.headers.get("cache-control")).toBe("no-store");
+    expect(setTripMemberAccount).toHaveBeenLastCalledWith(
+      ROOM_ID,
+      M_A,
+      { isOwner: false, memberId: M_A },
+      { bankCode: "812", account: "1234567890" },
+      opened,
+    );
+
+    expect(
+      (await putMemberAccount(req("PUT", { payment: null, previous: opened, actorId: M_A }), ctx(M_A))).status,
+    ).toBe(200);
+    expect(
+      (
+        await putMemberAccount(
+          req("PUT", { payment: valid.payment, previous: null }, { "x-owner-key": OWNER_KEY }),
+          ctx(M_B),
+        )
+      ).status,
+    ).toBe(200);
+    expect(setTripMemberAccount).toHaveBeenLastCalledWith(
+      ROOM_ID,
+      M_B,
+      { isOwner: true, memberId: null },
+      { bankCode: "812", account: "1234567890" },
+      null,
+    );
+
+    // 沒說是誰，或沒帶打開當下的帳號
+    for (const missing of ["actorId", "previous"] as const) {
+      const body = { ...valid, [missing]: undefined };
+      expect((await putMemberAccount(req("PUT", body), ctx(M_A))).status).toBe(400);
+    }
+    expect(
+      (await putMemberAccount(req("PUT", valid, { "x-owner-key": "wrong" }), ctx(M_A))).status,
+    ).toBe(403);
+    expect(
+      (await putMemberAccount(req("PUT", valid, { "sec-fetch-site": "cross-site" }), ctx(M_A)))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await putMemberAccount(
+          req("PUT", { ...valid, payment: { bankCode: "81", account: "1234" } }),
+          ctx(M_A),
+        )
+      ).status,
+    ).toBe(400);
+    expect((await putMemberAccount(req("PUT", valid), ctx("not-a-uuid"))).status).toBe(404);
+
+    state.failure = "forbidden";
+    expect((await putMemberAccount(req("PUT", valid), ctx(M_B))).status).toBe(403);
+    state.failure = "room_closed";
+    expect((await putMemberAccount(req("PUT", valid), ctx(M_A))).status).toBe(409);
+    state.failure = "stale";
+    const conflict = await putMemberAccount(req("PUT", valid), ctx(M_A));
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toEqual({ error: "conflict" });
   });
 });

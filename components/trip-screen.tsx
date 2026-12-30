@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { BackButton } from "@/components/back-button";
 import { Banner } from "@/components/banner";
 import { BottomBar } from "@/components/bottom-bar";
@@ -9,76 +8,121 @@ import type {
   PublicTripDto,
   PublicTripItemDto,
   PublicTripMemberDto,
+  PublicTripPaymentDto,
+  TripPaymentPayload,
 } from "@/components/client/api";
+import { useModalHistory } from "@/components/client/use-modal-history";
 import { CopyLinkItem } from "@/components/copy-link-item";
 import { EggCat } from "@/components/egg-cat";
 import { ChevronDownIcon, MoreIcon } from "@/components/icons";
 import { PageTitle } from "@/components/page-title";
-import { Popover } from "@/components/popover";
+import { Popover, PopoverItem } from "@/components/popover";
+import { TripAccountModal, TripAccountSection } from "@/components/trip-account-section";
 import { TripItemModal } from "@/components/trip-item-modal";
-import { TripItemsTable, TripMembersTable, TripTransfers } from "@/components/trip-view";
+import { TripPaymentModal } from "@/components/trip-payment-modal";
+import {
+  TripItemsTable,
+  TripMembersTable,
+  TripPaymentsTable,
+  TripTransfers,
+} from "@/components/trip-view";
+
+/** 打開的視窗。存打開當下的內容，花費在別處被刪掉時視窗才不會自己關掉。item、payment 為 null 是新增。 */
+type TripModal =
+  | { kind: "item"; item: PublicTripItemDto | null }
+  | { kind: "payment"; payment: PublicTripPaymentDto | null; initial?: TripPaymentPayload }
+  | { kind: "account"; target: PublicTripMemberDto };
 
 interface TripScreenProps {
   room: PublicRoomDto;
   trip: PublicTripDto;
   member: PublicTripMemberDto;
+  ownerKey: string | null;
   /** 正在看全部人的結算。 */
   settling: boolean;
   onOpenSettle: () => void;
   onBack: () => void;
-  /** 花費有變動之後，重新讀取房間。 */
+  /** 花費、付款紀錄或收款帳號有變動之後，重新讀取房間。 */
   onRefresh: () => Promise<void>;
 }
 
-/** 旅行房間。開房的人和朋友用同一頁，大家都能記花費。 */
+/** 旅行房間。開房的人和朋友用同一頁，大家都能記花費與付款紀錄。 */
 export function TripScreen({
   room,
   trip,
   member,
+  ownerKey,
   settling,
   onOpenSettle,
   onBack,
   onRefresh,
 }: TripScreenProps) {
-  /**
-   * 正在新增或編輯的花費，item 為 null 是新增。
-   * 存打開當下的內容，花費在別處被刪掉時視窗才不會自己關掉。
-   */
-  const [editing, setEditing] = useState<{ item: PublicTripItemDto | null } | null>(null);
+  const modal = useModalHistory<TripModal>();
   const closed = room.status === "closed";
-
-  // 打開視窗時多留一筆瀏覽器紀錄，手機返回鍵才會關視窗，而不是離開房間
-  const openItem = (item: PublicTripItemDto | null) => {
-    window.history.pushState({ ...window.history.state, tripItem: true }, "");
-    setEditing({ item });
+  const hasSettlement = trip.items.length > 0 || trip.payments.length > 0;
+  const actor = { memberId: member.id, ownerKey };
+  const modalProps = {
+    code: room.code,
+    onBusyChange: modal.setBusy,
+    onClose: modal.close,
+    onRefresh,
   };
-  const closeItem = () => {
-    if (window.history.state?.tripItem) {
-      window.history.back();
-    }
-    setEditing(null);
-  };
-
-  useEffect(() => {
-    const handlePopState = () => setEditing(null);
-    window.addEventListener("popstate", handlePopState);
-    return () => {
-      window.removeEventListener("popstate", handlePopState);
-    };
-  }, []);
 
   if (settling) {
     return (
       <div key="settle" className="relative flex flex-1 flex-col page-enter">
         <EggCat kind="peek" />
-        <div className="mb-3 flex items-center">
+        <div className="mb-3 flex items-center justify-between gap-3">
           <BackButton onClick={onBack} />
+          <span className="min-w-0 truncate text-[14px] text-[var(--muted)]">{member.name}</span>
         </div>
         <PageTitle>結算</PageTitle>
-        <div className="stagger-item space-y-7" style={{ ["--i" as string]: 1 }}>
-          <TripTransfers trip={trip} memberId={member.id} />
+        {closed ? (
+          <Banner tone="neutral" className="stagger-item mb-5">
+            房間已關閉
+          </Banner>
+        ) : null}
+        <div className="stagger-item space-y-7 pb-10" style={{ ["--i" as string]: 1 }}>
+          <TripTransfers
+            trip={trip}
+            memberId={member.id}
+            onPay={
+              closed
+                ? undefined
+                : (transfer) => modal.open({ kind: "payment", payment: null, initial: transfer })
+            }
+          />
+          <TripPaymentsTable
+            trip={trip}
+            memberId={member.id}
+            closed={closed}
+            onAdd={() => modal.open({ kind: "payment", payment: null })}
+            onSelect={(payment) => modal.open({ kind: "payment", payment })}
+          />
           <TripMembersTable trip={trip} />
+          <TripAccountSection
+            code={room.code}
+            trip={trip}
+            member={member}
+            actor={actor}
+            closed={closed}
+            onSelectMember={(target) => modal.open({ kind: "account", target })}
+            onRefresh={onRefresh}
+          />
         </div>
+
+        {modal.content?.kind === "payment" ? (
+          <TripPaymentModal
+            {...modalProps}
+            trip={trip}
+            actor={actor}
+            payment={modal.content.payment}
+            initial={modal.content.initial}
+          />
+        ) : null}
+        {modal.content?.kind === "account" ? (
+          <TripAccountModal {...modalProps} target={modal.content.target} actor={actor} />
+        ) : null}
       </div>
     );
   }
@@ -91,7 +135,21 @@ export function TripScreen({
         <div className="flex min-w-0 items-center gap-1">
           <span className="min-w-0 truncate text-[14px] text-[var(--muted)]">{member.name}</span>
           <Popover trigger={<MoreIcon />} triggerAriaLabel="更多">
-            {(closeMenu) => <CopyLinkItem code={room.code} closeMenu={closeMenu} />}
+            {(closeMenu) => (
+              <>
+                <CopyLinkItem code={room.code} closeMenu={closeMenu} />
+                {hasSettlement ? null : (
+                  <PopoverItem
+                    onClick={() => {
+                      closeMenu();
+                      onOpenSettle();
+                    }}
+                  >
+                    結算
+                  </PopoverItem>
+                )}
+              </>
+            )}
           </Popover>
         </div>
       </div>
@@ -105,7 +163,7 @@ export function TripScreen({
       ) : null}
 
       <div className="stagger-item space-y-7 pb-10" style={{ ["--i" as string]: 1 }}>
-        {trip.items.length > 0 ? (
+        {hasSettlement ? (
           <section>
             <button
               type="button"
@@ -121,7 +179,7 @@ export function TripScreen({
         <TripItemsTable
           trip={trip}
           member={member}
-          onSelectItem={closed ? undefined : openItem}
+          onSelectItem={closed ? undefined : (item) => modal.open({ kind: "item", item })}
         />
       </div>
 
@@ -131,7 +189,7 @@ export function TripScreen({
           <BottomBar>
             <button
               type="button"
-              onClick={() => openItem(null)}
+              onClick={() => modal.open({ kind: "item", item: null })}
               className="btn-base btn-primary w-full"
             >
               新增花費
@@ -140,14 +198,12 @@ export function TripScreen({
         </>
       )}
 
-      {editing ? (
+      {modal.content?.kind === "item" ? (
         <TripItemModal
-          code={room.code}
+          {...modalProps}
           trip={trip}
           editorId={member.id}
-          item={editing.item}
-          onClose={closeItem}
-          onRefresh={onRefresh}
+          item={modal.content.item}
         />
       ) : null}
     </div>

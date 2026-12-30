@@ -1,5 +1,6 @@
 import type { VoteAnswer } from "@/lib/validation/vote";
 import { normalizeRoomCode } from "@/lib/rooms/code";
+import type { PaymentInfo } from "@/lib/validation/room";
 
 export type RoomType = "bill" | "signal" | "trip";
 export type RoomStatus = "open" | "closed";
@@ -76,8 +77,14 @@ export interface PublicTripMemberDto {
   /** 先幫大家付了多少。 */
   paid: number;
   share: number;
+  /** 已經付給別人的付款紀錄總額。 */
+  sent: number;
+  /** 已經收到別人付的付款紀錄總額。 */
+  received: number;
   /** 正的是別人要給他，負的是他要給別人。 */
   balance: number;
+  /** 收款帳號，未填為 null。 */
+  payment: PaymentInfo | null;
 }
 
 export interface PublicTripItemDto {
@@ -94,11 +101,36 @@ export interface PublicTripItemDto {
   weights: Record<string, number>;
 }
 
+export interface PublicTripPaymentDto {
+  id: string;
+  fromMemberId: string;
+  toMemberId: string;
+  amount: number;
+  editorMemberId: string | null;
+  /** 每改一次加 1，儲存和刪除時帶回去。 */
+  revision: number;
+}
+
 export interface PublicTripDto {
+  /** 這次請求帶的 x-owner-key 是否正確。 */
+  isOwner: boolean;
   members: PublicTripMemberDto[];
   items: PublicTripItemDto[];
+  payments: PublicTripPaymentDto[];
   total: number;
   transfers: Array<{ fromMemberId: string; toMemberId: string; amount: number }>;
+}
+
+export interface TripPaymentPayload {
+  fromMemberId: string;
+  toMemberId: string;
+  amount: number;
+}
+
+/** 正在操作的人。開房的人多帶房主金鑰。 */
+export interface TripActor {
+  memberId: string;
+  ownerKey: string | null;
 }
 
 export interface TripItemPayload {
@@ -281,6 +313,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   conflict: "內容已變更，請再儲存一次",
   item_not_found: "花費已刪除",
   too_many_items: "花費筆數已滿",
+  payment_not_found: "付款紀錄已刪除",
+  too_many_payments: "付款紀錄筆數已滿",
   too_many_changes: "這個網路的新增次數已滿，下個整點再試",
   too_many_rooms: "這個網路的建房次數已滿，下個整點再試",
   internal_error: "暫時連不上，晚點再試",
@@ -413,12 +447,76 @@ export function deleteTripItem(
   return apiFetch(tripItemUrl(code, current), { method: "DELETE" });
 }
 
+function ownerHeaders(ownerKey?: string | null): Record<string, string> {
+  return ownerKey ? { "x-owner-key": ownerKey } : {};
+}
+
+function tripPaymentUrl(
+  code: string,
+  current: { id: string; revision: number } | null,
+  actorId?: string,
+): string {
+  const base = `/api/rooms/${encodeURIComponent(code)}/payments`;
+  if (!current) {
+    return base;
+  }
+  const params = new URLSearchParams({ revision: String(current.revision) });
+  if (actorId) {
+    params.set("actorId", actorId);
+  }
+  return `${base}/${encodeURIComponent(current.id)}?${params.toString()}`;
+}
+
+/** current 為 null 時新增一筆付款紀錄，否則依版本檢查後修改。 */
+export function saveTripPayment(
+  code: string,
+  current: { id: string; revision: number } | null,
+  payment: TripPaymentPayload,
+  actor: TripActor,
+): Promise<ApiResult<{ id: string }>> {
+  return apiFetch(tripPaymentUrl(code, current), {
+    method: current ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json", ...ownerHeaders(actor.ownerKey) },
+    body: JSON.stringify({ ...payment, editorId: actor.memberId }),
+  });
+}
+
+export function deleteTripPayment(
+  code: string,
+  current: { id: string; revision: number },
+  actor: TripActor,
+): Promise<ApiResult<{ id: string }>> {
+  return apiFetch(tripPaymentUrl(code, current, actor.memberId), {
+    method: "DELETE",
+    headers: ownerHeaders(actor.ownerKey),
+  });
+}
+
+/** 設定或清除旅行成員的收款帳號，next 為 null 代表清除。previous 是打開當下的帳號，別人改過就不寫入。 */
+export function saveTripMemberAccount(
+  code: string,
+  memberId: string,
+  next: PaymentInfo | null,
+  previous: PaymentInfo | null,
+  actor: TripActor,
+): Promise<ApiResult<{ id: string }>> {
+  return apiFetch(
+    `/api/rooms/${encodeURIComponent(code)}/members/${encodeURIComponent(memberId)}/account`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...ownerHeaders(actor.ownerKey) },
+      body: JSON.stringify({ payment: next, previous, actorId: actor.memberId }),
+    },
+  );
+}
+
 export function fetchRoom(
   rawCode: string,
   voteToken?: string | null,
+  ownerKey?: string | null,
 ): Promise<ApiResult<RoomResponseDto>> {
   const code = normalizeRoomCode(rawCode);
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...ownerHeaders(ownerKey) };
   if (voteToken) {
     headers["x-vote-token"] = voteToken;
   }

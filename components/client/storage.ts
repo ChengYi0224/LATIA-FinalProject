@@ -1,3 +1,4 @@
+import type { RoomType } from "@/components/client/api";
 import {
   parseBillDraft,
   validatePaymentFields,
@@ -9,6 +10,7 @@ import { isValidVoteToken } from "@/lib/validation/vote";
 
 const VOTE_TOKEN_PREFIX = "signal:vote-token:";
 const OWNER_KEY_PREFIX = "signal:owner-key:";
+const ROOM_TYPE_PREFIX = "signal:room-type:";
 const SELECTED_MEMBER_PREFIX = "signal:member:";
 const RECENT_ROOMS_KEY = "signal:recent-rooms";
 const BILL_DRAFT_KEY = "signal:bill-draft";
@@ -144,6 +146,42 @@ export function readOwnerKey(
   try {
     const value = storage.getItem(`${OWNER_KEY_PREFIX}${code}`);
     return value && value.trim().length > 0 ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 記下房間類型，讓入口頁知道旅行房間不用顯示「房主頁面」按鈕。 */
+export function saveRoomType(
+  rawCode: string,
+  type: RoomType,
+  customStorage?: StorageLike,
+): void {
+  const storage = resolveStorage(customStorage);
+  const code = normalizeRoomCode(rawCode);
+  if (!storage || !isValidRoomCode(code)) {
+    return;
+  }
+  try {
+    storage.setItem(`${ROOM_TYPE_PREFIX}${code}`, type);
+  } catch {
+    // 忽略寫入失敗
+  }
+}
+
+/** 讀取已儲存的房間類型；未記錄或無效時回傳 null。 */
+export function readRoomType(
+  rawCode: string,
+  customStorage?: StorageLike,
+): RoomType | null {
+  const storage = resolveStorage(customStorage);
+  const code = normalizeRoomCode(rawCode);
+  if (!storage || !isValidRoomCode(code)) {
+    return null;
+  }
+  try {
+    const value = storage.getItem(`${ROOM_TYPE_PREFIX}${code}`);
+    return value === "bill" || value === "signal" || value === "trip" ? value : null;
   } catch {
     return null;
   }

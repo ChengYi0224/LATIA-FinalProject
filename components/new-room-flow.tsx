@@ -30,8 +30,10 @@ import { useBillSteps } from "@/components/client/use-bill-steps";
 import {
   pushRecentRoom,
   readOwnerKey,
+  readRoomType,
   saveOwnerKey,
   savePayment,
+  saveRoomType,
 } from "@/components/client/storage";
 import { Copyable } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
@@ -50,6 +52,7 @@ import { managePath } from "@/lib/rooms/link";
 interface CreatedRoomState {
   code: string;
   name: string;
+  type: PublicRoomDto["type"];
   ownerKey: string | null;
 }
 
@@ -100,6 +103,11 @@ export function NewRoomFlow() {
     () => (shareCode ? readOwnerKey(shareCode) : null),
     () => null,
   );
+  const storedRoomType = useSyncExternalStore(
+    subscribeNoop,
+    () => (shareCode ? readRoomType(shareCode) : null),
+    () => null,
+  );
 
   useEffect(() => {
     if (step !== "share" || !shareCode) {
@@ -145,13 +153,14 @@ export function NewRoomFlow() {
   });
 
   const handleRoomCreated = useCallback(
-    // 旅行房間大家用同一頁，沒有房主金鑰，首頁和分享頁才不會出現「房主頁面」
+    // 旅行房間也存房主金鑰給同一頁辨識房主身分，但不另外顯示房主連結或房主頁面
     (room: PublicRoomDto, ownerKey: string | null) => {
       if (ownerKey) {
         saveOwnerKey(room.code, ownerKey);
       }
+      saveRoomType(room.code, room.type);
       pushRecentRoom(room.code);
-      setCreatedRoom({ code: room.code, name: room.name, ownerKey });
+      setCreatedRoom({ code: room.code, name: room.name, type: room.type, ownerKey });
       finishBill();
       showToast("已儲存");
       router.replace(`/new?step=share&code=${encodeURIComponent(room.code)}`, {
@@ -247,8 +256,13 @@ export function NewRoomFlow() {
   }
 
   if (step === "share") {
-    const ownerKey =
+    const isTrip =
       createdRoom && createdRoom.code === shareCode
+        ? createdRoom.type === "trip"
+        : storedRoomType === "trip";
+    const ownerKey = isTrip
+      ? null
+      : createdRoom && createdRoom.code === shareCode
         ? createdRoom.ownerKey
         : storedOwnerKey;
     const title =

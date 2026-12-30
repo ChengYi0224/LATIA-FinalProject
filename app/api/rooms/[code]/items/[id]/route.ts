@@ -1,7 +1,7 @@
-import { deleteTripItem, saveTripItem, type TripItemRef } from "@/lib/db/trip";
+import { deleteTripItem, saveTripItem, type TripRecordRef } from "@/lib/db/trip";
 import type { RoomRecord } from "@/lib/db/types";
 import { resolveTripRoom } from "@/lib/trip/http";
-import { tripItemBodySchema, tripItemRevisionSchema } from "@/lib/validation/room";
+import { tripItemBodySchema, tripRevisionSchema } from "@/lib/validation/room";
 import { isValidUuid } from "@/lib/validation/vote";
 import { dbErrorResponse, jsonResponse } from "@/lib/vote/http";
 
@@ -11,7 +11,7 @@ type Context = { params: Promise<{ code: string; id: string }> };
 async function resolveItem(
   request: Request,
   { params }: Context,
-): Promise<{ ok: true; room: RoomRecord; item: TripItemRef } | { ok: false; response: Response }> {
+): Promise<{ ok: true; room: RoomRecord; item: TripRecordRef } | { ok: false; response: Response }> {
   const { code, id } = await params;
   const roomCheck = await resolveTripRoom(request, code);
   if (!roomCheck.ok) {
@@ -20,7 +20,7 @@ async function resolveItem(
   if (!isValidUuid(id)) {
     return { ok: false, response: dbErrorResponse("item_not_found") };
   }
-  const revision = tripItemRevisionSchema.safeParse(
+  const revision = tripRevisionSchema.safeParse(
     new URL(request.url).searchParams.get("revision"),
   );
   if (!revision.success) {
