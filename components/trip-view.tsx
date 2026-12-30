@@ -86,10 +86,10 @@ export function TripItemsTable({ trip, member, onSelectItem }: TripItemsTablePro
   );
 }
 
-/** 每個人先付了多少、要負擔多少。 */
+/** 每個人付了多少、要負擔多少。 */
 export function TripMembersTable({ trip }: { trip: PublicTripDto }) {
   return (
-    <List label="名單" head={["名單", "先付", "負擔"]}>
+    <List label="名單" head={["名單", "付款", "負擔"]}>
       {trip.members.map((member) => (
         <ListRow
           key={member.id}

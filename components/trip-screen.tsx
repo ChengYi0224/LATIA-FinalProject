@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { BackButton } from "@/components/back-button";
 import { Banner } from "@/components/banner";
 import { BottomBar } from "@/components/bottom-bar";
@@ -17,7 +18,7 @@ import { EggCat } from "@/components/egg-cat";
 import { ChevronDownIcon, MoreIcon } from "@/components/icons";
 import { PageTitle } from "@/components/page-title";
 import { Popover, PopoverItem } from "@/components/popover";
-import { TripAccountModal, TripAccountSection } from "@/components/trip-account-section";
+import { TripAccountModal } from "@/components/trip-account-modal";
 import { TripItemModal } from "@/components/trip-item-modal";
 import { TripPaymentModal } from "@/components/trip-payment-modal";
 import {
@@ -27,11 +28,23 @@ import {
   TripTransfers,
 } from "@/components/trip-view";
 
+function TripHeader({ name, onBack, menu }: { name: string; onBack: () => void; menu: (close: () => void) => ReactNode }) {
+  return (
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <BackButton onClick={onBack} />
+      <div className="flex min-w-0 items-center gap-1">
+        <span className="min-w-0 truncate text-[14px] text-[var(--muted)]">{name}</span>
+        <Popover trigger={<MoreIcon />} triggerAriaLabel="更多">{menu}</Popover>
+      </div>
+    </div>
+  );
+}
+
 /** 打開的視窗。存打開當下的內容，花費在別處被刪掉時視窗才不會自己關掉。item、payment 為 null 是新增。 */
 type TripModal =
   | { kind: "item"; item: PublicTripItemDto | null }
   | { kind: "payment"; payment: PublicTripPaymentDto | null; initial?: TripPaymentPayload }
-  | { kind: "account"; target: PublicTripMemberDto };
+  | { kind: "account" };
 
 interface TripScreenProps {
   room: PublicRoomDto;
@@ -72,10 +85,20 @@ export function TripScreen({
     return (
       <div key="settle" className="relative flex flex-1 flex-col page-enter">
         <EggCat kind="peek" />
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <BackButton onClick={onBack} />
-          <span className="min-w-0 truncate text-[14px] text-[var(--muted)]">{member.name}</span>
-        </div>
+        <TripHeader
+          name={member.name}
+          onBack={onBack}
+          menu={(closeMenu) => (
+            <PopoverItem
+              onClick={() => {
+                closeMenu();
+                modal.open({ kind: "account" });
+              }}
+            >
+              收款帳號
+            </PopoverItem>
+          )}
+        />
         <PageTitle>結算</PageTitle>
         {closed ? (
           <Banner tone="neutral" className="stagger-item mb-5">
@@ -100,15 +123,6 @@ export function TripScreen({
             onSelect={(payment) => modal.open({ kind: "payment", payment })}
           />
           <TripMembersTable trip={trip} />
-          <TripAccountSection
-            code={room.code}
-            trip={trip}
-            member={member}
-            actor={actor}
-            closed={closed}
-            onSelectMember={(target) => modal.open({ kind: "account", target })}
-            onRefresh={onRefresh}
-          />
         </div>
 
         {modal.content?.kind === "payment" ? (
@@ -121,7 +135,7 @@ export function TripScreen({
           />
         ) : null}
         {modal.content?.kind === "account" ? (
-          <TripAccountModal {...modalProps} target={modal.content.target} actor={actor} />
+          <TripAccountModal {...modalProps} trip={trip} actor={actor} closed={closed} />
         ) : null}
       </div>
     );
@@ -130,29 +144,25 @@ export function TripScreen({
   return (
     <div key="items" className="relative flex flex-1 flex-col page-enter">
       <EggCat kind="peek" />
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <BackButton onClick={onBack} />
-        <div className="flex min-w-0 items-center gap-1">
-          <span className="min-w-0 truncate text-[14px] text-[var(--muted)]">{member.name}</span>
-          <Popover trigger={<MoreIcon />} triggerAriaLabel="更多">
-            {(closeMenu) => (
-              <>
-                <CopyLinkItem code={room.code} closeMenu={closeMenu} />
-                {hasSettlement ? null : (
-                  <PopoverItem
-                    onClick={() => {
-                      closeMenu();
-                      onOpenSettle();
-                    }}
-                  >
-                    結算
-                  </PopoverItem>
-                )}
-              </>
+      <TripHeader
+        name={member.name}
+        onBack={onBack}
+        menu={(closeMenu) => (
+          <>
+            <CopyLinkItem code={room.code} closeMenu={closeMenu} />
+            {hasSettlement ? null : (
+              <PopoverItem
+                onClick={() => {
+                  closeMenu();
+                  onOpenSettle();
+                }}
+              >
+                結算
+              </PopoverItem>
             )}
-          </Popover>
-        </div>
-      </div>
+          </>
+        )}
+      />
 
       <PageTitle>{room.name}</PageTitle>
 
