@@ -89,7 +89,7 @@ describe("旅行房間資料層", () => {
     }
   });
 
-  it("一次讀出名單（含收款帳號）、先付的人、份數和付款紀錄", async () => {
+  it("一次讀出名單（含收款帳號和停用）、先付的人、份數和付款紀錄", async () => {
     const { rpc, db } = rpcClient({
       data: {
         members: [
@@ -102,10 +102,11 @@ describe("旅行房間資料層", () => {
           {
             id: "m-b",
             name: "B",
+            is_active: false,
             payment_bank_code: null,
             payment_account: null,
           },
-          // 資料庫還是舊的函式時，沒有收款帳號這兩欄
+          // 資料庫還是舊的函式時，沒有收款帳號和停用這三欄
           { id: "m-c", name: "C" },
         ],
         items: [
@@ -136,9 +137,9 @@ describe("旅行房間資料層", () => {
       ok: true,
       trip: {
         members: [
-          { id: "m-a", name: "A", payment: { bankCode: "812", account: "1234567890" } },
-          { id: "m-b", name: "B", payment: null },
-          { id: "m-c", name: "C", payment: null },
+          { id: "m-a", name: "A", isActive: true, payment: { bankCode: "812", account: "1234567890" } },
+          { id: "m-b", name: "B", isActive: false, payment: null },
+          { id: "m-c", name: "C", isActive: true, payment: null },
         ],
         items: [
           {
@@ -270,6 +271,82 @@ describe("旅行房間資料層", () => {
       ).toEqual({ ok: false, reason: status });
     },
   );
+
+  it("新增與修改旅行成員", async () => {
+    const added = rpcClient({ data: { status: "ok", id: "m-c" } });
+    expect(await added.db.createTripMember("r", "丙")).toEqual({ ok: true, id: "m-c" });
+    expect(added.rpc).toHaveBeenCalledWith("add_trip_member", {
+      p_room_id: "r",
+      p_name: "丙",
+    });
+
+    const renamed = rpcClient({
+      data: { status: "ok", id: "m-c", name: "丙改", is_active: true },
+    });
+    expect(await renamed.db.updateTripMember("r", "m-c", { name: "丙改" })).toEqual({
+      ok: true,
+      member: { id: "m-c", name: "丙改", isActive: true },
+    });
+    expect(renamed.rpc).toHaveBeenCalledWith("update_trip_member", {
+      p_room_id: "r",
+      p_member_id: "m-c",
+      p_name: "丙改",
+      p_is_active: null,
+    });
+
+    const disabled = rpcClient({
+      data: { status: "ok", id: "m-c", name: "丙改", is_active: false },
+    });
+    expect(await disabled.db.updateTripMember("r", "m-c", { isActive: false })).toEqual({
+      ok: true,
+      member: { id: "m-c", name: "丙改", isActive: false },
+    });
+    expect(disabled.rpc).toHaveBeenCalledWith("update_trip_member", {
+      p_room_id: "r",
+      p_member_id: "m-c",
+      p_name: null,
+      p_is_active: false,
+    });
+  });
+
+  it.each(["room_closed", "duplicate_name", "too_many_members", "member_not_found"])(
+    "改名單資料庫回 %s 時照原因回傳",
+    async (status) => {
+      const { db } = rpcClient({ data: { status } });
+      expect(await db.createTripMember("r", "甲")).toEqual({ ok: false, reason: status });
+      expect(await db.updateTripMember("r", "m-a", { isActive: false })).toEqual({
+        ok: false,
+        reason: status,
+      });
+    },
+  );
+
+  it("改名單遇到資料庫錯誤或看不懂的回傳", async () => {
+    const check = rpcClient({ error: { code: "23514" } });
+    expect(await check.db.createTripMember("r", " ")).toEqual({
+      ok: false,
+      reason: "invalid_input",
+    });
+    const denied = rpcClient({ error: { code: "42501" } });
+    expect(await denied.db.updateTripMember("r", "m-a", { isActive: true })).toEqual({
+      ok: false,
+      reason: "forbidden",
+    });
+    for (const data of [null, {}, { status: "ok" }, { status: "ok", id: "m-a", name: "甲" }]) {
+      const bad = rpcClient({ data });
+      expect(await bad.db.updateTripMember("r", "m-a", { name: "甲", isActive: true })).toEqual({
+        ok: false,
+        reason: "internal_error",
+      });
+    }
+    for (const data of [null, {}, { status: "ok" }, { status: "huh" }]) {
+      const bad = rpcClient({ data });
+      expect(await bad.db.createTripMember("r", "甲")).toEqual({
+        ok: false,
+        reason: "internal_error",
+      });
+    }
+  });
 
   it("不是旅行房間時回 not_found", async () => {
     const { db } = rpcClient({ data: null });

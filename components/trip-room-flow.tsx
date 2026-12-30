@@ -5,11 +5,15 @@ import { BackButton } from "@/components/back-button";
 import { Banner } from "@/components/banner";
 import { BottomBar } from "@/components/bottom-bar";
 import { createTripRoom, type PublicRoomDto } from "@/components/client/api";
-import { validateBillMemberInput, type BillMemberDraft } from "@/components/client/bill-form";
+import type { BillMemberDraft } from "@/components/client/bill-form";
 import { EggCat } from "@/components/egg-cat";
 import { CloseIcon } from "@/components/icons";
 import { List, ListFull, ListRow } from "@/components/list";
-import { MemberNameInput } from "@/components/member-name-input";
+import {
+  MemberNameError,
+  MemberNameInput,
+  useMemberNameInput,
+} from "@/components/member-name-input";
 import { PageTitle } from "@/components/page-title";
 import { RoomNameField } from "@/components/room-name-field";
 import { RowIconButton } from "@/components/row-icon-button";
@@ -26,26 +30,24 @@ interface TripRoomFlowProps {
 export function TripRoomFlow({ onBack, onCreated }: TripRoomFlowProps) {
   const [name, setName] = useState("");
   const [members, setMembers] = useState<BillMemberDraft[]>([]);
-  const [memberInput, setMemberInput] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
-  const [memberError, setMemberError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  /** 把輸入框的名字加進名單，格式不對時回傳 null。 */
-  const addMember = (): BillMemberDraft[] | null => {
-    const res = validateBillMemberInput(memberInput, members);
-    if (!res.ok) {
-      setMemberError(res.message);
-      return null;
-    }
+  const commitMember = (memberName: string): BillMemberDraft[] => {
     // 名字不重複，直接當代號
-    const next = [...members, { id: res.name, name: res.name }];
+    const next = [...members, { id: memberName, name: memberName }];
     setMembers(next);
-    setMemberInput("");
-    setMemberError(null);
     return next;
   };
+
+  const memberInput = useMemberNameInput({
+    members,
+    onAdd: (memberName, clear) => {
+      commitMember(memberName);
+      clear();
+    },
+  });
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -55,12 +57,17 @@ export function TripRoomFlow({ onBack, onCreated }: TripRoomFlowProps) {
     const trimmed = name.trim();
     setNameError(trimmed ? null : "填房間名稱");
     // 打了名字但沒按新增，也算進名單
-    const finalMembers = memberInput.trim() ? addMember() : members;
-    if (!finalMembers) {
-      return;
+    let finalMembers = members;
+    if (memberInput.value.trim()) {
+      const validName = memberInput.validate();
+      if (!validName) {
+        return;
+      }
+      finalMembers = commitMember(validName);
+      memberInput.clear();
     }
     if (finalMembers.length < MIN_BILL_MEMBERS) {
-      setMemberError(`至少 ${MIN_BILL_MEMBERS} 人`);
+      memberInput.setError(`至少 ${MIN_BILL_MEMBERS} 人`);
       return;
     }
     if (!trimmed) {
@@ -122,21 +129,10 @@ export function TripRoomFlow({ onBack, onCreated }: TripRoomFlowProps) {
               />
             ))}
             <ListFull>
-              <MemberNameInput
-                value={memberInput}
-                onChange={(value) => {
-                  setMemberInput(value);
-                  setMemberError(null);
-                }}
-                onAdd={addMember}
-              />
+              <MemberNameInput {...memberInput.inputProps} />
             </ListFull>
           </List>
-          {memberError ? (
-            <p className="mt-2 text-[13px] text-[var(--bad)]" role="alert">
-              {memberError}
-            </p>
-          ) : null}
+          <MemberNameError message={memberInput.error} />
         </div>
       </div>
 

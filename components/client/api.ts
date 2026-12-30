@@ -74,6 +74,7 @@ export interface PublicBillDto {
 export interface PublicTripMemberDto {
   id: string;
   name: string;
+  isActive: boolean;
   /** 先幫大家付了多少。 */
   paid: number;
   share: number;
@@ -85,6 +86,17 @@ export interface PublicTripMemberDto {
   balance: number;
   /** 收款帳號，未填為 null。 */
   payment: PaymentInfo | null;
+}
+
+export interface UpdateTripMemberPayload {
+  name?: string;
+  isActive?: boolean;
+}
+
+export interface UpdateTripMemberResponseDto {
+  id: string;
+  name: string;
+  isActive: boolean;
 }
 
 export interface PublicTripItemDto {
@@ -315,6 +327,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   too_many_items: "花費筆數已滿",
   payment_not_found: "付款紀錄已刪除",
   too_many_payments: "付款紀錄筆數已滿",
+  member_not_found: "找不到這個人",
+  duplicate_name: "換一個名字",
+  too_many_members: "人數或花費筆數已滿",
   too_many_changes: "這個網路的新增次數已滿，下個整點再試",
   too_many_rooms: "這個網路的建房次數已滿，下個整點再試",
   internal_error: "暫時連不上，晚點再試",
@@ -506,6 +521,32 @@ export function saveTripMemberAccount(
       method: "PUT",
       headers: { "Content-Type": "application/json", ...ownerHeaders(actor.ownerKey) },
       body: JSON.stringify({ payment: next, previous, actorId: actor.memberId }),
+    },
+  );
+}
+
+export function addTripMember(
+  code: string,
+  name: string,
+): Promise<ApiResult<{ id: string }>> {
+  return apiFetch(`/api/rooms/${encodeURIComponent(code)}/members`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function updateTripMember(
+  code: string,
+  memberId: string,
+  patch: UpdateTripMemberPayload,
+): Promise<ApiResult<UpdateTripMemberResponseDto>> {
+  return apiFetch(
+    `/api/rooms/${encodeURIComponent(code)}/members/${encodeURIComponent(memberId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
     },
   );
 }

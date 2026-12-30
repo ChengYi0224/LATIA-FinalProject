@@ -3,11 +3,16 @@ import type { CreateRoomResult } from "@/lib/db/bill";
 import { logDbError, mapDbResultString, mapPgErrorCode } from "@/lib/db/errors";
 import { getServiceRoleClient } from "@/lib/db/supabase";
 import type { DbErrorResult, DbMutationFailure, SplitMode } from "@/lib/db/types";
-import type { PaymentInfo, TripItemBody, TripPaymentBody } from "@/lib/validation/room";
+import type {
+  PaymentInfo,
+  TripItemBody,
+  TripPaymentBody,
+  UpdateTripMemberBody,
+} from "@/lib/validation/room";
 import type { Sha256Hex } from "@/lib/vote/crypto";
 
 export interface TripDataRecord {
-  members: Array<{ id: string; name: string; payment: PaymentInfo | null }>;
+  members: Array<{ id: string; name: string; isActive: boolean; payment: PaymentInfo | null }>;
   items: Array<{
     id: string;
     name: string;
@@ -36,6 +41,7 @@ interface TripPayload {
   members: Array<{
     id: string;
     name: string;
+    is_active?: boolean;
     payment_bank_code?: string | null;
     payment_account?: string | null;
   }>;
@@ -70,6 +76,10 @@ export interface TripActor {
   isOwner: boolean;
   memberId: string | null;
 }
+
+export type TripMemberUpdateResult =
+  | { ok: true; member: { id: string; name: string; isActive: boolean } }
+  | { ok: false; reason: DbMutationFailure };
 
 export interface CreateTripRoomInput {
   code: string;
@@ -114,6 +124,12 @@ export interface TripDb {
     next: PaymentInfo | null,
     previous: PaymentInfo | null,
   ): Promise<TripMutationResult>;
+  createTripMember(roomId: string, name: string): Promise<TripMutationResult>;
+  updateTripMember(
+    roomId: string,
+    memberId: string,
+    patch: UpdateTripMemberBody,
+  ): Promise<TripMemberUpdateResult>;
 }
 
 /** 建立旅行房間資料層實例。未傳入 client 時使用伺服器 service role 連線。 */
@@ -157,6 +173,8 @@ export function createTripDb(client?: SupabaseClient): TripDb {
         members: payload.members.map((row) => ({
           id: row.id,
           name: row.name,
+          // 舊的資料庫函式沒有這一欄，當成沒停用
+          isActive: row.is_active ?? true,
           payment:
             // 舊的資料庫函式沒有這兩欄，也當成沒填
             row.payment_bank_code && row.payment_account
@@ -191,7 +209,8 @@ export function createTripDb(client?: SupabaseClient): TripDb {
       | "delete_trip_item"
       | "save_trip_payment"
       | "delete_trip_payment"
-      | "set_trip_member_account",
+      | "set_trip_member_account"
+      | "add_trip_member",
     params: Record<string, unknown>,
   ): Promise<TripMutationResult> {
     const { data, error } = await resolveClient().rpc(fn, params);
@@ -207,6 +226,44 @@ export function createTripDb(client?: SupabaseClient): TripDb {
     return typeof payload?.id === "string"
       ? { ok: true, id: payload.id }
       : { ok: false, reason: "internal_error" };
+  }
+
+  async function updateTripMember(
+    roomId: string,
+    memberId: string,
+    patch: UpdateTripMemberBody,
+  ): Promise<TripMemberUpdateResult> {
+    const { data, error } = await resolveClient().rpc("update_trip_member", {
+      p_room_id: roomId,
+      p_member_id: memberId,
+      p_name: patch.name ?? null,
+      p_is_active: patch.isActive ?? null,
+    });
+    if (error) {
+      logDbError("update_trip_member", error.code);
+      return { ok: false, reason: mapPgErrorCode(error.code) };
+    }
+    const payload = data as {
+      status?: unknown;
+      id?: unknown;
+      name?: unknown;
+      is_active?: unknown;
+    } | null;
+    const status = mapDbResultString(String(payload?.status));
+    if (status !== "ok") {
+      return { ok: false, reason: status };
+    }
+    if (
+      typeof payload?.id !== "string" ||
+      typeof payload.name !== "string" ||
+      typeof payload.is_active !== "boolean"
+    ) {
+      return { ok: false, reason: "internal_error" };
+    }
+    return {
+      ok: true,
+      member: { id: payload.id, name: payload.name, isActive: payload.is_active },
+    };
   }
 
   return {
@@ -260,6 +317,9 @@ export function createTripDb(client?: SupabaseClient): TripDb {
         p_previous_bank_code: previous?.bankCode ?? null,
         p_previous_account: previous?.account ?? null,
       }),
+    createTripMember: (roomId, name) =>
+      mutateTrip("add_trip_member", { p_room_id: roomId, p_name: name }),
+    updateTripMember,
   };
 }
 
@@ -272,3 +332,5 @@ export const deleteTripItem = defaultTripDb.deleteTripItem;
 export const saveTripPayment = defaultTripDb.saveTripPayment;
 export const deleteTripPayment = defaultTripDb.deleteTripPayment;
 export const setTripMemberAccount = defaultTripDb.setTripMemberAccount;
+export const createTripMember = defaultTripDb.createTripMember;
+export const updateTripMember = defaultTripDb.updateTripMember;

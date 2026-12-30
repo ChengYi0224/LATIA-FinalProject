@@ -16,6 +16,7 @@ import { canClaimItems } from "@/components/client/claims";
 import { createLoadGuard } from "@/components/client/load-guard";
 import { useRoomRevealSync } from "@/components/client/realtime";
 import { keepLocalVotes } from "@/components/client/room-votes";
+import { applyMemberEdits, useTripMemberEdits } from "@/components/client/use-trip-member-edits";
 import {
   getOrCreateVoteToken,
   pushRecentRoom,
@@ -32,6 +33,7 @@ import { List, ListRow, NamesRow } from "@/components/list";
 import { PageTitle } from "@/components/page-title";
 import { RadioDot } from "@/components/radio-dot";
 import { TripScreen } from "@/components/trip-screen";
+import { getMemberTag, sortTripMembers } from "@/components/trip-view";
 import { useToast } from "@/components/toast";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
 import type { VoteAnswer } from "@/lib/validation/vote";
@@ -40,8 +42,8 @@ interface RoomScreenProps {
   code: string;
 }
 
-/** 分帳和旅行房間的畫面：選身分、認領品項、帳單（旅行是花費）、旅行的結算。 */
-type BillView = "pick" | "claim" | "bill" | "settle";
+/** 分帳和旅行房間的畫面：選身分、認領品項、帳單（旅行是花費）、旅行的結算和名單。 */
+type BillView = "pick" | "claim" | "bill" | "settle" | "members";
 
 interface BillHistoryState {
   billView?: BillView;
@@ -143,7 +145,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
           setBillView(
             validStored === null
               ? "pick"
-              : keptView === "claim" || keptView === "settle"
+              : keptView === "claim" || keptView === "settle" || keptView === "members"
                 ? keptView
                 : "bill",
           );
@@ -203,6 +205,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
   const handleRefresh = useCallback(() => {
     return loadRoom(voteToken);
   }, [loadRoom, voteToken]);
+  const { edits: memberEdits, editMember } = useTripMemberEdits(normalizedCode, handleRefresh);
 
   const isRoomOpen =
     state.kind === "ready" && state.data.room.status === "open";
@@ -295,6 +298,11 @@ export function RoomScreen({ code }: RoomScreenProps) {
   const handleOpenSettle = () => {
     pushBillView("bill", "settle");
     setBillView("settle");
+  };
+
+  const handleOpenMembers = () => {
+    pushBillView("bill", "members");
+    setBillView("members");
   };
 
   const handleBackToPicker = () => {
@@ -430,7 +438,8 @@ export function RoomScreen({ code }: RoomScreenProps) {
     );
   }
 
-  const { room, questions, bill, trip } = state.data;
+  const { room, questions, bill } = state.data;
+  const trip = state.data.trip && applyMemberEdits(state.data.trip, memberEdits);
   const closed = room.status === "closed";
   const multipleQuestions = questions.length > 1;
   const allRevealed =
@@ -443,7 +452,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
       : null;
 
   const tripMember = trip?.members.find((member) => member.id === selectedMemberId) ?? null;
-  const people = (bill ?? trip)?.members;
+  const people = trip ? sortTripMembers(trip.members) : bill?.members;
 
   if (people && (billView === "pick" || !(selectedMember ?? tripMember))) {
     return (
@@ -475,12 +484,21 @@ export function RoomScreen({ code }: RoomScreenProps) {
             {people.map(({ id, name }) => {
               const isSelected = selectedMemberId === id;
               const payer = bill?.members.find((member) => member.id === id);
+              const tripEntry = trip?.members.find((member) => member.id === id);
+              const isDisabled = tripEntry !== undefined && !tripEntry.isActive;
               return (
                 <ListRow
                   key={id}
                   name={name}
-                  tag={payer?.isPayer ? "付款" : payer?.paidAt ? "已收到" : undefined}
-                  tagTone={payer?.isPayer ? "faint" : "ok"}
+                  tag={
+                    payer?.isPayer
+                      ? "付款"
+                      : payer?.paidAt
+                        ? "已收到"
+                        : tripEntry && getMemberTag(tripEntry)
+                  }
+                  tagTone={payer?.isPayer || isDisabled ? "faint" : "ok"}
+                  dim={isDisabled}
                   trail={<RadioDot checked={isSelected} />}
                   role="radio"
                   checked={isSelected}
@@ -502,9 +520,12 @@ export function RoomScreen({ code }: RoomScreenProps) {
         member={tripMember}
         ownerKey={ownerKey}
         settling={billView === "settle"}
+        managingMembers={billView === "members"}
         onOpenSettle={handleOpenSettle}
+        onOpenMembers={handleOpenMembers}
         onBack={handleBackToPicker}
         onRefresh={handleRefresh}
+        onEditMember={(memberId, patch) => void editMember(memberId, patch)}
       />
     );
   }

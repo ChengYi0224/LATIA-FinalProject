@@ -11,6 +11,7 @@ import type {
   PublicTripMemberDto,
   PublicTripPaymentDto,
   TripPaymentPayload,
+  UpdateTripMemberPayload,
 } from "@/components/client/api";
 import { useModalHistory } from "@/components/client/use-modal-history";
 import { CopyLinkItem } from "@/components/copy-link-item";
@@ -20,6 +21,7 @@ import { PageTitle } from "@/components/page-title";
 import { Popover, PopoverItem } from "@/components/popover";
 import { TripAccountModal } from "@/components/trip-account-modal";
 import { TripItemModal } from "@/components/trip-item-modal";
+import { TripMembersScreen } from "@/components/trip-members-screen";
 import { TripPaymentModal } from "@/components/trip-payment-modal";
 import {
   TripItemsTable,
@@ -53,22 +55,29 @@ interface TripScreenProps {
   ownerKey: string | null;
   /** 正在看全部人的結算。 */
   settling: boolean;
+  /** 正在管理名單。 */
+  managingMembers: boolean;
   onOpenSettle: () => void;
+  onOpenMembers: () => void;
   onBack: () => void;
-  /** 花費、付款紀錄或收款帳號有變動之後，重新讀取房間。 */
+  /** 花費、付款紀錄、收款帳號或名單有變動之後，重新讀取房間。 */
   onRefresh: () => Promise<void>;
+  onEditMember: (memberId: string, patch: UpdateTripMemberPayload) => void;
 }
 
-/** 旅行房間。開房的人和朋友用同一頁，大家都能記花費與付款紀錄。 */
+/** 旅行房間。開房的人和朋友用同一頁，大家都能記花費、付款紀錄和改名單。 */
 export function TripScreen({
   room,
   trip,
   member,
   ownerKey,
   settling,
+  managingMembers,
   onOpenSettle,
+  onOpenMembers,
   onBack,
   onRefresh,
+  onEditMember,
 }: TripScreenProps) {
   const modal = useModalHistory<TripModal>();
   const closed = room.status === "closed";
@@ -80,6 +89,19 @@ export function TripScreen({
     onClose: modal.close,
     onRefresh,
   };
+
+  if (managingMembers) {
+    return (
+      <TripMembersScreen
+        code={room.code}
+        trip={trip}
+        closed={closed}
+        onBack={onBack}
+        onRefresh={onRefresh}
+        onEditMember={onEditMember}
+      />
+    );
+  }
 
   if (settling) {
     return (
@@ -160,6 +182,14 @@ export function TripScreen({
                 結算
               </PopoverItem>
             )}
+            <PopoverItem
+              onClick={() => {
+                closeMenu();
+                onOpenMembers();
+              }}
+            >
+              名單
+            </PopoverItem>
           </>
         )}
       />

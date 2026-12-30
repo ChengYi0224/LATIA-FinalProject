@@ -35,7 +35,6 @@ import {
   updateBillItem,
   validateBillDraft,
   validateBillItemInput,
-  validateBillMemberInput,
   type BillDraft,
   type BillFieldErrors,
   type BillRoundUpMode,
@@ -53,7 +52,11 @@ import { CheckBox } from "@/components/check-box";
 import { usePickedIds } from "@/components/client/use-picked-ids";
 import { CloseIcon, EditIcon } from "@/components/icons";
 import { List, ListFull, ListRow } from "@/components/list";
-import { MemberNameInput } from "@/components/member-name-input";
+import {
+  MemberNameError,
+  MemberNameInput,
+  useMemberNameInput,
+} from "@/components/member-name-input";
 import { Modal } from "@/components/modal";
 import { PageTitle } from "@/components/page-title";
 import { PaymentFields } from "@/components/payment-fields";
@@ -129,6 +132,11 @@ export function BillRoomFlow({
     editingIdRef.current = id;
     setEditingIdState(id);
   };
+  const clearEditingId = (id: string) => {
+    if (editingIdRef.current === id) {
+      setEditingId(null);
+    }
+  };
 
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [receiptText, setReceiptText] = useState("");
@@ -143,8 +151,24 @@ export function BillRoomFlow({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Step 2: 名單
-  const [memberInput, setMemberInput] = useState("");
-  const [memberInputError, setMemberInputError] = useState<string | null>(null);
+  const addMember = (name: string) => {
+    const currentDraft = store.get();
+    const id = `bm-${getNextDraftSeq(currentDraft.members, "bm-", 1)}`;
+    setDraft((prev) => addBillMemberDraft(prev, id, name));
+    setFieldErrors((prev) => ({
+      ...prev,
+      members: undefined,
+      payer: undefined,
+      signal: undefined,
+    }));
+  };
+  const memberInput = useMemberNameInput({
+    members: draft.members,
+    onAdd: (name, clear) => {
+      addMember(name);
+      clear();
+    },
+  });
 
   // Step 4: 匿名投票模板與門檻展開狀態
   const [templates, setTemplates] = useState<QuestionTemplateDto[]>([]);
@@ -298,27 +322,6 @@ export function BillRoomFlow({
     setFieldErrors((prev) => ({ ...prev, items: undefined }));
   };
 
-  /** 回傳有沒有加成功。 */
-  const handleAddMember = (): boolean => {
-    const check = validateBillMemberInput(memberInput, draft.members);
-    if (!check.ok) {
-      setMemberInputError(check.message);
-      return false;
-    }
-    const currentDraft = store.get();
-    const id = `bm-${getNextDraftSeq(currentDraft.members, "bm-", 1)}`;
-    setDraft((prev) => addBillMemberDraft(prev, id, check.name));
-    setMemberInput("");
-    setMemberInputError(null);
-    setFieldErrors((prev) => ({
-      ...prev,
-      members: undefined,
-      payer: undefined,
-      signal: undefined,
-    }));
-    return true;
-  };
-
   const handleRemoveMember = (id: string) => {
     setDraft((prev) => removeBillMemberDraft(prev, id));
     setFieldErrors((prev) => ({
@@ -360,9 +363,14 @@ export function BillRoomFlow({
       return;
     }
     // 打了名字但還沒按新增，下一步要一起算進去
-    const hasPendingName = memberInput.trim().length > 0;
-    if (hasPendingName && !handleAddMember()) {
-      return;
+    const hasPendingName = memberInput.value.trim().length > 0;
+    if (hasPendingName) {
+      const validName = memberInput.validate();
+      if (!validName) {
+        return;
+      }
+      addMember(validName);
+      memberInput.clear();
     }
     if (draft.members.length + (hasPendingName ? 1 : 0) < MIN_BILL_MEMBERS) {
       setFieldErrors((prev) => ({
@@ -603,9 +611,9 @@ export function BillRoomFlow({
                           item={item}
                           onSave={(patch) => {
                             setDraft((prev) => updateBillItem(prev, item.id, patch));
-                            setEditingId(null);
+                            clearEditingId(item.id);
                           }}
-                          onCancel={() => setEditingId(null)}
+                          onCancel={() => clearEditingId(item.id)}
                         />
                       </ListFull>
                     );
@@ -876,9 +884,9 @@ export function BillRoomFlow({
                       others={draft.members.filter((entry) => entry.id !== member.id)}
                       onSave={(name) => {
                         setDraft((prev) => renameBillMember(prev, member.id, name));
-                        setEditingId(null);
+                        clearEditingId(member.id);
                       }}
-                      onCancel={() => setEditingId(null)}
+                      onCancel={() => clearEditingId(member.id)}
                     />
                   </ListFull>
                 );
@@ -919,27 +927,12 @@ export function BillRoomFlow({
               );
             })}
             <ListFull>
-              <MemberNameInput
-                value={memberInput}
-                onChange={(value) => {
-                  setMemberInput(value);
-                  setMemberInputError(null);
-                }}
-                onAdd={handleAddMember}
-              />
+              <MemberNameInput {...memberInput.inputProps} />
             </ListFull>
           </List>
 
-          {memberInputError ? (
-            <p className="mt-2 text-[13px] text-[var(--bad)]" role="alert">
-              {memberInputError}
-            </p>
-          ) : null}
-          {fieldErrors.members ? (
-            <p className="mt-2 text-[13px] text-[var(--bad)]" role="alert">
-              {fieldErrors.members}
-            </p>
-          ) : null}
+          <MemberNameError message={memberInput.error} />
+          <MemberNameError message={fieldErrors.members} />
         </div>
 
         <div className="flex-1" />

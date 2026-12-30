@@ -758,6 +758,52 @@ def run_fast_paid_flow(browser) -> None:
     page.wait_for_timeout(5000)
     expect(boxes[0]).to_be_checked()
 
+    # 前一次失敗，後面又點過時，接著送最後那次（未收款→勾選失敗→取消成功、已收款→取消失敗→勾回成功）
+    page.evaluate("""() => {
+      window.__paidLog = [];
+      let finishFirst = null;
+      let mode = null;
+      window.__setPaidTestMode = (next) => { window.__paidLog = []; mode = next; finishFirst = null; };
+      window.__releaseFirstPaid = () => { if (finishFirst) finishFirst(); };
+      const json = (body, status = 200) => new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+      window.fetch = async (input, init = {}) => {
+        const url = String(input.url || input);
+        if (!url.includes("/api/rooms/")) return realFetch(input, init);
+        if (init.method !== "PATCH") {
+          return new Promise(() => {});
+        }
+        const id = url.split("/members/")[1];
+        const body = JSON.parse(init.body);
+        window.__paidLog.push(body.paid);
+        if (window.__paidLog.length === 1) {
+          await new Promise((resolve) => { finishFirst = resolve; });
+          if (mode === "check_fail_then_uncheck") return json({ error: "amount_changed" }, 409);
+          return json({ error: "internal_error" }, 500);
+        }
+        return json({ id, name: id, paidAt: body.paid ? "2026-12-29T00:00:00Z" : null });
+      };
+    }""")
+    page.evaluate("() => window.__setPaidTestMode('check_fail_then_uncheck')")
+    boxes[1].click()
+    page.wait_for_function("() => window.__paidLog.length === 1")
+    boxes[1].click()
+    page.evaluate("() => window.__releaseFirstPaid()")
+    page.wait_for_function("() => window.__paidLog.length === 2", timeout=4000)
+    expect(boxes[1]).not_to_be_checked()
+    expect(page.get_by_text("金額已變更，請再確認")).to_have_count(0)
+
+    page.evaluate("() => window.__setPaidTestMode('uncheck_fail_then_check')")
+    boxes[0].click()
+    page.wait_for_function("() => window.__paidLog.length === 1")
+    boxes[0].click()
+    page.evaluate("() => window.__releaseFirstPaid()")
+    page.wait_for_function("() => window.__paidLog.length === 2", timeout=4000)
+    expect(boxes[0]).to_be_checked()
+    expect(page.get_by_text("暫時連不上，晚點再試")).to_have_count(0)
+
     # 沒有網路時沒存成功，也查不到最新的，回到上次存成功的樣子
     page.evaluate("() => { window.fetch = () => Promise.reject(new TypeError('offline')); }")
     for box in boxes:
@@ -840,7 +886,7 @@ def run_edit_room_flow(browser) -> None:
     def open_edit() -> None:
         page.get_by_role("button", name="更多").click()
         page.get_by_role("menuitem", name="編輯").click()
-        expect(page.get_by_label("房間名稱")).to_have_value(room["room"]["name"])
+        expect(page.get_by_label("房間名稱")).to_have_value(room["room"]["name"], timeout=10000)
 
     manage_url = f"{BASE_URL}/manage/TSTEDT?k=mock-owner-key-1234567890"
     page.goto(manage_url)
@@ -875,6 +921,18 @@ def run_edit_room_flow(browser) -> None:
     page.get_by_label("鍋底 的價格").press("Enter")
     expect(page.get_by_role("button", name="編輯 鍋底")).to_contain_text("330")
 
+    # 改品項到一半點別人的列（輸入框沒離開），另一列要打得開且前一個要套用
+    page.get_by_role("button", name="編輯 鍋底").click()
+    page.get_by_label("鍋底 的價格").fill("350")
+    page.evaluate("() => document.querySelector('button[aria-label=\"編輯 啤酒\"]').click()")
+    expect(page.get_by_label("啤酒 的名稱")).to_have_count(1)
+    expect(page.get_by_role("button", name="編輯 鍋底")).to_contain_text("350")
+    page.get_by_label("啤酒 的名稱").press("Escape")
+    page.get_by_role("button", name="編輯 鍋底").click()
+    page.get_by_label("鍋底 的價格").fill("330")
+    page.get_by_label("鍋底 的價格").press("Enter")
+    expect(page.get_by_role("button", name="編輯 鍋底")).to_contain_text("330")
+
     # 重新整理，改過的還在
     page.reload()
     expect(page.get_by_label("房間名稱")).to_have_value("週六火鍋", timeout=10000)
@@ -887,6 +945,18 @@ def run_edit_room_flow(browser) -> None:
     page.evaluate("[...document.querySelectorAll('button')].find((b) => b.textContent === '下一步').click()")
     expect(page.get_by_role("heading", name="分帳")).to_be_visible()
     page.get_by_role("button", name="上一頁").click()
+    expect(page.get_by_role("button", name="編輯 小丙")).to_be_visible()
+
+    # 改名到一半點別人的鉛筆（輸入框沒離開），另一列要打得開且前一個要套用
+    page.get_by_role("button", name="編輯 小丙").click()
+    page.get_by_label("小丙 的名字").fill("小小丙")
+    page.evaluate("() => document.querySelector('button[aria-label=\"編輯 乙\"]').click()")
+    expect(page.get_by_label("乙 的名字")).to_have_count(1)
+    expect(page.get_by_role("button", name="編輯 小小丙")).to_be_visible()
+    page.get_by_label("乙 的名字").press("Escape")
+    page.get_by_role("button", name="編輯 小小丙").click()
+    page.get_by_label("小小丙 的名字").fill("小丙")
+    page.get_by_label("小小丙 的名字").press("Enter")
     expect(page.get_by_role("button", name="編輯 小丙")).to_be_visible()
     assert_aligned(page)
     page.get_by_label("新增名字").fill("丁")
@@ -1095,45 +1165,68 @@ def touch_drag(page, x: float, y: float, dy: float, steps: int = 8) -> int:
 
 def assert_account_double_tap_safe(page, bank, account, history, saved_list, label: str, touch: bool = False) -> None:
     """展開清單會讓帳號欄移位，連按兩下不能誤選或刪掉用過的帳號。"""
-    bank.fill("555")
-    account.fill("55556666")
-    # 確認輸入完清單是收起的，之後連按才會剛展開
-    expect(history).to_have_count(0)
-    # 等視窗滑入動畫結束，量到的座標才準
+    # 等視窗滑入動畫結束，量到的座標才準（電腦忙時固定等 350ms 可能不夠）
     page.wait_for_timeout(350)
-    box = account.bounding_box()
-    cy = box["y"] + box["height"] / 2
-    # 中央測誤選，右側 20px 測誤按移除鈕
-    targets = [
-        ("center", box["x"] + box["width"] / 2),
-        ("right", box["x"] + box["width"] - 20),
-    ]
-    for pos, tx in targets:
+    page.evaluate("""() => Promise.all(
+      document.getAnimations({ subtree: true })
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => {}))
+    )""")
+    page.evaluate("""() => {
+      if (window.__tapTimes) return;
+      window.__tapTimes = [];
+      document.addEventListener('click', (event) => {
+        if (event.detail > 0) window.__tapTimes.push(performance.now());
+      }, true);
+    }""")
+    for pos in ("center", "right"):
         if touch:
             attempts = [(f"touch-{gap}ms", gap, True) for gap in (120, 250)]
         else:
             attempts = [("mouse-dbl", 0, False), ("mouse-120ms", 120, False)]
         for kind, gap, use_touch in attempts:
-            bank.fill("555")
-            account.fill("55556666")
-            if use_touch:
-                page.touchscreen.tap(tx, cy)
-                page.wait_for_timeout(gap)
-                page.touchscreen.tap(tx, cy)
-            elif gap == 0:
-                page.mouse.dblclick(tx, cy)
-            else:
-                page.mouse.click(tx, cy)
-                page.wait_for_timeout(gap)
-                page.mouse.click(tx, cy)
-            page.wait_for_timeout(100)
-            expect(bank, f"{label} {kind} {pos} 誤改銀行代碼").to_have_value("555")
-            expect(account, f"{label} {kind} {pos} 誤改帳號").to_have_value("55556666")
-            assert page.evaluate("JSON.parse(localStorage.getItem('signal:payments') || '[]')") == saved_list, (
-                f"{label} {kind} {pos} 誤刪用過的帳號"
-            )
-            page.keyboard.press("Escape")
-            expect(history).to_have_count(0)
+            for retry in range(3):
+                # 先換成別的帳號再填回目標值，onChange 才會把清單收起，第一下才會真的「點帳號欄才展開」
+                bank.fill("555")
+                account.fill("0000")
+                account.fill("55556666")
+                expect(history).to_have_count(0)
+                box = account.bounding_box()
+                cy = box["y"] + box["height"] / 2
+                tx = box["x"] + box["width"] / 2 if pos == "center" else box["x"] + box["width"] - 20
+                page.evaluate("() => { window.__tapTimes = []; }")
+                if use_touch:
+                    page.touchscreen.tap(tx, cy)
+                    page.wait_for_timeout(gap)
+                    page.touchscreen.tap(tx, cy)
+                elif gap == 0:
+                    page.mouse.dblclick(tx, cy)
+                else:
+                    page.mouse.click(tx, cy)
+                    page.wait_for_timeout(gap)
+                    page.mouse.click(tx, cy)
+                page.wait_for_timeout(100)
+                taps = page.evaluate("() => window.__tapTimes")
+                # 電腦忙時兩下實際間隔超過 400ms 會超出防護視窗，復原狀態後重試避免誤報
+                if len(taps) >= 2 and taps[1] - taps[0] >= 400 and retry < 2:
+                    page.evaluate(
+                        "(list) => localStorage.setItem('signal:payments', JSON.stringify(list))",
+                        saved_list,
+                    )
+                    if history.count() > 0:
+                        page.keyboard.press("Escape")
+                        expect(history).to_have_count(0)
+                    continue
+                assert len(taps) >= 2 and taps[1] - taps[0] < 400, f"{label} {kind} {pos} 兩下間隔超過 400ms：{taps}"
+                expect(bank, f"{label} {kind} {pos} 誤改銀行代碼").to_have_value("555")
+                expect(account, f"{label} {kind} {pos} 誤改帳號").to_have_value("55556666")
+                assert page.evaluate("JSON.parse(localStorage.getItem('signal:payments') || '[]')") == saved_list, (
+                    f"{label} {kind} {pos} 誤刪用過的帳號"
+                )
+                expect(history, f"{label} {kind} {pos} 沒有展開清單").to_be_visible()
+                page.keyboard.press("Escape")
+                expect(history).to_have_count(0)
+                break
 
 
 def run_payment_history_flow(browser) -> None:
@@ -1250,6 +1343,65 @@ def run_payment_history_flow(browser) -> None:
             # 捲動後點外面仍要能收起
             small.touchscreen.tap(20, 180)
             expect(s_history).to_have_count(0)
+        # 移除鈕連按兩下不能刪掉兩筆（刪掉後會移位），過了 400ms 可以繼續刪，鍵盤連刪不能被擋
+        remove_attempts = (
+            [("touch-120ms", 120, True), ("touch-250ms", 250, True)]
+            if is_touch
+            else [("mouse-dbl", 0, False), ("mouse-120ms", 120, False), ("mouse-250ms", 250, False)]
+        )
+        for kind, gap, use_touch in remove_attempts:
+            small.evaluate(
+                "(list) => localStorage.setItem('signal:payments', JSON.stringify(list))",
+                three_saved,
+            )
+            small.keyboard.press("Escape")
+            s_account.fill("0000")
+            s_account.fill("55556666")
+            expect(s_history).to_have_count(0)
+            if use_touch:
+                s_account.tap()
+            else:
+                s_account.click()
+            expect(s_history.get_by_role("listitem")).to_have_count(3)
+            # 先等過剛展開的 400ms，才能測到「刪掉一筆後重新計時」
+            small.wait_for_timeout(450)
+            rm_box = s_history.get_by_role("button", name="移除 822 9988776655").bounding_box()
+            rx = rm_box["x"] + rm_box["width"] / 2
+            ry = rm_box["y"] + rm_box["height"] / 2
+            if use_touch:
+                small.touchscreen.tap(rx, ry)
+                small.wait_for_timeout(gap)
+                small.touchscreen.tap(rx, ry)
+            elif gap == 0:
+                small.mouse.dblclick(rx, ry)
+            else:
+                small.mouse.click(rx, ry)
+                small.wait_for_timeout(gap)
+                small.mouse.click(rx, ry)
+            expect(s_history.get_by_role("listitem"), f"移除鈕 {kind} 連按刪掉兩筆").to_have_count(2)
+            # 等過 400ms 後再點同一位置，應可正常刪掉移位上來的下一筆
+            small.wait_for_timeout(450)
+            if use_touch:
+                small.touchscreen.tap(rx, ry)
+            else:
+                small.mouse.click(rx, ry)
+            expect(s_history.get_by_role("listitem")).to_have_count(1)
+        if not is_touch:
+            small.evaluate(
+                "(list) => localStorage.setItem('signal:payments', JSON.stringify(list))",
+                three_saved,
+            )
+            s_account.fill("0000")
+            s_account.fill("55556666")
+            expect(s_history).to_have_count(0)
+            s_account.click()
+            expect(s_history.get_by_role("listitem")).to_have_count(3)
+            small.wait_for_timeout(450)
+            for _ in range(2):
+                small.keyboard.press("Tab")
+                small.keyboard.press("Tab")
+                small.keyboard.press("Enter")
+            expect(s_history.get_by_role("listitem")).to_have_count(1)
         small_ctx.close()
 
     context.close()
@@ -1849,34 +2001,42 @@ def run_first_visit_flow(browser) -> None:
 
 
 def make_trip_api():
-    """假的旅行房間：記住花費、付款紀錄與收款帳號，照餘額算結算。"""
-    names = ["阿義", "小華", "小美"]
+    """假的旅行房間：記住花費、付款紀錄、收款帳號與名單，照餘額算結算。"""
     state = {
         "status": "open",
+        "members": [
+            {"id": "m-0", "name": "阿義", "isActive": True},
+            {"id": "m-1", "name": "小華", "isActive": True},
+            {"id": "m-2", "name": "小美", "isActive": True},
+        ],
+        "nextMember": 3,
         "items": [],
         "payments": [],
-        "member_payments": {f"m-{i}": None for i in range(len(names))},
+        "member_payments": {},
         "requests": [],
+        "delayPatchMs": 0,
+        "failNextActivePatch": False,
+        "held": None,  # 放一個 list 就先扣住名單的請求，模擬很慢的網路
     }
 
     def trip(is_owner: bool):
         members = [
             {
-                "id": f"m-{i}",
-                "name": name,
+                **member,
                 "paid": 0,
                 "share": 0,
                 "sent": 0,
                 "received": 0,
-                "payment": state["member_payments"][f"m-{i}"],
+                "payment": state["member_payments"].get(member["id"]),
             }
-            for i, name in enumerate(names)
+            for member in state["members"]
         ]
         by_id = {m["id"]: m for m in members}
         items = []
         for item in state["items"]:
-            count = sum(item["weights"].values())
-            shares = {k: item["price"] * w / count for k, w in item["weights"].items()}
+            weights = {m["id"]: item["weights"].get(m["id"], 0) for m in state["members"]}
+            count = sum(weights.values())
+            shares = {k: item["price"] * w / count for k, w in weights.items()}
             items.append({
                 "id": item["id"],
                 "name": item["name"],
@@ -1886,7 +2046,7 @@ def make_trip_api():
                 "revision": item["revision"],
                 "splitMode": item["splitMode"],
                 "shares": shares,
-                "weights": item["weights"],
+                "weights": weights,
             })
             for member in members:
                 member["share"] += shares[member["id"]]
@@ -1949,6 +2109,9 @@ def make_trip_api():
         if req.method == "GET":
             route.fulfill(json={"room": room, "questions": [], "trip": trip(is_owner)})
             return
+        if state["held"] is not None and "/members" in path:
+            state["held"].append(route)
+            return
         state["requests"].append((req.method, path.split("/api")[1], body))
         if path.endswith("/api/rooms"):
             route.fulfill(status=201, json={"room": room, "ownerKey": "owner"})
@@ -1962,11 +2125,45 @@ def make_trip_api():
             if not is_owner and actor_id != member_id:
                 route.fulfill(status=403, json={"error": "forbidden"})
                 return
-            if state["member_payments"][member_id] != body["previous"]:
+            if state["member_payments"].get(member_id) != body["previous"]:
                 route.fulfill(status=409, json={"error": "conflict"})
                 return
             state["member_payments"][member_id] = body["payment"]
             route.fulfill(json={"id": member_id})
+            return
+        if path.endswith("/members") and req.method == "POST":
+            name = (body.get("name") or "").strip()
+            if any(m["name"] == name for m in state["members"]):
+                route.fulfill(status=409, json={"error": "duplicate_name"})
+                return
+            member_id = f"m-{state['nextMember']}"
+            state["nextMember"] += 1
+            state["members"].append({"id": member_id, "name": name, "isActive": True})
+            for item in state["items"]:
+                item["weights"][member_id] = 0
+            route.fulfill(status=201, json={"id": member_id})
+            return
+        if "/members/" in path and req.method == "PATCH":
+            if state["delayPatchMs"] > 0:
+                time.sleep(state["delayPatchMs"] / 1000)
+            if "isActive" in body and state["failNextActivePatch"]:
+                state["failNextActivePatch"] = False
+                route.fulfill(status=500, json={"error": "internal_error"})
+                return
+            member_id = path.rsplit("/", 1)[1]
+            target = next((m for m in state["members"] if m["id"] == member_id), None)
+            if target is None:
+                route.fulfill(status=404, json={"error": "member_not_found"})
+                return
+            if "name" in body:
+                next_name = (body["name"] or "").strip()
+                if next_name != target["name"] and any(m["name"] == next_name for m in state["members"]):
+                    route.fulfill(status=409, json={"error": "duplicate_name"})
+                    return
+                target["name"] = next_name
+            if "isActive" in body:
+                target["isActive"] = bool(body["isActive"])
+            route.fulfill(json={**target})
             return
         if "/payments" in path:
             if req.method == "POST":
@@ -2017,7 +2214,8 @@ def make_trip_api():
             return
         if req.method == "POST":
             item_id = f"i-{len(state['requests'])}"
-            state["items"].append({"id": item_id, "revision": 1, **body})
+            weights = {m["id"]: body["weights"].get(m["id"], 0) for m in state["members"]}
+            state["items"].append({"id": item_id, "revision": 1, **{**body, "weights": weights}})
             route.fulfill(status=201, json={"id": item_id})
             return
         item_id = path.rsplit("/", 1)[1]
@@ -2030,7 +2228,8 @@ def make_trip_api():
             route.fulfill(status=409, json={"error": "conflict"})
             return
         if req.method == "PUT":
-            state["items"][index] = {"id": item_id, **body, "revision": revision + 1}
+            weights = {m["id"]: body["weights"].get(m["id"], 0) for m in state["members"]}
+            state["items"][index] = {"id": item_id, **{**body, "weights": weights}, "revision": revision + 1}
         else:
             state["items"].pop(index)
         route.fulfill(json={"id": item_id})
@@ -2729,6 +2928,375 @@ def run_trip_payments_flow(browser) -> None:
     print("PASS: trip payments flow")
 
 
+def run_trip_members_flow(browser) -> None:
+    """旅行途中加人、改名、停用、重新啟用，以及花費視窗開著時有人加進名單。"""
+    state, handle = make_trip_api()
+    state["items"].append({
+        "id": "i-seed", "name": "民宿", "price": 1500, "payerId": "m-0", "editorId": "m-0",
+        "revision": 1, "splitMode": "equal", "weights": {"m-0": 1, "m-1": 1, "m-2": 1},
+    })
+    context = browser.new_context(viewport={"width": 360, "height": 780})
+    context.route("**/api/**", handle)
+    page = context.new_page()
+
+    page.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+    page.get_by_role("radio", name="阿義").click()
+    expect(page.get_by_role("heading", name="花蓮三天兩夜")).to_be_visible()
+
+    # 從「⋯」選單進入名單頁
+    page.get_by_role("button", name="更多").click()
+    expect(page.get_by_role("menuitem", name="複製連結")).to_be_visible()
+    expect(page.get_by_role("menuitem", name="名單")).to_be_visible()
+    maybe_shot(page, "trip-menu.png")
+    page.get_by_role("menuitem", name="名單").click()
+    expect(page.get_by_role("heading", name="名單")).to_be_visible()
+    assert_aligned(page)
+    assert_no_hscroll(page, "名單和停用的人")
+
+    # 加人：撞名、超過 12 字會擋下，正常加人排在啟用中最後
+    add_input = page.get_by_label("新增名字")
+    add_input.fill("阿義")
+    page.get_by_role("button", name="新增").click()
+    expect(page.get_by_text("換一個名字")).to_be_visible()
+    add_input.fill("一二三四五六七八九十一二三")
+    page.get_by_role("button", name="新增").click()
+    expect(page.get_by_text("最多 12 字")).to_be_visible()
+    add_input.fill("小新")
+    add_input.press("Enter")
+    expect(page.get_by_text("已新增")).to_be_visible()
+    expect(page.get_by_text("小新", exact=True)).to_be_visible()
+    assert_aligned(page)
+
+    # 改名：撞名顯示「換一個名字」不存；合法名字按 Escape 也不送出；後端撞名退回原名；改成「阿華」套用
+    page.wait_for_timeout(2000)
+    page.get_by_role("button", name="編輯 小華").click()
+    rename_input = page.get_by_label("小華 的名字")
+    rename_input.fill("小新")
+    expect(page.get_by_text("換一個名字")).to_be_visible()
+    maybe_shot(page, "trip-members-rename.png")
+    rename_input.press("Escape")
+    expect(page.get_by_role("button", name="編輯 小華")).to_be_visible()
+    before_esc = len(state["requests"])
+    page.get_by_role("button", name="編輯 小華").click()
+    page.get_by_label("小華 的名字").fill("合法取消")
+    page.get_by_label("小華 的名字").press("Escape")
+    page.wait_for_timeout(200)
+    expect(page.get_by_role("button", name="編輯 小華")).to_be_visible()
+    assert len(state["requests"]) == before_esc, "合法改名按 Escape 不該送出 PATCH"
+    # 模擬另一支手機先改名撞名，PATCH 回 409 duplicate_name 後顯示原因並退回原名
+    state["members"].append({"id": "m-tmp", "name": "小撞", "isActive": True})
+    page.get_by_role("button", name="編輯 小華").click()
+    page.get_by_label("小華 的名字").fill("小撞")
+    page.get_by_label("小華 的名字").press("Enter")
+    expect(page.get_by_text("換一個名字")).to_be_visible()
+    expect(page.get_by_role("button", name="編輯 小華")).to_be_visible()
+    state["members"] = [m for m in state["members"] if m["id"] != "m-tmp"]
+    page.reload(wait_until="networkidle")
+    page.get_by_role("button", name="編輯 小華").click()
+    page.get_by_label("小華 的名字").fill("阿華")
+    page.get_by_label("小華 的名字").press("Enter")
+    expect(page.get_by_role("button", name="編輯 阿華")).to_be_visible()
+    page.reload(wait_until="networkidle")
+    expect(page.get_by_role("heading", name="名單")).to_be_visible()
+    expect(page.get_by_role("button", name="編輯 阿華")).to_be_visible()
+
+    def toggle(action, name):
+        """平常只有鉛筆，點了才看得到停用。"""
+        page.get_by_role("button", name=f"編輯 {name}").click()
+        page.get_by_role("button", name=f"{action} {name}").click()
+
+    # 停用直接切換不跳確認，排在最後並標「已停用」
+    expect(page.get_by_role("button", name="停用")).to_have_count(0)
+    toggle("停用", "阿華")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.get_by_text("已停用")).to_be_visible()
+    rows = page.get_by_role("region", name="名單").locator("[data-col=name]")
+    expect(rows.nth(0)).to_have_text("阿義")
+    expect(rows.nth(1)).to_have_text("小美")
+    expect(rows.nth(2)).to_have_text("小新")
+    expect(rows.nth(3)).to_have_text("阿華")
+    assert_aligned(page)
+    assert_no_hscroll(page, "名單和停用的人")
+    maybe_shot(page, "trip-members-list.png")
+
+    # 前一次還沒存完又改，最後仍停在點完的狀態（且再重新啟用）
+    state["delayPatchMs"] = 250
+    for action in ("停用", "啟用", "停用"):
+        toggle(action, "小新")
+    page.wait_for_timeout(1200)
+    assert next(m for m in state["members"] if m["name"] == "小新")["isActive"] is False
+    expect(page.get_by_text("已停用")).to_have_count(2)
+    toggle("啟用", "小新")
+    page.wait_for_timeout(500)
+    expect(page.get_by_text("已停用")).to_have_count(1)
+    state["delayPatchMs"] = 0
+
+    # 名字改到一半按停用，兩件都會存
+    page.get_by_role("button", name="編輯 小美").click()
+    maybe_shot(page, "trip-members-edit.png")
+    page.get_by_label("小美 的名字").fill("美美")
+    page.get_by_role("button", name="停用 小美").click()
+    expect(page.get_by_role("button", name="編輯 美美")).to_be_visible()
+    page.wait_for_timeout(600)
+    member = next(m for m in state["members"] if m["id"] == "m-2")
+    assert (member["name"], member["isActive"]) == ("美美", False), member
+    toggle("啟用", "美美")
+    page.get_by_role("button", name="編輯 美美").click()
+    page.get_by_label("美美 的名字").fill("小美")
+    page.get_by_label("美美 的名字").press("Enter")
+    expect(page.get_by_role("button", name="編輯 小美")).to_be_visible()
+    page.wait_for_timeout(600)
+
+    # 自己被停用、全部停用都允許
+    toggle("停用", "阿義")
+    toggle("停用", "小美")
+    toggle("停用", "小新")
+    expect(page.get_by_text("已停用")).to_have_count(4)
+
+    # 回到花費頁：自己被停用不另外提醒，新增花費付款人預設仍是自己，分攤預設 0 人
+    page.get_by_role("button", name="上一頁").click()
+    expect(page.get_by_role("heading", name="花蓮三天兩夜")).to_be_visible()
+    page.get_by_role("button", name="新增花費").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("button", name="付款人 阿義")).to_be_visible()
+    expect(dialog.get_by_role("button", name="分攤 平分 0 人")).to_be_visible()
+    dialog.get_by_label("花費名稱").fill("停車費")
+    dialog.get_by_label("價格").fill("100")
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("至少要有一個人")).to_be_visible()
+    dialog.get_by_role("checkbox", name="分攤 阿義").click()
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog).to_have_count(0)
+
+    # 啟用阿義、小美、小新，留阿華停用
+    for target in ("m-0", "m-2", "m-3"):
+        next(m for m in state["members"] if m["id"] == target)["isActive"] = True
+    page.reload(wait_until="networkidle")
+
+    # 結算頁：阿華排最後標「已停用」，歷史花費與負擔都留著
+    page.get_by_role("button", name="結算").click()
+    expect(page.get_by_role("heading", name="結算")).to_be_visible()
+    settle_rows = page.get_by_role("region", name="名單").locator("[data-col=name]")
+    expect(settle_rows.last).to_have_text("阿華")
+    expect(page.get_by_role("region", name="名單")).to_contain_text("已停用")
+    assert_aligned(page)
+    assert_no_hscroll(page, "名單和停用的人")
+    maybe_shot(page, "trip-settle-disabled.png")
+
+    # 選身分頁：阿華排最後標「已停用」
+    page.get_by_role("button", name="上一頁").click()
+    page.get_by_role("button", name="上一頁").click()
+    picker = page.get_by_role("radiogroup", name="選擇身分")
+    expect(picker.locator("[data-col=name]").last).to_have_text("阿華")
+    expect(picker).to_contain_text("已停用")
+    assert_aligned(page)
+    assert_no_hscroll(page, "名單和停用的人")
+    maybe_shot(page, "trip-pick-disabled.png")
+    page.get_by_role("radio", name="阿義").click()
+
+    # 新增花費：預設不勾阿華，付款人和分攤都把阿華排最後標「已停用」；視窗開著時有人加「小周」，儲存補 0 不另外提示
+    page.get_by_role("button", name="新增花費").click()
+    dialog.get_by_label("花費名稱").fill("午餐")
+    dialog.get_by_label("價格").fill("600")
+    expect(dialog.get_by_role("button", name="分攤 平分 3 人")).to_be_visible()
+    dialog.get_by_role("button", name="付款人 阿義").click()
+    expect(dialog.get_by_role("radiogroup", name="付款人").locator("[data-col=name]").last).to_have_text("阿華")
+    assert_aligned(page)
+    maybe_shot(page, "trip-payer-disabled.png")
+    dialog.get_by_role("button", name="付款人 阿義").click()
+    dialog.get_by_role("button", name="分攤 平分 3 人").click()
+    split_list = dialog.get_by_role("region", name="分攤")
+    expect(split_list.locator("[data-col=name]").last).to_have_text("阿華")
+    expect(dialog.get_by_role("checkbox", name="分攤 阿華")).not_to_be_checked()
+    assert_aligned(page)
+    maybe_shot(page, "trip-split-disabled.png")
+    # 手動勾阿華，模擬另一支手機同時加進「小周」
+    dialog.get_by_role("checkbox", name="分攤 阿華").click()
+    state["members"].append({"id": "m-4", "name": "小周", "isActive": True})
+    for item in state["items"]:
+        item["weights"]["m-4"] = 0
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog).to_have_count(0)
+    assert state["items"][-1]["weights"]["m-1"] == 1, state["items"][-1]
+    assert state["items"][-1]["weights"]["m-4"] == 0, state["items"][-1]
+
+    # 編輯花費衝突後重新載入，要帶出最新的名單（包含小周）
+    page.get_by_role("button", name="午餐").click()
+    state["members"].append({"id": "m-5", "name": "小吳", "isActive": True})
+    for item in state["items"]:
+        item["weights"]["m-5"] = 0
+    state["items"][-1].update(price=700, revision=2)
+    dialog.get_by_label("價格").fill("999")
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("內容已變更，請重新確認")).to_be_visible()
+    dialog.get_by_role("button", name="分攤 平分 4 人").click()
+    expect(dialog.get_by_role("checkbox", name="分攤 小吳")).to_be_visible()
+    expect(dialog.get_by_role("checkbox", name="分攤 小吳")).not_to_be_checked()
+    page.keyboard.press("Escape")
+
+    def open_members():
+        page.get_by_role("button", name="更多").click()
+        page.get_by_role("menuitem", name="名單").click()
+        expect(page.get_by_role("heading", name="名單")).to_be_visible()
+
+    def release_held():
+        routes, state["held"] = state["held"], None
+        for held_route in routes:
+            handle(held_route)
+
+    xiaomei = next(m for m in state["members"] if m["id"] == "m-2")
+
+    # 打開改名但沒改字，別人剛改的名字不能被蓋回去
+    open_members()
+    page.get_by_role("button", name="編輯 小美").click()
+    xiaomei["name"] = "大美"
+    expect(page.get_by_label("大美 的名字")).to_be_visible(timeout=8000)
+    before_leave = len(state["requests"])
+    page.get_by_role("heading", name="名單").click()
+    expect(page.get_by_role("button", name="編輯 大美")).to_be_visible()
+    assert len(state["requests"]) == before_leave, "沒改字不該送出改名"
+
+    # 打到一半按手機返回鍵，改的名字會存起來
+    page.get_by_role("button", name="編輯 大美").click()
+    page.get_by_label("大美 的名字").fill("小美")
+    page.go_back()
+    expect(page.get_by_role("heading", name="花蓮三天兩夜")).to_be_visible()
+    expect(page.get_by_text("已儲存")).to_be_visible()
+    assert xiaomei["name"] == "小美", xiaomei
+
+    # 網路很慢時連改兩次，一次只送一個。這時新增的花費馬上看得到
+    open_members()
+    state["held"] = []
+    for old, new in (("小美", "小花"), ("小花", "花花")):
+        page.get_by_role("button", name=f"編輯 {old}").click()
+        page.get_by_label(f"{old} 的名字").fill(new)
+        page.get_by_label(f"{old} 的名字").press("Enter")
+    expect(page.get_by_role("button", name="編輯 花花")).to_be_visible()
+    page.go_back()
+    page.get_by_role("button", name="新增花費").click()
+    dialog.get_by_label("花費名稱").fill("船票")
+    dialog.get_by_label("價格").fill("300")
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role("button", name="船票")).to_be_visible()
+    assert len(state["held"]) == 1, "前一次改名還沒存完，不該再送一次"
+    release_held()
+    open_members()
+    page.wait_for_timeout(600)
+    expect(page.get_by_role("button", name="編輯 花花")).to_be_visible()
+    assert xiaomei["name"] == "花花", xiaomei
+
+    # 加人還在存就離開，存不進去也看得到原因
+    state["held"] = []
+    page.get_by_label("新增名字").fill("小撞")
+    page.get_by_role("button", name="新增").click()
+    page.go_back()
+    expect(page.get_by_role("heading", name="花蓮三天兩夜")).to_be_visible()
+    state["members"].append({"id": "m-6", "name": "小撞", "isActive": True})
+    release_held()
+    expect(page.get_by_text("換一個名字")).to_be_visible()
+
+    # 改名失敗（撞名），還在存時只按「停用」：改名退回原名，停用照樣存進去
+    page.wait_for_timeout(2000)
+    open_members()
+    before_split_1 = len(state["requests"])
+    state["held"] = []
+    page.get_by_role("button", name="編輯 小新").click()
+    page.get_by_label("小新 的名字").fill("小搶")
+    page.get_by_label("小新 的名字").press("Enter")
+    page.get_by_role("button", name="編輯 小搶").click()
+    page.get_by_role("button", name="停用 小搶").click()
+    assert len(state["held"]) == 2, f"名字和停用應該分開送，實際扣住 {len(state['held'])} 筆"
+    state["members"].append({"id": "m-7", "name": "小搶", "isActive": True})
+    release_held()
+    page.wait_for_timeout(800)
+    patch_bodies_1 = [req[2] for req in state["requests"][before_split_1:] if req[0] == "PATCH"]
+    assert patch_bodies_1 == [{"name": "小搶"}, {"isActive": False}], patch_bodies_1
+    xiaoxin = next(m for m in state["members"] if m["id"] == "m-3")
+    assert (xiaoxin["name"], xiaoxin["isActive"]) == ("小新", False), xiaoxin
+    expect(page.get_by_role("button", name="編輯 小新")).to_be_visible()
+    expect(page.get_by_text("換一個名字")).to_be_visible()
+    expect(page.get_by_role("region", name="名單").locator("span[data-col=name]").last).to_have_text("小新")
+    expect(page.get_by_role("region", name="名單").get_by_text("已停用")).to_have_count(2)
+
+    # 反過來：停用（啟用）失敗，還在存時只改名：狀態退回已停用，改名照樣存進去
+    page.wait_for_timeout(2000)
+    before_split_2 = len(state["requests"])
+    state["failNextActivePatch"] = True
+    state["held"] = []
+    page.get_by_role("button", name="編輯 小新").click()
+    page.get_by_role("button", name="啟用 小新").click()
+    page.get_by_role("button", name="編輯 小新").click()
+    page.get_by_label("小新 的名字").fill("新新")
+    page.get_by_label("小新 的名字").press("Enter")
+    assert len(state["held"]) == 2, f"停用和名字應該分開送，實際扣住 {len(state['held'])} 筆"
+    # 先放行啟用失敗：畫面留著正在存的新名字，並顯示失敗通知
+    first_held, second_held = state["held"]
+    state["held"] = None
+    handle(first_held)
+    expect(page.get_by_text("暫時連不上，晚點再試")).to_be_visible()
+    expect(page.get_by_role("button", name="編輯 新新")).to_be_visible()
+    # 再放行改名成功：狀態維持已停用，改名照樣存進去
+    handle(second_held)
+    page.wait_for_timeout(800)
+    patch_bodies_2 = [req[2] for req in state["requests"][before_split_2:] if req[0] == "PATCH"]
+    assert patch_bodies_2 == [{"isActive": True}, {"name": "新新"}], patch_bodies_2
+    assert (xiaoxin["name"], xiaoxin["isActive"]) == ("新新", False), xiaoxin
+    expect(page.get_by_role("button", name="編輯 新新")).to_be_visible()
+    expect(page.get_by_role("region", name="名單").locator("span[data-col=name]").last).to_have_text("新新")
+    expect(page.get_by_role("region", name="名單").get_by_text("已停用")).to_have_count(2)
+
+    # 前一次改名失敗（撞名），後面又改名和啟用：改名接著送最後那次，啟用也獨立存進去
+    page.wait_for_timeout(2000)
+    before_retry = len(state["requests"])
+    state["held"] = []
+    page.get_by_role("button", name="編輯 新新").click()
+    page.get_by_label("新新 的名字").fill("小撞2")
+    page.get_by_label("新新 的名字").press("Enter")
+    page.get_by_role("button", name="編輯 小撞2").click()
+    page.get_by_label("小撞2 的名字").fill("阿新")
+    page.get_by_label("小撞2 的名字").press("Enter")
+    page.get_by_role("button", name="編輯 阿新").click()
+    page.get_by_role("button", name="啟用 阿新").click()
+    assert len(state["held"]) == 2, f"名字和啟用應該分開送，實際扣住 {len(state['held'])} 筆"
+    # 送出後別人才加進同名的人，所以第一個改名 PATCH 會回 409 duplicate_name
+    state["members"].append({"id": "m-8", "name": "小撞2", "isActive": True})
+    release_held()
+    page.wait_for_timeout(800)
+    patch_bodies = [req[2] for req in state["requests"][before_retry:] if req[0] == "PATCH"]
+    assert [b for b in patch_bodies if "name" in b] == [{"name": "小撞2"}, {"name": "阿新"}], patch_bodies
+    assert [b for b in patch_bodies if "isActive" in b] == [{"isActive": True}], patch_bodies
+    assert (xiaoxin["name"], xiaoxin["isActive"]) == ("阿新", True), xiaoxin
+    expect(page.get_by_role("button", name="編輯 阿新")).to_be_visible()
+
+    # 改名到一半點別人的鉛筆（輸入框沒離開），另一列要打得開且前一個要套用
+    page.get_by_role("button", name="編輯 阿義").click()
+    page.get_by_label("阿義 的名字").fill("阿義哥")
+    page.evaluate("() => document.querySelector('button[aria-label=\"編輯 小周\"]').click()")
+    expect(page.get_by_label("小周 的名字")).to_have_count(1)
+    expect(page.get_by_role("button", name="編輯 阿義哥")).to_be_visible()
+    page.get_by_label("小周 的名字").press("Escape")
+    page.wait_for_timeout(600)
+    assert next(m for m in state["members"] if m["id"] == "m-0")["name"] == "阿義哥"
+    page.go_back()
+    expect(page.get_by_role("heading", name="花蓮三天兩夜")).to_be_visible()
+
+    # 管理員關閉房間後，名單頁只能看
+    state["status"] = "closed"
+    page.reload(wait_until="networkidle")
+    page.get_by_role("button", name="更多").click()
+    page.get_by_role("menuitem", name="名單").click()
+    expect(page.get_by_text("房間已關閉")).to_be_visible()
+    expect(page.get_by_label("新增名字")).to_have_count(0)
+    expect(page.get_by_role("button", name="編輯 阿義")).to_have_count(0)
+    assert_aligned(page)
+    assert_no_hscroll(page, "名單和停用的人")
+    maybe_shot(page, "trip-members-closed.png")
+
+    context.close()
+    print("PASS: trip members flow")
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -2747,6 +3315,7 @@ def main() -> int:
                     run_trip_new_flow(browser)
                     run_trip_flow(browser)
                     run_trip_payments_flow(browser)
+                    run_trip_members_flow(browser)
                     return 0
                 run_599_flow(browser)
                 run_100_flow(browser)
@@ -2770,6 +3339,7 @@ def main() -> int:
                 run_trip_new_flow(browser)
                 run_trip_flow(browser)
                 run_trip_payments_flow(browser)
+                run_trip_members_flow(browser)
             finally:
                 browser.close()
         return 0

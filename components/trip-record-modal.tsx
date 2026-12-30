@@ -12,7 +12,7 @@ import { List, ListRow } from "@/components/list";
 import { Modal } from "@/components/modal";
 import { RadioDot } from "@/components/radio-dot";
 import { useToast } from "@/components/toast";
-import { getTripMemberName } from "@/components/trip-view";
+import { getMemberTag, getTripMemberName, sortTripMembers } from "@/components/trip-view";
 
 /** 展開的名單。勾選框的點擊範圍比圖示大，左右要留空間，不然會變成可以左右捲。 */
 export const SCROLL_LIST =
@@ -75,10 +75,12 @@ export function TripMemberRow({
           children: (
             <div className={PANEL}>
               <List trail dense role="radiogroup" label={label} className={SCROLL_LIST}>
-                {members.map((member) => (
+                {sortTripMembers(members).map((member) => (
                   <ListRow
                     key={member.id}
                     name={member.name}
+                    tag={getMemberTag(member)}
+                    dim={!member.isActive}
                     role="radio"
                     checked={member.id === selected?.id}
                     trail={
@@ -155,11 +157,16 @@ export function useTripRecord({
       return finish(kind, options);
     }
     if (res.error === "conflict") {
-      const latest = await fetchRoom(code, null, ownerKey);
+      // 名單可能也變了，連整間房一起換成最新的
+      const [latest] = await Promise.all([fetchRoom(code, null, ownerKey), onRefresh()]);
       if (latest.ok && latest.data.trip && options?.isAlreadySaved?.(latest.data.trip)) {
         return finish(kind, options);
       }
-      setError(!latest.ok ? latest.message : (latest.data.trip && showLatest(latest.data.trip)) || "內容已變更，請重新確認");
+      setError(
+        !latest.ok
+          ? latest.message
+          : (latest.data.trip && showLatest(latest.data.trip)) || "內容已變更，請重新確認",
+      );
     } else if (isNew && unsureMessage && (res.error === "network_error" || res.error === "internal_error")) {
       // 可能已經存進去，只是沒收到結果，直接再存會多一筆
       setError(unsureMessage);
@@ -169,7 +176,9 @@ export function useTripRecord({
     setBusy(null);
     onBusyChange(false);
     setConfirming(false);
-    void onRefresh();
+    if (res.error !== "conflict") {
+      void onRefresh();
+    }
   };
 
   return { error, setError, busy, confirming, setConfirming, run };

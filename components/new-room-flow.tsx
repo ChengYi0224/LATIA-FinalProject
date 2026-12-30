@@ -70,7 +70,7 @@ export function NewRoomFlow() {
   const { showToast } = useToast();
 
   const rawStep = searchParams.get("step");
-  // 「旅行」還沒放在建立房間頁，做到能改名單才放。先用 /new?step=trip 打開
+  // 「旅行」還沒放在建立房間頁，和新的建立房間頁一起放。先用 /new?step=trip 打開
   const step: "type" | "signal" | "trip" | "share" | BillStep =
     rawStep === "signal" || rawStep === "trip" || rawStep === "share"
       ? rawStep
