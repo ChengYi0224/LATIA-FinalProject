@@ -152,7 +152,7 @@
   - 選「要」和「不要」的動作、位置、節奏必須完全相同。
   - 揭曉的結果最多等 5 秒，點一下就直接顯示，不能只靠貓演完。
   - 投票的人那一頁，別人投票時牠不能有反應。人數夠了只在房主頁提示。
-- 目前使用：入口、建立房間、分帳各步驟、匿名投票建房、分享頁、房間頁、房主頁、旅行的建房、花費、結算和名單、揭曉確認視窗、揭曉結果卡片。
+- 目前使用：入口、分帳各步驟、匿名投票建房、分享頁、房間頁、房主頁、旅行的建房、花費、結算和名單、揭曉確認視窗、揭曉結果卡片。
 
 ## PageTitle、BottomBar
 
@@ -198,7 +198,8 @@
 | AdminStatsPanel | [components/admin-stats-panel.tsx](../../components/admin-stats-panel.tsx) | 房間總數與各題目使用次數、成立率、平均揭曉時間統計 |
 | QrCode | [components/qr-code.tsx](../../components/qr-code.tsx) | 依據 [components/client/qr.ts](../../components/client/qr.ts) 繪製可掃描的 SVG QR code |
 | QrScanner | [components/qr-scanner.tsx](../../components/qr-scanner.tsx) | 首頁的 QR code 掃描視窗，用相機讀房間連結，畫面只在裝置上辨識 |
-| CrumpledPaper | [components/crumpled-paper.tsx](../../components/crumpled-paper.tsx) | 揉成一團的收據，建立房間頁的「匿名投票」 |
+| NewRoomScene | [components/new-room-scene.tsx](../../components/new-room-scene.tsx) | 建立房間頁的收據、車票和紙團。按鈕和字是一般元素，紙畫在畫布上，程式在 `components/paper-scene/`。拖曳距離短才算點 |
+| PaperCat | [components/paper-scene/paper-cat.ts](../../components/paper-scene/paper-cat.ts) | 建立房間頁的貓，接在 LiveCat 上，多了扯收據、撥紙團和使用者動到紙時的反應 |
 | useReceiptCat | [components/receipt-cat.tsx](../../components/receipt-cat.tsx) | 分帳品項頁讀收據的演出順序。貓變成機器貓，點一下可以跳過 |
-| LiveCat | [components/live-cat-engine.ts](../../components/live-cat-engine.ts) | 活貓的骨架與行為。用 `data-cat` 標出牠可以站的元素 |
+| LiveCat | [components/live-cat-engine.ts](../../components/live-cat-engine.ts) | 活貓的骨架與行為。用 `data-cat` 標出牠可以站的元素。要在別的地方多幾種動作時繼承它，改寫 `act` 和 `find` |
 | Icons | [components/icons.tsx](../../components/icons.tsx) | 統一線寬的 SVG 圖示集合（含平分與按比例、依品項與依人切換圖示） |

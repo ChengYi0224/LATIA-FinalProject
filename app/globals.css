@@ -384,44 +384,214 @@ button {
   border-radius: 18px;
 }
 
-/* 建立房間：撕下來的收據是分帳，揉成一團的是匿名投票 */
-.slip {
-  --tooth: 14px;
+/* 建立房間：收據是分帳，車票是旅行，揉成一團的是匿名投票。
+   紙畫在畫布上，這裡只排位置。畫面以外的部分切掉，紙才能從旁邊進來 */
+.paper-scene {
+  --stage-min: 600px;
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 100dvw;
+  min-height: var(--stage-min);
+  translate: -50% 0;
+  overflow: clip;
+  background:
+    radial-gradient(76% 42% at 28% 12%, rgba(235, 232, 224, 0.07), transparent 68%),
+    radial-gradient(68% 36% at 78% 51%, rgba(190, 200, 194, 0.05), transparent 70%),
+    radial-gradient(64% 34% at 26% 84%, rgba(205, 205, 214, 0.045), transparent 72%);
+}
+
+.paper-stage {
   position: relative;
+  width: 100%;
+  max-width: 430px;
+  height: 100dvh;
+  min-height: var(--stage-min);
+  margin: 0 auto;
+}
+
+.paper-stage canvas,
+.paper-shade {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.paper-shade {
+  z-index: 13;
+  background: #000;
+  filter: blur(16px);
+}
+
+.paper-shade--trip {
+  border-radius: 6px;
+}
+
+.paper-shade--signal {
+  border-radius: 50%;
+  filter: blur(5px);
+}
+
+.paper-button {
+  position: absolute;
+  z-index: 30;
   display: flex;
-  align-items: flex-end;
-  padding: 0 28px 32px;
-  border: 0;
-  background: none;
-  text-align: left;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  color: var(--text);
   outline: 0;
-  rotate: -0.8deg;
-  /* 紙被裁成鋸齒，陰影要下在外層才不會一起被裁掉 */
-  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.2))
-    drop-shadow(0 14px 18px rgba(0, 0, 0, 0.5));
+  text-align: left;
+  /* 手指在紙上是拖紙，不是捲動頁面 */
+  touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-.slip > span {
-  position: relative;
+.paper-label {
+  display: block;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  will-change: transform;
 }
 
-.slip::before {
-  content: "";
+.paper-button:focus-visible .paper-label,
+.paper-label--signal:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 8px;
+  border-radius: 6px;
+}
+
+.paper-button--bill {
+  top: 0;
+  left: clamp(58px, 16vw, 68px);
+  width: clamp(190px, 52vw, 222px);
+  height: clamp(202px, 31.8dvh, 266px);
+  align-items: flex-end;
+  padding: 0 26px clamp(26px, 4.2dvh, 34px);
+}
+
+.paper-button--bill .paper-label {
+  font-size: clamp(40px, 12vw, 52px);
+  letter-spacing: -0.025em;
+}
+
+.paper-button--trip {
+  top: clamp(314px, 48.6dvh, 392px);
+  right: clamp(16px, 4.8vw, 24px);
+  width: clamp(248px, 68.5vw, 286px);
+  height: clamp(102px, 15dvh, 118px);
+  align-items: center;
+}
+
+.paper-button--trip .paper-label {
+  margin-left: calc(27% + clamp(22px, 6vw, 28px));
+  font-size: clamp(34px, 10.4vw, 44px);
+  letter-spacing: 0.02em;
+}
+
+.paper-vote {
   position: absolute;
-  /* 往上超出畫面，看起來像從上緣出來 */
-  inset: -120px 0 0;
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .5 -.2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E"),
-    linear-gradient(155deg, #3b3b41, #2a2a2e);
-  mask:
-    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth) / 2) no-repeat,
-    conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) bottom left /
-      var(--tooth) calc(var(--tooth) / 2) round no-repeat;
+  bottom: clamp(32px, 6.8dvh, 70px);
+  left: clamp(26px, 7.2vw, 34px);
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 4.6vw, 22px);
+  padding: 12px 0;
+}
+
+.paper-button--signal {
+  position: relative;
+  width: clamp(110px, 31vw, 132px);
+  height: clamp(106px, 29.5vw, 128px);
+  border-radius: 50%;
+}
+
+.paper-label--signal {
+  position: relative;
+  z-index: 22;
+  font-size: clamp(27px, 7.8vw, 33px);
+  letter-spacing: -0.02em;
+  outline: 0;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 瀏覽器畫不出紙時，換成一般的按鈕 */
+.paper-stage[data-plain] :is(canvas, .paper-shade) {
+  display: none;
+}
+
+.paper-stage[data-plain] .paper-button {
+  background: var(--surface-raised);
+}
+
+.paper-stage[data-plain] .paper-button--bill {
+  border-radius: 0 0 6px 6px;
+}
+
+.paper-stage[data-plain] .paper-button--trip {
+  border-radius: 6px;
+}
+
+@media (max-height: 680px) {
+  .paper-button--bill {
+    left: 56px;
+    width: 184px;
+    height: 192px;
+  }
+
+  .paper-button--trip {
+    top: 280px;
+    right: 14px;
+    width: 238px;
+    height: 94px;
+  }
+
+  .paper-vote {
+    bottom: 34px;
+    left: 22px;
+  }
+
+  .paper-button--signal {
+    width: 102px;
+    height: 98px;
+  }
+
+  .paper-label--signal {
+    font-size: 26px;
+  }
+}
+
+/* 手機橫放：收據和車票在左邊，紙團在右邊 */
+@media (max-height: 560px) and (min-width: 560px) {
+  .paper-scene {
+    --stage-min: 320px;
+  }
+
+  .paper-stage {
+    max-width: 720px;
+  }
+
+  /* 上一頁跟著移到最左邊，不蓋在收據上 */
+  .paper-back {
+    margin-left: calc((min(100vw, 440px) - min(100vw, 720px)) / 2);
+  }
+
+  .paper-button--bill {
+    left: 84px;
+    width: 184px;
+    height: 148px;
+  }
+
+  .paper-button--trip {
+    top: 214px;
+    right: auto;
+    left: min(120px, 100vw - 484px);
+  }
+
+  .paper-vote {
+    right: 16px;
+    left: auto;
+  }
 }
 
 /* 車票的紙，左右各一個半圓缺口。旅行的結算和花費視窗共用 */
@@ -493,25 +663,6 @@ button {
 .ticket-input::placeholder {
   color: var(--faint);
   font-weight: 400;
-}
-
-.crumple {
-  border: 0;
-  background: none;
-  outline: 0;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.crumple > svg {
-  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.16))
-    drop-shadow(0 14px 14px rgba(0, 0, 0, 0.5));
-}
-
-.slip:focus-visible > span,
-.crumple:focus-visible > span {
-  outline: 2px solid var(--accent);
-  outline-offset: 8px;
-  border-radius: 4px;
 }
 
 /* Interactive controls */

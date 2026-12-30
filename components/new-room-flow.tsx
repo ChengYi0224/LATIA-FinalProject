@@ -10,7 +10,6 @@ import {
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BackButton, markInternalNav } from "@/components/back-button";
-import { CrumpledPaper } from "@/components/crumpled-paper";
 import { EggCat } from "@/components/egg-cat";
 import { BillRoomFlow, type BillStep } from "@/components/bill-room-flow";
 import {
@@ -37,7 +36,9 @@ import {
 } from "@/components/client/storage";
 import { Copyable } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
+import { NewRoomScene } from "@/components/new-room-scene";
 import { PageTitle } from "@/components/page-title";
+import type { RoomKind } from "@/components/paper-scene/scene";
 import { QrCode } from "@/components/qr-code";
 import {
   SignalRoomForm,
@@ -70,7 +71,6 @@ export function NewRoomFlow() {
   const { showToast } = useToast();
 
   const rawStep = searchParams.get("step");
-  // 「旅行」還沒放在建立房間頁，和新的建立房間頁一起放。先用 /new?step=trip 打開
   const step: "type" | "signal" | "trip" | "share" | BillStep =
     rawStep === "signal" || rawStep === "trip" || rawStep === "share"
       ? rawStep
@@ -130,11 +130,6 @@ export function NewRoomFlow() {
     };
   }, [createdRoom, shareCode, step]);
 
-  const handleGoToSignal = () => {
-    pushedInternalStepRef.current = true;
-    router.push("/new?step=signal", { transitionTypes: ["nav-forward"] });
-  };
-
   const handleBackFromForm = useCallback(() => {
     if (pushedInternalStepRef.current) {
       pushedInternalStepRef.current = false;
@@ -151,6 +146,15 @@ export function NewRoomFlow() {
       pushedInternalStepRef.current = false;
     },
   });
+
+  const handlePick = (kind: RoomKind) => {
+    if (kind === "bill") {
+      navigateBill("bill-items", "forward");
+      return;
+    }
+    pushedInternalStepRef.current = true;
+    router.push(`/new?step=${kind}`, { transitionTypes: ["nav-forward"] });
+  };
 
   const handleRoomCreated = useCallback(
     // 旅行房間也存房主金鑰給同一頁辨識房主身分，但不另外顯示房主連結或房主頁面
@@ -201,40 +205,12 @@ export function NewRoomFlow() {
 
   if (step === "type") {
     return (
-      <div className="relative flex flex-1 flex-col">
-        <EggCat kind="paper" first={[6, 11]} />
-        <div className="relative z-10 flex items-center">
+      <>
+        <div className="paper-back relative z-40 flex items-center self-start">
           <BackButton href="/" preferHistoryBack />
         </div>
-
-        <div className="flex flex-1 flex-col gap-[min(24dvh,160px)] pl-12">
-          <button
-            type="button"
-            onClick={() => navigateBill("bill-items", "forward")}
-            data-cat="slip"
-            data-cat-edge="bottom"
-            className="slip stagger-item mr-4 max-h-[440px] flex-1 transition-transform duration-200 active:scale-[0.985]"
-            style={{ ["--i" as string]: 0 }}
-          >
-            <span className="text-[52px]">分帳</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleGoToSignal}
-            data-cat="home"
-            data-cat-edge="bottom"
-            data-cat-lift="18"
-            className="crumple stagger-item mb-4 flex items-center gap-5 self-start py-4 pr-2 text-left transition-transform duration-200 active:scale-[0.97]"
-            style={{ ["--i" as string]: 1 }}
-          >
-            <CrumpledPaper className="w-[124px]" />
-            <span className="text-[30px] font-bold leading-none tracking-[-0.02em] whitespace-nowrap text-[var(--text)]">
-              匿名投票
-            </span>
-          </button>
-        </div>
-      </div>
+        <NewRoomScene onPick={handlePick} />
+      </>
     );
   }
 

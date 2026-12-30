@@ -26,15 +26,15 @@ export type CatCue =
 export interface CatHabit {
   /** 第一次出現要等幾秒。 */
   first: readonly [number, number];
-  /** ledge 在邊緣上探頭或路過，peek 只探頭，paper 去玩紙團和收據，none 不會自己出現。 */
-  kind: "ledge" | "peek" | "paper" | "none";
+  /** ledge 在邊緣上探頭或路過，peek 只探頭，none 不會自己出現。 */
+  kind: "ledge" | "peek" | "none";
   /** 結果吐到卡片上的那一刻。 */
   onLand?: () => void;
 }
-type SpotName = "home" | "prompt" | "text" | "preview" | "slip" | "card" | "stage";
+export type SpotName = "home" | "prompt" | "text" | "preview" | "card" | "stage" | "ticket";
 
 /** 身體姿勢。單位是 px，高度從地面往上算，前後以身體面向為正。 */
-interface Pose {
+export interface Pose {
   hip: number;
   shoulder: number;
   length: number;
@@ -49,24 +49,24 @@ interface Pose {
   tailCurl: number;
 }
 
-const STAND: Pose = { hip: 19, shoulder: 20, length: 27, hipR: 10.2, shoulderR: 9.4, arch: 0, headX: 8, headY: 12, hindFoot: -1, frontFoot: 1, tailBase: 0.75, tailCurl: 0.13 };
-const SIT: Pose = { hip: 13.2, shoulder: 22, length: 14, hipR: 13.6, shoulderR: 9.8, arch: -1, headX: 2, headY: 15, hindFoot: 9, frontFoot: 2, tailBase: -0.12, tailCurl: 0.1 };
-const CROUCH: Pose = { hip: 15, shoulder: 9, length: 26, hipR: 11.0, shoulderR: 9.8, arch: 1, headX: 11, headY: 6, hindFoot: 3, frontFoot: 3, tailBase: 0.05, tailCurl: 0.03 };
-const AIR: Pose = { hip: 19, shoulder: 21, length: 34, hipR: 9.6, shoulderR: 9.0, arch: 1, headX: 10, headY: 8, hindFoot: -13, frontFoot: 13, tailBase: 0.25, tailCurl: -0.03 };
+export const STAND: Pose = { hip: 19, shoulder: 20, length: 27, hipR: 10.2, shoulderR: 9.4, arch: 0, headX: 8, headY: 12, hindFoot: -1, frontFoot: 1, tailBase: 0.75, tailCurl: 0.13 };
+export const SIT: Pose = { hip: 13.2, shoulder: 22, length: 14, hipR: 13.6, shoulderR: 9.8, arch: -1, headX: 2, headY: 15, hindFoot: 9, frontFoot: 2, tailBase: -0.12, tailCurl: 0.1 };
+export const CROUCH: Pose = { hip: 15, shoulder: 9, length: 26, hipR: 11.0, shoulderR: 9.8, arch: 1, headX: 11, headY: 6, hindFoot: 3, frontFoot: 3, tailBase: 0.05, tailCurl: 0.03 };
+export const AIR: Pose = { hip: 19, shoulder: 21, length: 34, hipR: 9.6, shoulderR: 9.0, arch: 1, headX: 10, headY: 8, hindFoot: -13, frontFoot: 13, tailBase: 0.25, tailCurl: -0.03 };
 const STRETCH: Pose = { hip: 22, shoulder: 9, length: 31, hipR: 10.2, shoulderR: 9.4, arch: -3, headX: 8, headY: 8, hindFoot: -2, frontFoot: 15, tailBase: 1.35, tailCurl: 0.1 };
 const PEER: Pose = { ...STAND, shoulder: 15, headX: 11, headY: 5, tailBase: 0.95 };
 const SPLAT: Pose = { hip: 9.5, shoulder: 9, length: 31, hipR: 9.6, shoulderR: 9, arch: -1, headX: 12, headY: 2.5, hindFoot: -11, frontFoot: 10, tailBase: -0.15, tailCurl: -0.02 };
-const HANG: Pose = { hip: 13, shoulder: 12, length: 33, hipR: 10.6, shoulderR: 8.4, arch: 0, headX: 5, headY: 1, hindFoot: 0, frontFoot: 0, tailBase: -1.2, tailCurl: 0.07 };
+export const HANG: Pose = { hip: 13, shoulder: 12, length: 33, hipR: 10.6, shoulderR: 8.4, arch: 0, headX: 5, headY: 1, hindFoot: 0, frontFoot: 0, tailBase: -1.2, tailCurl: 0.07 };
 /** 吊著時，前腳離肩膀、後腳離屁股多遠。 */
-const ARM = 36;
+export const ARM = 36;
 const LEG = 21;
-const LOAF: Pose = { hip: 11, shoulder: 10.5, length: 19, hipR: 12.4, shoulderR: 10.4, arch: 1, headX: 7, headY: 3.5, hindFoot: 5, frontFoot: -1, tailBase: -0.2, tailCurl: 0.16 };
+export const LOAF: Pose = { hip: 11, shoulder: 10.5, length: 19, hipR: 12.4, shoulderR: 10.4, arch: 1, headX: 7, headY: 3.5, hindFoot: 5, frontFoot: -1, tailBase: -0.2, tailCurl: 0.16 };
 const STIFF: Pose = { ...STAND, hip: 21, shoulder: 21, length: 33, tailBase: 0, tailCurl: 0 };
 
-const POSE_KEYS = Object.keys(STAND) as (keyof Pose)[];
+export const POSE_KEYS = Object.keys(STAND) as (keyof Pose)[];
 
 /** 有慣性的數值：朝目標加速，會衝過頭再回來。 */
-class Spring {
+export class Spring {
   v = 0;
   target: number;
   constructor(
@@ -82,14 +82,14 @@ class Spring {
   }
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const smooth = (t: number) => t * t * (3 - 2 * t);
+export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+export const smooth = (t: number) => t * t * (3 - 2 * t);
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
-type Script = Generator<void, void, void>;
-type Point = readonly [number, number];
-interface Spot {
+export type Script = Generator<void, void, void>;
+export type Point = readonly [number, number];
+export interface Spot {
   left: number;
   right: number;
   y: number;
@@ -101,7 +101,7 @@ const OX = 130;
 const OY = 130;
 const LINE = 1.95;
 /** 骨架的單位換成畫面大小。 */
-const SIZE = 0.86;
+export const SIZE = 0.86;
 /** 躲在邊緣後面時，要往下沉多少才完全看不到。 */
 const HIDDEN = 58;
 const TAIL_N = 9;
@@ -109,51 +109,48 @@ const PIXEL = 2;
 
 export class LiveCat {
   private raf = 0;
-  private dt = 1 / 60;
+  protected dt = 1 / 60;
   private last = 0;
-  private time = 0;
-  private script: Script;
-  private queued: (() => Script) | null = null;
-  private present = false;
-  private leaving = false;
+  protected time = 0;
+  protected script: Script;
+  protected queued: (() => Script) | null = null;
+  protected present = false;
+  protected leaving = false;
   /** 往落腳的邊緣後面沉多少，大於 0 時邊緣以下看不到。 */
-  private sink = 0;
-  private behind = false;
+  protected sink = 0;
+  protected behind = false;
+  /** 躲在邊緣後面時切掉邊緣以下。擋住牠的東西畫在牠前面時不用切。 */
+  protected clipped = true;
   private impatient = false;
-  /** 收據和紙團輪流玩，第一次先扯收據。 */
-  private slipNext = false;
-  private actedAt = 0;
+  protected actedAt = 0;
   private visits = 0;
 
-  private spot: SpotName = "home";
+  protected spot: SpotName = "home";
   /** 站著時相對於落腳處左緣的位置。 */
-  private x = 0;
-  private world: Point = [0, 0];
-  private air: Point | null = null;
+  protected x = 0;
+  protected world: Point = [0, 0];
+  protected air: Point | null = null;
   private speed = 0;
   private gait = 0;
   private running = false;
 
-  private pose = Object.fromEntries(POSE_KEYS.map((key) => [key, new Spring(SIT[key])])) as Record<keyof Pose, Spring>;
-  private turn = new Spring(1, 90, 17);
+  protected pose = Object.fromEntries(POSE_KEYS.map((key) => [key, new Spring(SIT[key])])) as Record<keyof Pose, Spring>;
+  protected turn = new Spring(1, 90, 17);
   private yaw = new Spring(0, 120, 17);
   private pitch = new Spring(0, 120, 17);
-  private tilt = new Spring(0, 130, 13);
-  private lean = new Spring(0, 160, 18);
+  protected tilt = new Spring(0, 130, 13);
+  protected lean = new Spring(0, 160, 18);
   /** 兩隻前腳伸過頭頂抓著東西，0 到 1。 */
-  private hang = new Spring(0, 200, 24);
-  private lids = new Spring(1, 260, 28);
+  protected hang = new Spring(0, 200, 24);
+  protected lids = new Spring(1, 260, 28);
   private paw = new Spring(0, 200, 20);
   /** 往前伸手拍，跟舔手用的 paw 是同一隻腳。 */
-  private swat = new Spring(0, 420, 26);
-  private ball: { el: SVGElement; x: Spring } | null = null;
-  private mouth = new Spring(0, 300, 22);
+  protected swat = new Spring(0, 420, 26);
+  protected mouth = new Spring(0, 300, 22);
   /** 嘴巴拉鍊拉上的比例。 */
   private zip = 0;
   /** 飛向嘴巴的選票，位置以腳下為原點。 */
   private ballot: { x: number; y: number; turn: number; size: number; crumpled?: boolean } | null = null;
-  /** 被扯的收據：往下拉多少、歪多少。 */
-  private slip: { el: HTMLElement; tilt: number; sag: Spring; sway: Spring } | null = null;
   /** 背上的包袱，y 是離背多高，0 就是背著。 */
   private bundle: Spring | null = null;
   /** 演完留在結果卡片裡。 */
@@ -161,26 +158,26 @@ export class LiveCat {
   /** 在場的時候認定腳下的元素，標記換到別的元素也不會瞬間移動。 */
   private held = new Map<SpotName, HTMLElement>();
   private walk = new Spring(0, 120, 20);
-  private puff = new Spring(0, 200, 16);
+  protected puff = new Spring(0, 200, 16);
   private tail = Array.from({ length: TAIL_N }, () => 0);
 
   private knead = 0;
   private kneadPhase = 0;
   private lickPhase = 0;
-  private wiggle = 0;
-  private shake = 0;
+  protected wiggle = 0;
+  protected shake = 0;
   private stiff = false;
   private dead = false;
-  private earFlick = 0;
+  protected earFlick = 0;
   private nextBlink = 2;
   private blink = 0;
-  private note = false;
+  protected note = false;
   /** 紙條還插在按鈕裡，只畫露出來的部分。 */
   private noteInSlot = false;
   private tapped: { x: number; at: number } | null = null;
   private beam = 0;
-  private look: Point | null = null;
-  private pointer: Point | null = null;
+  protected look: Point | null = null;
+  protected pointer: Point | null = null;
   private pointerAt = -10;
   /** 不看手指的位置，免得視線洩漏按了哪一顆。 */
   private discreet = false;
@@ -231,13 +228,6 @@ export class LiveCat {
   destroy() {
     cancelAnimationFrame(this.raf);
     this.abort.abort();
-    if (this.ball) {
-      this.ball.el.style.transform = "";
-    }
-    if (this.slip) {
-      this.slip.el.style.translate = "";
-      this.slip.el.style.rotate = "";
-    }
     this.releasePaper();
   }
 
@@ -280,7 +270,7 @@ export class LiveCat {
     }
   }
 
-  private play(make: () => Script) {
+  protected play(make: () => Script) {
     // 人在半空中就先落地，再做下一件事
     if (this.air) {
       this.queued = make;
@@ -291,7 +281,7 @@ export class LiveCat {
     this.script = make();
   }
 
-  private reset() {
+  protected reset() {
     this.leaving = false;
     this.knead = 0;
     this.wiggle = 0;
@@ -314,13 +304,13 @@ export class LiveCat {
     this.look = null;
   }
 
-  private notice(event: PointerEvent) {
+  protected notice(event: PointerEvent) {
     const box = this.stage.getBoundingClientRect();
     this.pointer = [event.clientX - box.left, event.clientY - box.top];
     this.pointerAt = this.time;
   }
 
-  private touch(event: PointerEvent) {
+  protected touch(event: PointerEvent) {
     // 清單還沒踩完就點下去，代表不想等
     this.releasePaper();
     this.impatient = this.robotTarget > 0;
@@ -341,7 +331,7 @@ export class LiveCat {
 
   // ---- 落腳處 ----
 
-  private find(name: SpotName): Spot | null {
+  protected find(name: SpotName): Spot | null {
     const held = this.present ? this.held.get(name) : undefined;
     const el = held?.isConnected
       ? held
@@ -389,27 +379,27 @@ export class LiveCat {
 
   // ---- 動作 ----
 
-  private to(pose: Pose) {
+  protected to(pose: Pose) {
     for (const key of POSE_KEYS) {
       this.pose[key].target = pose[key];
     }
   }
 
-  private *wait(seconds: number, each?: (t: number) => void): Script {
+  protected *wait(seconds: number, each?: (t: number) => void): Script {
     for (let t = 0; t < seconds; t += this.dt) {
       each?.(t);
       yield;
     }
   }
 
-  private *face(direction: number): Script {
+  protected *face(direction: number): Script {
     this.turn.target = direction;
     for (let t = 0; t < 0.6 && this.turn.x * direction < 0.55; t += this.dt) {
       yield;
     }
   }
 
-  private *walkTo(goal: number, top: number, pose: Pose = STAND): Script {
+  protected *walkTo(goal: number, top: number, pose: Pose = STAND): Script {
     this.to(pose);
     this.running = top > 170;
     for (let t = 0; t < 6; t += this.dt) {
@@ -504,7 +494,7 @@ export class LiveCat {
   }
 
   /** 直接放到畫面外的起點，這時候還看不到牠。 */
-  private place(name: SpotName, x: number, direction: number) {
+  protected place(name: SpotName, x: number, direction: number) {
     this.present = true;
     this.spot = name;
     this.x = x;
@@ -525,7 +515,7 @@ export class LiveCat {
   }
 
   /** 進場。side 是從哪一側來，-1 是左邊。 */
-  private *enter(name: SpotName, side: number, landing?: number): Script {
+  protected *enter(name: SpotName, side: number, landing?: number): Script {
     const spot = this.find(name);
     if (!spot) {
       return;
@@ -553,7 +543,7 @@ export class LiveCat {
   }
 
   /** 原地垂直跳的那一段，y 是相對於邊緣的高度，往下為正。 */
-  private *arc(height: (t: number) => number, done: (y: number, vy: number) => boolean): Script {
+  protected *arc(height: (t: number) => number, done: (y: number, vy: number) => boolean): Script {
     let before = height(0);
     for (let t = this.dt; t < 1.5; t += this.dt) {
       const y = height(t);
@@ -568,7 +558,7 @@ export class LiveCat {
   }
 
   /** 退場，然後回到畫面外等。 */
-  private *leave(): Script {
+  protected *leave(): Script {
     this.reset();
     this.leaving = true;
     this.robotTarget = 0;
@@ -596,7 +586,7 @@ export class LiveCat {
     yield* this.away();
   }
 
-  private *duck(): Script {
+  protected *duck(): Script {
     this.behind = true;
     for (let speed = 40; this.sink < HIDDEN; speed += 900 * this.dt) {
       this.sink += speed * this.dt;
@@ -605,8 +595,9 @@ export class LiveCat {
   }
 
   /** 在畫面外。沒人在操作的時候才偶爾出來。 */
-  private *away(): Script {
+  protected *away(): Script {
     this.discreet = false;
+    this.note = false;
     this.pointer = null;
     this.present = false;
     this.leaving = false;
@@ -620,12 +611,12 @@ export class LiveCat {
       yield* this.wait(1);
     }
     this.visits += 1;
-    if (this.habit.kind === "paper") {
-      this.slipNext = !this.slipNext;
-      yield* this.slipNext ? this.tugSlip() : this.playBall();
-      yield* this.leave();
-      return;
-    }
+    yield* this.act();
+    yield* this.leave();
+  }
+
+  /** 這一趟出來做什麼。 */
+  protected *act(): Script {
     const pick = Math.random();
     if (pick < 0.5 || this.habit.kind === "peek") {
       yield* this.peek();
@@ -636,11 +627,10 @@ export class LiveCat {
     } else {
       yield* this.visit();
     }
-    yield* this.leave();
   }
 
   /** 有人在操作、開著視窗，或那條邊不在畫面裡，就不要出來。 */
-  private shouldStayAway() {
+  protected shouldStayAway() {
     const spot = this.find("home");
     const dialog = document.querySelector('[role="dialog"]');
     if (!spot || (dialog && !dialog.contains(this.root))) {
@@ -657,146 +647,6 @@ export class LiveCat {
       this.time - this.actedAt < Math.min(3, this.habit.first[0]) ||
       Boolean(document.activeElement?.matches("input, textarea"))
     );
-  }
-
-  /** 走進來撥一下紙團，紙團滾開又滾回來。 */
-  private *playBall(): Script {
-    const spot = this.find("home");
-    const el = this.root.querySelector<SVGElement>('[data-cat="home"] svg');
-    if (!spot || !el) {
-      return;
-    }
-    this.ball = { el, x: new Spring(0, 24, 3) };
-    this.place("home", -spot.left - 44, 1);
-    yield* this.walkTo(-25, 150);
-    this.to(CROUCH);
-    this.look = [spot.left + 50, spot.y - 40];
-    yield* this.wait(0.5);
-    yield* this.wait(0.42, (t) => {
-      this.wiggle = Math.sin(t * 40) * 2;
-    });
-    this.wiggle = 0;
-    const rolling = this.ball.x;
-    const follow = () => {
-      this.look = [spot.left + 50 + rolling.x * 5, spot.y - 40];
-    };
-    for (const force of [75, 165]) {
-      this.swat.target = 1;
-      yield* this.wait(0.09);
-      rolling.v += force;
-      yield* this.wait(0.08);
-      this.swat.target = 0;
-      yield* this.wait(0.8, follow);
-    }
-    // 紙團滾回來，往後縮一下
-    this.to({ ...CROUCH, headX: 7 });
-    yield* this.wait(0.7);
-    this.look = null;
-    this.to(STAND);
-    yield* this.wait(0.2);
-  }
-
-  /** 跳上去抓住收據的鋸齒邊，掛著扯，撕下一條叼走。 */
-  private *tugSlip(): Script {
-    const floor = this.find("home");
-    const el = this.root.querySelector<HTMLElement>('[data-cat="slip"]');
-    const edge = this.find("slip");
-    if (!floor || !el || !edge) {
-      return;
-    }
-    const tilt = this.slip?.tilt ?? (parseFloat(getComputedStyle(el).rotate) || 0);
-    const slip = { el, tilt, sag: new Spring(0, 150, 7), sway: new Spring(0, 60, 4) };
-    this.place("home", -floor.left - 44, 1);
-    yield* this.walkTo(-20, 150);
-    // 抬頭看好位置，扭兩下屁股
-    const gripX = edge.left + 46;
-    this.look = [gripX, edge.y];
-    yield* this.wait(0.45);
-    this.to(CROUCH);
-    yield* this.wait(0.5, (t) => {
-      this.wiggle = t > 0.16 ? Math.sin(t * 46) * 2.2 : 0;
-    });
-    this.wiggle = 0;
-
-    // 抓著的那一點不動，身體繞著它晃
-    const grip = (): Point => {
-      const now = this.find("slip") ?? edge;
-      return [gripX, now.y - 3];
-    };
-    const hangAt = (): Point => {
-      const reach = this.pose.length.x / 2 + ARM;
-      const side = 18 - this.pose.shoulder.x - this.pose.headY.x;
-      const [cos, sin] = [Math.cos(this.lean.x), Math.sin(this.lean.x)];
-      const [x, y] = grip();
-      return [x - SIZE * (reach * cos - side * sin), y - SIZE * (-18 + reach * sin + side * cos)];
-    };
-    const start = this.world;
-    this.air = start;
-    this.pose.hip.v += 130;
-    this.pose.shoulder.v += 170;
-    this.to(HANG);
-    this.hang.target = 1;
-    this.lean.target = -Math.PI / 2;
-    const flight = 0.42;
-    yield* this.wait(flight, (t) => {
-      const p = clamp(t / flight, 0, 1);
-      const [x, y] = hangAt();
-      this.air = [mix(start[0], x, p), mix(start[1], y, 1 - (1 - p) * (1 - p))];
-    });
-    this.slip = slip;
-    slip.sag.target = 9;
-    slip.sag.v = 190;
-    slip.sway.v = 14;
-    const swing = (t: number) => {
-      this.lean.target = -Math.PI / 2 + Math.sin(t * 6.4) * 0.3 * Math.exp(-t * 0.5);
-      this.air = hangAt();
-    };
-    yield* this.wait(1.25, swing);
-    // 往下扯三下，一下比一下用力
-    for (const force of [150, 210, 300]) {
-      slip.sag.v += force;
-      slip.sway.v += force * 0.05;
-      this.pose.hindFoot.v += 90;
-      this.pose.length.v -= 60;
-      this.puff.target = 0.35;
-      yield* this.wait(0.36, () => {
-        this.lean.target = -Math.PI / 2;
-        this.air = hangAt();
-      });
-    }
-    // 撕下來了，收據彈回去，牠掉下來
-    this.puff.target = 0;
-    this.hang.target = 0;
-    slip.sag.target = 0;
-    slip.sag.v = -260;
-    this.note = true;
-    const from = this.world;
-    const landing = () => {
-      const now = this.find("home") ?? floor;
-      return [now.left - 24, now.y] as const;
-    };
-    this.to(AIR);
-    this.lean.target = 0;
-    const fall = Math.sqrt((2 * Math.max(20, landing()[1] - from[1])) / 1500);
-    for (let t = 0; t < fall; t += this.dt) {
-      const p = t / fall;
-      this.air = [mix(from[0], landing()[0], p), mix(from[1], landing()[1], p * p)];
-      yield;
-    }
-    this.air = null;
-    this.x = -24;
-    this.to(CROUCH);
-    this.pose.shoulder.v -= 210;
-    this.pose.hip.v -= 120;
-    yield* this.wait(0.3);
-    // 看一眼有沒有人發現，叼著跑
-    this.to(STAND);
-    this.look = [this.world[0] + 120, this.world[1] - 60];
-    yield* this.wait(0.55);
-    const going = this.leave();
-    going.next();
-    this.note = true;
-    yield* going;
   }
 
   /** 揭曉：憋著憋著憋不住，把結果吐到卡片上，然後跳進卡片裡待著。 */
@@ -1072,7 +922,7 @@ export class LiveCat {
   }
 
   /** 從邊緣後面慢慢升起來，depth 是停下來時還藏在後面的高度。 */
-  private *rise(
+  protected *rise(
     x: number,
     direction: number,
     seconds: number,
@@ -1328,7 +1178,7 @@ export class LiveCat {
     yield* this.leave();
   }
 
-  private turnSide() {
+  protected turnSide() {
     return this.turn.x < 0 ? -1 : 1;
   }
 
@@ -1367,18 +1217,6 @@ export class LiveCat {
       this.behind = false;
       this.sink = 0;
       this.script = this.away();
-    }
-    if (this.ball) {
-      const { el, x } = this.ball;
-      x.step(this.dt);
-      el.style.transform = `translateX(${x.x}px) rotate(${x.x * 0.9}deg)`;
-    }
-    if (this.slip) {
-      const { el, tilt, sag, sway } = this.slip;
-      sag.step(this.dt);
-      sway.step(this.dt);
-      el.style.translate = `0 ${sag.x}px`;
-      el.style.rotate = `${tilt + sway.x * 0.12}deg`;
     }
     this.bundle?.step(this.dt);
     if (this.script.next().done) {
@@ -1435,7 +1273,7 @@ export class LiveCat {
     yield* this.leave();
   }
 
-  private simulate() {
+  protected simulate() {
     const { dt } = this;
     for (const key of POSE_KEYS) {
       this.pose[key].step(dt);
@@ -1510,7 +1348,7 @@ export class LiveCat {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.save();
-    if (this.behind) {
+    if (this.behind && this.clipped) {
       ctx.beginPath();
       ctx.rect(0, 0, W, OY - this.sink);
       ctx.clip();
