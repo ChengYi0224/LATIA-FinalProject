@@ -542,7 +542,7 @@ export function BillSplitStep({
       <Modal
         open={clearOpen}
         confirm
-        title="清除所有人的分帳"
+        title="清除分帳確認"
         onClose={() => setClearOpen(false)}
         actions={
           <>
@@ -558,7 +558,11 @@ export function BillSplitStep({
             </button>
           </>
         }
-      />
+      >
+        {items.some((item) => item.claimable)
+          ? "清除所有負擔和認領，保留品項"
+          : "清除所有負擔，保留品項"}
+      </Modal>
     </div>
   );
 }

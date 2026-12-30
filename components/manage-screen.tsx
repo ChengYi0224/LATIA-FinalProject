@@ -339,6 +339,12 @@ export function ManageScreen({ code }: ManageScreenProps) {
   const { room, questions, bill } = state.data;
   const closed = room.status === "closed";
   const hasBill = room.type === "bill" && Boolean(bill);
+  /** 關閉後不能再做的事，寫在確認視窗裡。 */
+  const closeLosses = [
+    "編輯",
+    ...(bill?.items.some((item) => item.claimable) ? ["認領"] : []),
+    ...(questions.some((question) => question.status === "voting") ? ["投票", "揭曉"] : []),
+  ];
   const multipleQuestions = questions.length > 1;
   const allRevealed =
     questions.length > 0 && questions.every((q) => q.status === "revealed");
@@ -501,7 +507,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
       <Modal
         open={Boolean(revealTarget)}
         confirm
-        title="揭曉後不能再投票"
+        title="揭曉確認"
         ornament={
           <>
             <EggCat kind="peek" first={[1.2, 2.4]} />
@@ -533,12 +539,14 @@ export function ManageScreen({ code }: ManageScreenProps) {
             </button>
           </>
         }
-      />
+      >
+        揭曉後不能再投票
+      </Modal>
 
       <Modal
         open={closeModalOpen}
         confirm
-        title="結束後不能再投票"
+        title="關閉房間確認"
         onClose={() => {
           if (!closing) {
             setCloseModalOpen(false);
@@ -564,7 +572,9 @@ export function ManageScreen({ code }: ManageScreenProps) {
             </button>
           </>
         }
-      />
+      >
+        關閉後不能再{closeLosses.join("、")}
+      </Modal>
     </div>
   );
 }

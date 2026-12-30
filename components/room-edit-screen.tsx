@@ -225,8 +225,10 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
   const { collect, refund } = repay
     ? splitRepayMembers(repay.members, repay.payload)
     : { collect: [], refund: [] };
-  const collectText = `儲存後要重新跟${collect.join("、")}收款`;
-  const refundText = `${refund.join("、")}已付過款，儲存後記得退款`;
+  const repayGroups = [
+    { label: "重新收款", names: collect },
+    { label: "退款", names: refund },
+  ].filter((group) => group.names.length > 0);
 
   const handleSaveSignal = (values: SignalRoomValues) =>
     save({
@@ -310,7 +312,7 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
         key={[...collect, "/", ...refund].join("、")}
         open={repay !== null}
         confirm
-        title={collect.length > 0 ? collectText : refundText}
+        title={collect.length > 0 ? "重新收款確認" : "退款確認"}
         onClose={() => {
           if (!confirming) {
             setRepay(null);
@@ -337,9 +339,14 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
           </>
         }
       >
-        {collect.length > 0 && refund.length > 0 ? (
-          <p className="text-[15px] text-[var(--muted)] wrap-anywhere">{refundText}</p>
-        ) : null}
+        <dl className="space-y-2">
+          {repayGroups.map(({ label, names }) => (
+            <div key={label} className="flex items-baseline justify-between gap-3">
+              <dt className="shrink-0 text-[13px] text-[var(--faint)]">{label}</dt>
+              <dd className="text-right text-[var(--text)] wrap-anywhere">{names.join("、")}</dd>
+            </div>
+          ))}
+        </dl>
       </Modal>
     </>
   );

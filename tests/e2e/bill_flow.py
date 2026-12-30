@@ -914,7 +914,7 @@ def run_edit_room_flow(browser) -> None:
 
     click_to_confirm(page, page.get_by_role("button", name="儲存"))
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_text("儲存後要重新跟乙收款")).to_be_visible()
+    expect(dialog).to_contain_text("重新收款乙")
     assert_aligned(page)
     maybe_shot(page, "edit_paid_changed.png")
     dialog.get_by_role("button", name="取消").click()
@@ -923,11 +923,11 @@ def run_edit_room_flow(browser) -> None:
 
     # 確認的時候丙也付款了，要再問一次
     page.get_by_role("button", name="儲存").click()
-    expect(dialog.get_by_text("儲存後要重新跟乙收款")).to_be_visible()
+    expect(dialog).to_contain_text("重新收款乙")
     room["bill"]["members"][2]["paidAt"] = "2026-12-29T10:05:00.000Z"
     pressed = dialog.get_by_role("button", name="儲存").bounding_box()
     dialog.get_by_role("button", name="儲存").click()
-    expect(dialog.get_by_text("儲存後要重新跟乙、丙收款")).to_be_visible()
+    expect(dialog).to_contain_text("重新收款乙、丙")
     assert_apart(page, pressed)
     assert saved == []
     dialog.get_by_role("button", name="儲存").click()
@@ -1311,6 +1311,7 @@ def run_modal_scrim_flow(browser) -> None:
 
     page.get_by_role("button", name="更多").click()
     click_to_confirm(page, page.get_by_role("menuitem", name="關閉房間"))
+    expect(page.get_by_role("dialog", name="關閉房間確認")).to_contain_text("關閉後不能再編輯、投票、揭曉")
     context.close()
     print("PASS: modal scrim flow")
 
