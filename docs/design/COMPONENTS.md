@@ -2,10 +2,10 @@
 
 新增或調整共用元件時，請同步更新這份文件。使用前先檢查是否已有對應元件，不重複實作。
 
-## List、ListRow、ListFull
+## List、ListRow、ListFull、NamesRow
 
 - 檔案：[components/list.tsx](../../components/list.tsx)
-- 用途：房間裡所有的清單。`List` 決定有哪些欄，`ListRow` 是一列，`ListFull` 放輸入框這種佔滿整列的內容。
+- 用途：房間裡所有的清單。`List` 決定有哪些欄，`ListRow` 是一列，`ListFull` 放輸入框這種佔滿整列的內容，`NamesRow` 是右邊一串名字的列。
 - 欄位由左到右：`lead` 勾選框，或名單上標記付款人的圓點、`name` 名稱和 `tag` 小字、`values` 金額、`trail` 單選圓點、勾選框，或自己可以點的 `actions` 按鈕。
 - 規則：
   - 不在別的檔案自己寫清單的列、欄寬和分隔線。
@@ -28,6 +28,7 @@
 - 檔案：[components/popover.tsx](../../components/popover.tsx)
 - 用途：點一下展開、點外部或按 Escape 收起的小型操作選單。
 - 取代：把不常用的按鈕整排攤開。
+- 選單裡的每一項用 `PopoverItem`，不能復原的動作加 `danger`。題目模板的選單有勾選狀態和百分比，不用。
 - 目前使用：房主頁右上角「⋯」選單（複製連結、編輯、關閉房間）、建房頁題目模板篩選選單。
 
 ## Modal
@@ -72,10 +73,11 @@
 - 用途：「− 數字 ＋」微調元件，支援上下限、動畫與可選的直接輸入模式。一次改好幾個、原本各不相同時加 `mixed`，顯示「—」。
 - 目前使用：建房頁的預計人數、成立門檻、分帳按比例時的個人份數、開放認領的品項數量、「我的品項」各自幾個、後台題目模板的門檻和排序。
 
-## TextButton
+## TextButton、SelectAllButton
 
 - 檔案：[components/text-button.tsx](../../components/text-button.tsx)
 - 用途：清單上方的文字按鈕。
+- 「全選」和「取消全選」一律用 `SelectAllButton`。選取模式勾了哪些列，用 `components/client/use-picked-ids.ts`。
 - 目前使用：品項頁、分帳頁和「我的品項」的「選取」「全選」「取消全選」「全部清除」「取消」，題目的「加一題」。
 
 ## RowIconButton
@@ -141,6 +143,13 @@
   - 揭曉的結果最多等 5 秒，點一下就直接顯示，不能只靠貓演完。
   - 投票的人那一頁，別人投票時牠不能有反應。人數夠了只在房主頁提示。
 - 目前使用：入口、建立房間、分帳各步驟、匿名投票建房、分享頁、房間頁、房主頁、揭曉確認視窗、揭曉結果卡片。
+
+## PageTitle、BottomBar
+
+- 檔案：[components/page-title.tsx](../../components/page-title.tsx)、[components/bottom-bar.tsx](../../components/bottom-bar.tsx)
+- 用途：頁面最上面的大標題，和固定在畫面底部的按鈕列。
+- 目前使用：分帳四個步驟、匿名投票的設定、分享頁、選身分、我的品項、房間頁、房主頁。房間頁和房主頁沒有底部按鈕列。
+- 沒有用的：後台登入頁的標題置中，樣子不一樣。
 
 ## 導覽與視覺輔助元件
 

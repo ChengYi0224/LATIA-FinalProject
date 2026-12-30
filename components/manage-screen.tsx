@@ -27,7 +27,8 @@ import { EmptyState } from "@/components/empty-state";
 import { MoreIcon } from "@/components/icons";
 import { ManageForbiddenScreen } from "@/components/manage-forbidden-screen";
 import { Modal } from "@/components/modal";
-import { Popover } from "@/components/popover";
+import { PageTitle } from "@/components/page-title";
+import { Popover, PopoverItem } from "@/components/popover";
 import { QuestionRevealCard, useWatchedQuestions } from "@/components/question-reveal-card";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
@@ -362,49 +363,32 @@ export function ManageScreen({ code }: ManageScreenProps) {
         <Popover trigger={<MoreIcon />} triggerAriaLabel="更多">
           {(closeMenu) => (
             <div className="divide-y divide-[var(--line)]">
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => void handleCopyRoomLink(closeMenu)}
-                className="flex h-10 w-full items-center rounded-[8px] px-3 text-left text-[15px] text-[var(--text)] transition-colors hover:bg-[var(--surface-raised)]"
-              >
-                複製連結
-              </button>
-              <button
-                type="button"
-                role="menuitem"
+              <PopoverItem onClick={() => void handleCopyRoomLink(closeMenu)}>複製連結</PopoverItem>
+              <PopoverItem
                 disabled={closed}
                 onClick={() => {
                   closeMenu();
                   handleEdit();
                 }}
-                className="flex h-10 w-full items-center rounded-[8px] px-3 text-left text-[15px] text-[var(--text)] transition-colors hover:bg-[var(--surface-raised)] disabled:opacity-40"
               >
                 編輯
-              </button>
-              <button
-                type="button"
-                role="menuitem"
+              </PopoverItem>
+              <PopoverItem
+                danger
                 disabled={closed}
                 onClick={() => {
                   closeMenu();
                   setCloseModalOpen(true);
                 }}
-                className="flex h-10 w-full items-center rounded-[8px] px-3 text-left text-[15px] text-[var(--bad)] transition-colors hover:bg-[var(--surface-raised)] disabled:opacity-40"
               >
                 關閉房間
-              </button>
+              </PopoverItem>
             </div>
           )}
         </Popover>
       </div>
 
-      <h1
-        className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em] wrap-anywhere"
-        style={{ ["--i" as string]: 0 }}
-      >
-        {room.name}
-      </h1>
+      <PageTitle>{room.name}</PageTitle>
 
       {closed ? (
         <Banner tone="neutral" className="stagger-item mb-4">

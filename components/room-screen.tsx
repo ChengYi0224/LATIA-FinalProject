@@ -27,7 +27,8 @@ import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { CheckIcon } from "@/components/icons";
 import { QuestionRevealCard, useWatchedQuestions } from "@/components/question-reveal-card";
-import { List, ListRow } from "@/components/list";
+import { List, ListRow, NamesRow } from "@/components/list";
+import { PageTitle } from "@/components/page-title";
 import { RadioDot } from "@/components/radio-dot";
 import { useToast } from "@/components/toast";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
@@ -437,12 +438,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
           <BackButton href="/" preferHistoryBack />
         </div>
 
-        <h1
-          className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em] wrap-anywhere"
-          style={{ ["--i" as string]: 0 }}
-        >
-          {room.name}
-        </h1>
+        <PageTitle>{room.name}</PageTitle>
 
         {closed ? (
           <Banner tone="neutral" className="stagger-item mb-5">
@@ -496,12 +492,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
           <span className="text-[14px] text-[var(--muted)]">{selectedMember.name}</span>
         </div>
 
-        <h1
-          className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em]"
-          style={{ ["--i" as string]: 0 }}
-        >
-          我的品項
-        </h1>
+        <PageTitle>我的品項</PageTitle>
 
         <ClaimPicker
           key={selectedMember.id}
@@ -541,12 +532,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
         ) : null}
       </div>
 
-      <h1
-        className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em] wrap-anywhere"
-        style={{ ["--i" as string]: 0 }}
-      >
-        {room.name}
-      </h1>
+      <PageTitle>{room.name}</PageTitle>
 
       {closed ? (
         <Banner tone="neutral" className="stagger-item mb-5">
@@ -564,16 +550,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
           <BillPaymentInfo payment={bill.payment} />
           {paidMembers.length > 0 ? (
             <List label="已收到款項" trail>
-              <ListRow
-                name="已收到"
-                tone="muted"
-                trail={
-                  // 名字很多時在這個寬度內換行，不能把左邊的字擠掉
-                  <span className="max-w-[240px] text-right text-[14px] text-[var(--muted)] wrap-anywhere">
-                    {paidMembers.map((member) => member.name).join("、")}
-                  </span>
-                }
-              />
+              <NamesRow label="已收到" names={paidMembers.map((member) => member.name)} />
             </List>
           ) : null}
         </div>

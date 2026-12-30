@@ -55,7 +55,7 @@
 
 ## 共用元件
 
-Copyable、Tooltip、Popover、Modal、Collapsible、Stepper、Toast、Banner、EmptyState、CheckBox、RadioDot、Switch、TextButton、RowIconButton、SplitCell、MemberNameInput、List、ListRow、PaidRow。
+Copyable、Tooltip、Popover、Modal、Collapsible、Stepper、Toast、Banner、EmptyState、CheckBox、RadioDot、Switch、TextButton、RowIconButton、SplitCell、MemberNameInput、List、ListRow、PaidRow、PageTitle、BottomBar。
 
 放在 `components/`，清單寫在 `docs/design/COMPONENTS.md`。新增元件時更新清單。改畫面前先照 `ui-review` 的規則檢查。
 

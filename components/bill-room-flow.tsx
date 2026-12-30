@@ -48,17 +48,20 @@ import { Copyable } from "@/components/copyable";
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { BillSplitStep } from "@/components/bill-split-step";
+import { BottomBar } from "@/components/bottom-bar";
 import { CheckBox } from "@/components/check-box";
+import { usePickedIds } from "@/components/client/use-picked-ids";
 import { CloseIcon, EditIcon } from "@/components/icons";
 import { List, ListFull, ListRow } from "@/components/list";
 import { MemberNameInput } from "@/components/member-name-input";
 import { Modal } from "@/components/modal";
+import { PageTitle } from "@/components/page-title";
 import { PaymentFields } from "@/components/payment-fields";
 import { QuestionDraftList } from "@/components/question-draft-list";
 import { RadioDot } from "@/components/radio-dot";
 import { useReceiptCat } from "@/components/receipt-cat";
 import { RowIconButton } from "@/components/row-icon-button";
-import { TextButton } from "@/components/text-button";
+import { SelectAllButton, TextButton } from "@/components/text-button";
 import { useToast } from "@/components/toast";
 import { parseReceiptInput, type ParseReceiptResult } from "@/lib/bill/receipt";
 import {
@@ -115,7 +118,8 @@ export function BillRoomFlow({
   const [itemComposing, setItemComposing] = useState(false);
   const itemNameRef = useRef<HTMLInputElement>(null);
   /** 選取模式勾了哪些品項，null 是沒在選取。 */
-  const [pickedItemIds, setPickedItemIds] = useState<ReadonlySet<string> | null>(null);
+  const picking = usePickedIds();
+  const pickedItemIds = picking.ids;
   const [clearItemsOpen, setClearItemsOpen] = useState(false);
   /** 正在改名稱或價格的品項、正在改名字的人。 */
   const [editingId, setEditingIdState] = useState<string | null>(null);
@@ -231,19 +235,9 @@ export function BillRoomFlow({
 
   const handleRemoveItems = (ids: ReadonlySet<string>) => {
     setDraft((prev) => removeBillItems(prev, ids));
-    setPickedItemIds(null);
+    picking.stop();
     setClearItemsOpen(false);
     setFieldErrors((prev) => ({ ...prev, items: undefined, split: undefined }));
-  };
-
-  const togglePickedItem = (id: string) => {
-    setPickedItemIds((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) {
-        next.add(id);
-      }
-      return next;
-    });
   };
 
   const parseReceipt = (raw: string, format?: "json" | "csv") => {
@@ -475,12 +469,7 @@ export function BillRoomFlow({
           </Banner>
         ) : null}
 
-        <h1
-          className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em]"
-          style={{ ["--i" as string]: 0 }}
-        >
-          品項
-        </h1>
+        <PageTitle>品項</PageTitle>
 
         <div
           className="stagger-item relative space-y-5 pb-24"
@@ -582,24 +571,19 @@ export function BillRoomFlow({
               <div className="flex min-h-[44px] items-center justify-end gap-5">
                 {pickedItemIds ? (
                   <>
-                    <TextButton
+                    <SelectAllButton
                       className="mr-auto"
-                      onClick={() =>
-                        setPickedItemIds(
-                          new Set(allItemsPicked ? [] : draft.items.map((item) => item.id)),
-                        )
-                      }
-                    >
-                      {allItemsPicked ? "取消全選" : "全選"}
-                    </TextButton>
-                    <TextButton onClick={() => setPickedItemIds(null)}>取消</TextButton>
+                      allPicked={allItemsPicked}
+                      onChange={(all) => picking.setAll(all ? draft.items.map(({ id }) => id) : [])}
+                    />
+                    <TextButton onClick={picking.stop}>取消</TextButton>
                   </>
                 ) : (
                   <>
                     <TextButton
                       onClick={() => {
                         setEditingId(null);
-                        setPickedItemIds(new Set());
+                        picking.start();
                       }}
                     >
                       選取
@@ -624,7 +608,7 @@ export function BillRoomFlow({
                         lead={<CheckBox checked={picked} />}
                         role="checkbox"
                         checked={picked}
-                        onClick={() => togglePickedItem(item.id)}
+                        onClick={() => picking.toggle(item.id)}
                       />
                     );
                   }
@@ -835,7 +819,7 @@ export function BillRoomFlow({
 
         <div className="flex-1" />
 
-        <div className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
+        <BottomBar catHome={false}>
           {pickedItemIds ? (
             <button
               type="button"
@@ -854,7 +838,7 @@ export function BillRoomFlow({
               下一步
             </button>
           )}
-        </div>
+        </BottomBar>
 
         <Modal
           open={clearItemsOpen}
@@ -894,12 +878,7 @@ export function BillRoomFlow({
         <EggCat />
         {header}
 
-        <h1
-          className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em]"
-          style={{ ["--i" as string]: 0 }}
-        >
-          名單
-        </h1>
+        <PageTitle>名單</PageTitle>
 
         <div className="stagger-item pb-24" style={{ ["--i" as string]: 1 }}>
           <List lead trail>
@@ -981,7 +960,7 @@ export function BillRoomFlow({
 
         <div className="flex-1" />
 
-        <div data-cat="home" className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
+        <BottomBar>
           <button
             type="button"
             onClick={handleNextFromMembers}
@@ -989,7 +968,7 @@ export function BillRoomFlow({
           >
             下一步
           </button>
-        </div>
+        </BottomBar>
       </div>
     );
   }
@@ -1045,12 +1024,7 @@ export function BillRoomFlow({
       <EggCat />
       {header}
 
-      <h1
-        className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em]"
-        style={{ ["--i" as string]: 0 }}
-      >
-        確認明細
-      </h1>
+      <PageTitle>確認明細</PageTitle>
 
       {draftSummary ? (
         <List
@@ -1324,7 +1298,7 @@ export function BillRoomFlow({
 
       <div className="min-h-6 flex-1" />
 
-      <div data-cat="home" className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
+      <BottomBar>
         {previousStepIssue ? (
           <Banner
             tone="error"
@@ -1354,7 +1328,7 @@ export function BillRoomFlow({
         >
           {submitting ? "儲存中" : "儲存"}
         </button>
-      </div>
+      </BottomBar>
     </form>
   );
 }

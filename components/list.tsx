@@ -278,3 +278,19 @@ export function ListRow({
     </div>
   );
 }
+
+/** 左邊是標題，右邊是一串名字，例如「已收到」和「重新收款」。放在有 trail 的 List 裡。 */
+export function NamesRow({ label, names }: { label: string; names: string[] }) {
+  return (
+    <ListRow
+      name={label}
+      tone="muted"
+      trail={
+        // 名字很多時在這個寬度內換行，不能把左邊的字擠掉
+        <span className="max-w-[240px] text-right text-[14px] text-[var(--text)] wrap-anywhere">
+          {names.join("、")}
+        </span>
+      }
+    />
+  );
+}

@@ -2,7 +2,9 @@
 
 import { useState, type ReactNode } from "react";
 import { formatAmount, formatColumn } from "@/components/bill-view";
+import { BottomBar } from "@/components/bottom-bar";
 import { CheckBox } from "@/components/check-box";
+import { usePickedIds } from "@/components/client/use-picked-ids";
 import {
   calculateBillDraftItemShares,
   isBillItemUnassigned,
@@ -31,9 +33,10 @@ import { EmptyState } from "@/components/empty-state";
 import { EqualIcon, ListIcon, PersonIcon, RatioIcon } from "@/components/icons";
 import { List, ListRow } from "@/components/list";
 import { Modal } from "@/components/modal";
+import { PageTitle } from "@/components/page-title";
 import { SplitCell } from "@/components/split-cell";
 import { Stepper } from "@/components/stepper";
-import { TextButton } from "@/components/text-button";
+import { SelectAllButton, TextButton } from "@/components/text-button";
 import { Tooltip } from "@/components/tooltip";
 import { ITEM_QUANTITY_MAX } from "@/lib/validation/room";
 
@@ -121,6 +124,7 @@ function AssignSheet({ items, draft, setDraft, onClose, onDone }: AssignSheetPro
   return (
     <Modal
       open
+      confirm
       title={items.length === 1 ? items[0].name : `${items.length} 筆品項`}
       onClose={onClose}
       actions={
@@ -135,17 +139,16 @@ function AssignSheet({ items, draft, setDraft, onClose, onDone }: AssignSheetPro
       }
     >
       <div className="flex min-h-[44px] items-center justify-between gap-3">
-        <TextButton
-          onClick={() =>
+        <SelectAllButton
+          allPicked={allPicked}
+          onChange={(all) =>
             members.forEach(({ id }) => {
-              if (allPicked || picks[id] !== true) {
-                setCount(id, allPicked ? 0 : 1);
+              if (!all || picks[id] !== true) {
+                setCount(id, all ? 1 : 0);
               }
             })
           }
-        >
-          {allPicked ? "取消全選" : "全選"}
-        </TextButton>
+        />
         <SplitModeButton
           isRatio={isRatio}
           onClick={() => {
@@ -156,23 +159,23 @@ function AssignSheet({ items, draft, setDraft, onClose, onDone }: AssignSheetPro
       </div>
       <div className="-mx-2.5 max-h-[45dvh] overflow-y-auto px-2.5">
         <List trail dense>
-        {members.map((member) => (
-          <SplitCell
-            key={member.id}
-            label={member.name}
-            tag={draft.payerId === member.id ? "我" : undefined}
-            ariaLabel={member.name}
-            count={
-              isRatio
-                ? counts[member.id]
-                : picks[member.id] === "mixed"
-                  ? "mixed"
-                  : Number(picks[member.id])
-            }
-            counted={isRatio}
-            onChange={(next) => setCount(member.id, next)}
-          />
-        ))}
+          {members.map((member) => (
+            <SplitCell
+              key={member.id}
+              label={member.name}
+              tag={draft.payerId === member.id ? "我" : undefined}
+              ariaLabel={member.name}
+              count={
+                isRatio
+                  ? counts[member.id]
+                  : picks[member.id] === "mixed"
+                    ? "mixed"
+                    : Number(picks[member.id])
+              }
+              counted={isRatio}
+              onChange={(next) => setCount(member.id, next)}
+            />
+          ))}
         </List>
       </div>
     </Modal>
@@ -190,7 +193,8 @@ export function BillSplitStep({
   const [byMember, setByMember] = useState(false);
   const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
   /** 選取模式勾了哪些品項，null 是沒在選取。 */
-  const [pickedIds, setPickedIds] = useState<ReadonlySet<string> | null>(null);
+  const picking = usePickedIds();
+  const pickedIds = picking.ids;
   const [assigning, setAssigning] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
 
@@ -204,7 +208,7 @@ export function BillSplitStep({
   const handleNext = () => {
     const missing = items.filter((item) => isBillItemUnassigned(item, members));
     if (missing.length > 0) {
-      setPickedIds(null);
+      picking.stop();
       setByMember(false);
       setOpenIds((prev) => ({
         ...prev,
@@ -225,15 +229,6 @@ export function BillSplitStep({
     setDraft((prev) => assignShares(prev, false));
     setClearOpen(false);
   };
-
-  const togglePicked = (id: string) =>
-    setPickedIds((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) {
-        next.add(id);
-      }
-      return next;
-    });
 
   const expandRow = (id: string, children: ReactNode) => ({
     open: Boolean(openIds[id]),
@@ -257,7 +252,7 @@ export function BillSplitStep({
           role="checkbox"
           checked={picked}
           ariaLabel={item.name}
-          onClick={() => togglePicked(item.id)}
+          onClick={() => picking.toggle(item.id)}
         />
       );
     }
@@ -277,12 +272,11 @@ export function BillSplitStep({
           item.id,
           <>
             <div className="mb-2 flex min-h-8 items-center justify-between gap-3">
-              <TextButton
-                ariaLabel={`${item.name} ${allOn ? "取消全選" : "全選"}`}
-                onClick={() => setDraft((prev) => assignShares(prev, !allOn, { itemIds: only }))}
-              >
-                {allOn ? "取消全選" : "全選"}
-              </TextButton>
+              <SelectAllButton
+                target={item.name}
+                allPicked={allOn}
+                onChange={(all) => setDraft((prev) => assignShares(prev, all, { itemIds: only }))}
+              />
               {unassigned ? (
                 <span className="flex-1 text-[13px] text-[var(--bad)]" role="alert">
                   至少要有一個人
@@ -373,14 +367,13 @@ export function BillSplitStep({
           id,
           <>
             <div className="mb-2 flex min-h-8 items-center">
-              <TextButton
-                ariaLabel={`${name} ${allOn ? "取消全選" : "全選"}`}
-                onClick={() =>
-                  setDraft((prev) => assignShares(prev, !allOn, { memberIds: only }))
+              <SelectAllButton
+                target={name}
+                allPicked={allOn}
+                onChange={(all) =>
+                  setDraft((prev) => assignShares(prev, all, { memberIds: only }))
                 }
-              >
-                {allOn ? "取消全選" : "全選"}
-              </TextButton>
+              />
             </div>
             <List values={1} trail dense>
               {items.map((item, itemIndex) => (
@@ -404,16 +397,11 @@ export function BillSplitStep({
 
   const toolbar = pickedIds ? (
     <>
-      <TextButton
-        onClick={() =>
-          setPickedIds(
-            new Set(pickedItems.length === items.length ? [] : items.map((item) => item.id)),
-          )
-        }
-      >
-        {pickedItems.length === items.length ? "取消全選" : "全選"}
-      </TextButton>
-      <TextButton onClick={() => setPickedIds(null)}>取消</TextButton>
+      <SelectAllButton
+        allPicked={pickedItems.length === items.length}
+        onChange={(all) => picking.setAll(all ? items.map(({ id }) => id) : [])}
+      />
+      <TextButton onClick={picking.stop}>取消</TextButton>
     </>
   ) : (
     <>
@@ -428,7 +416,7 @@ export function BillSplitStep({
         {byMember ? null : (
           <TextButton
             onClick={() => {
-              setPickedIds(new Set());
+              picking.start();
               setOpenIds({});
             }}
           >
@@ -465,12 +453,7 @@ export function BillSplitStep({
       <EggCat />
       {header}
 
-      <h1
-        className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em]"
-        style={{ ["--i" as string]: 0 }}
-      >
-        分帳
-      </h1>
+      <PageTitle>分帳</PageTitle>
 
       <div className="stagger-item pb-24" style={{ ["--i" as string]: 1 }}>
         {items.length === 0 ? (
@@ -494,10 +477,7 @@ export function BillSplitStep({
 
       <div className="flex-1" />
 
-      <div
-        data-cat="home"
-        className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md"
-      >
+      <BottomBar>
         {pickedItems.length > 0 ? (
           <div className="flex gap-2.5">
             <button
@@ -505,7 +485,7 @@ export function BillSplitStep({
               onClick={() => {
                 const ids = new Set(pickedItems.map((item) => item.id));
                 setDraft((prev) => setBillItemsClaimable(prev, ids, !allClaimable));
-                setPickedIds(new Set());
+                picking.start();
               }}
               className="btn-base flex-1"
             >
@@ -524,7 +504,7 @@ export function BillSplitStep({
             下一步
           </button>
         )}
-      </div>
+      </BottomBar>
 
       {assigning ? (
         <AssignSheet
@@ -534,7 +514,7 @@ export function BillSplitStep({
           onClose={() => setAssigning(false)}
           onDone={() => {
             setAssigning(false);
-            setPickedIds(new Set());
+            picking.start();
           }}
         />
       ) : null}

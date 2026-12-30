@@ -461,7 +461,7 @@ def run_batch_items_flow(browser) -> None:
     button("選取").click()
     for name in ("合菜", "湯"):
         checkbox(name).click()
-    button("分配").click()
+    click_to_confirm(page, button("分配"))
     for name in ("阿志", "小安"):
         dialog.get_by_role("checkbox", name=name).click()
     dialog.get_by_role("button", name="套用").click()

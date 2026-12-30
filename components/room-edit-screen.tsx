@@ -28,6 +28,7 @@ import {
 import { clearBillDraft, readBillDraft, savePayment } from "@/components/client/storage";
 import { useBillSteps } from "@/components/client/use-bill-steps";
 import { EmptyState } from "@/components/empty-state";
+import { List, NamesRow } from "@/components/list";
 import { ManageForbiddenScreen } from "@/components/manage-forbidden-screen";
 import { Modal } from "@/components/modal";
 import {
@@ -339,14 +340,11 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
           </>
         }
       >
-        <dl className="space-y-2">
-          {repayGroups.map(({ label, names }) => (
-            <div key={label} className="flex items-baseline justify-between gap-3">
-              <dt className="shrink-0 text-[13px] text-[var(--faint)]">{label}</dt>
-              <dd className="text-right text-[var(--text)] wrap-anywhere">{names.join("、")}</dd>
-            </div>
+        <List trail dense>
+          {repayGroups.map((group) => (
+            <NamesRow key={group.label} {...group} />
           ))}
-        </dl>
+        </List>
       </Modal>
     </>
   );

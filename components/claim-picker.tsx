@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { formatAmount } from "@/components/bill-view";
+import { BottomBar } from "@/components/bottom-bar";
 import {
   findSettledClaimers,
   getClaimAmount,
@@ -16,7 +17,7 @@ import type {
 import { CheckBox } from "@/components/check-box";
 import { List, ListRow } from "@/components/list";
 import { Stepper } from "@/components/stepper";
-import { TextButton } from "@/components/text-button";
+import { SelectAllButton } from "@/components/text-button";
 
 interface ClaimPickerProps {
   bill: PublicBillDto;
@@ -47,18 +48,17 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
     <>
       {movable.length > 1 ? (
         <div className="stagger-item flex min-h-[44px] items-center justify-end">
-          <TextButton
+          <SelectAllButton
+            allPicked={allPicked}
             disabled={busy}
-            onClick={() =>
+            onChange={(all) =>
               setChanges(
                 Object.fromEntries(
-                  movable.map((item) => [item.id, allPicked ? 0 : Math.max(1, getCount(item))]),
+                  movable.map((item) => [item.id, all ? Math.max(1, getCount(item)) : 0]),
                 ),
               )
             }
-          >
-            {allPicked ? "取消全選" : "全選"}
-          </TextButton>
+          />
         </div>
       ) : null}
       <List
@@ -154,10 +154,7 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
 
       <div className="min-h-6 flex-1" />
 
-      <div
-        data-cat="home"
-        className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md"
-      >
+      <BottomBar>
         <button
           type="button"
           disabled={busy}
@@ -173,7 +170,7 @@ export function ClaimPicker({ bill, member, busy, onSubmit }: ClaimPickerProps) 
         >
           {busy ? "儲存中" : "下一步"}
         </button>
-      </div>
+      </BottomBar>
     </>
   );
 }

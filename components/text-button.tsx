@@ -28,3 +28,34 @@ export function TextButton({
     </button>
   );
 }
+
+interface SelectAllButtonProps {
+  allPicked: boolean;
+  /** 傳入現在要全部勾起來，還是全部取消。 */
+  onChange: (pickAll: boolean) => void;
+  /** 同一頁有好幾個時，寫是哪個品項或哪個人的。 */
+  target?: string;
+  disabled?: boolean;
+  className?: string;
+}
+
+/** 「全選」，全部勾起來之後變成「取消全選」。 */
+export function SelectAllButton({
+  allPicked,
+  onChange,
+  target,
+  disabled,
+  className,
+}: SelectAllButtonProps) {
+  const label = allPicked ? "取消全選" : "全選";
+  return (
+    <TextButton
+      ariaLabel={target ? `${target} ${label}` : undefined}
+      disabled={disabled}
+      className={className}
+      onClick={() => onChange(!allPicked)}
+    >
+      {label}
+    </TextButton>
+  );
+}

@@ -415,6 +415,7 @@
 | Switch | 服務費、匿名投票、付款資訊、後台的啟用 |
 | TextButton | 選取、全選、全部清除、加一題 |
 | RowIconButton | 每一列右邊的編輯和移除 |
+| PageTitle、BottomBar | 每一頁的大標題和底部按鈕列 |
 | MemberNameInput | 名單最後一列打名字加人 |
 | SplitCell | 一個人在一個品項的份數 |
 | Banner | 收據加總不符、房間已關閉 |
