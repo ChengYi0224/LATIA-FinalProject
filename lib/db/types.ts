@@ -41,6 +41,8 @@ export type DbMutationFailure =
   | "stale"
   | "item_not_found"
   | "too_many_items"
+  | "payment_not_found"
+  | "too_many_payments"
   | "conflict"
   | "invalid_input"
   | "unauthorized"

@@ -182,6 +182,7 @@ export function BillMembersTable({ bill, onTogglePaid }: BillMembersTableProps) 
 
 interface BillPaymentInfoProps {
   payment: { bankCode: string; account: string } | null;
+  hideTitle?: boolean;
   className?: string;
 }
 
@@ -190,6 +191,7 @@ interface BillPaymentInfoProps {
  */
 export function BillPaymentInfo({
   payment,
+  hideTitle = false,
   className = "",
 }: BillPaymentInfoProps) {
   if (!payment) {
@@ -198,7 +200,7 @@ export function BillPaymentInfo({
 
   return (
     <section className={className} aria-label="付款資訊">
-      <h2 className="mb-2 text-[13px] text-[var(--faint)]">付款資訊</h2>
+      {hideTitle ? null : <h2 className="mb-2 text-[13px] text-[var(--faint)]">付款資訊</h2>}
       <div className="grid grid-cols-[100px_1fr] gap-2">
         <Copyable
           value={payment.bankCode}

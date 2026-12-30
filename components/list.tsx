@@ -156,6 +156,8 @@ interface ListRowProps {
   ariaLabel?: string;
   /** 點開才顯示的內容。箭頭預設在名稱後面，hideArrow 是箭頭另外放在右邊。 */
   expand?: { open: boolean; onToggle: () => void; hideArrow?: boolean; children: ReactNode };
+  /** 固定顯示在這列下方的內容，例如結算車票裡的收款帳號和付款按鈕。 */
+  footer?: ReactNode;
   id?: string;
   className?: string;
 }
@@ -178,6 +180,7 @@ export function ListRow({
   disabled,
   ariaLabel,
   expand,
+  footer,
   id,
   className = "",
 }: ListRowProps) {
@@ -273,6 +276,7 @@ export function ListRow({
       {layout.trail && actions ? (
         <div className="flex items-center justify-end gap-1">{actions}</div>
       ) : null}
+      {footer ? <div className="col-span-full min-w-0">{footer}</div> : null}
       {expand ? (
         <div className="col-span-full min-w-0">
           <CollapsePanel id={panelId} open={expand.open}>

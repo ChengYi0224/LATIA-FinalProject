@@ -4,13 +4,50 @@ import type {
   PublicTripDto,
   PublicTripItemDto,
   PublicTripMemberDto,
+  PublicTripPaymentDto,
 } from "@/components/client/api";
-import { formatAmount, formatColumn } from "@/components/bill-view";
+import { BillPaymentInfo, formatAmount, formatColumn } from "@/components/bill-view";
 import { EmptyState } from "@/components/empty-state";
 import { List, ListRow } from "@/components/list";
+import { TextButton } from "@/components/text-button";
 
 export function getTripMemberName(trip: PublicTripDto, memberId: string | null): string {
   return trip.members.find((member) => member.id === memberId)?.name ?? "";
+}
+
+interface TripPairProps {
+  trip: PublicTripDto;
+  pair: { fromMemberId: string; toMemberId: string };
+}
+
+/** 「小美 → 阿義」：誰付給誰。 */
+export function TripPair({ trip, pair }: TripPairProps) {
+  return (
+    <>
+      {getTripMemberName(trip, pair.fromMemberId)}
+      <span aria-label="付款給" role="img" className="mx-2 font-normal opacity-60">
+        →
+      </span>
+      {getTripMemberName(trip, pair.toMemberId)}
+    </>
+  );
+}
+
+/** 名字很長會換行，兩邊的缺口跟著虛線走。 */
+function alignNotch(footer: HTMLDivElement | null) {
+  const ticket = footer?.closest<HTMLElement>(".ticket-row");
+  if (!footer || !ticket) {
+    return;
+  }
+  const observer = new ResizeObserver(() => {
+    const top = footer.getBoundingClientRect().top - ticket.getBoundingClientRect().top;
+    ticket.style.setProperty("--notch-y", `${top}px`);
+  });
+  observer.observe(ticket);
+  return () => {
+    observer.disconnect();
+    ticket.style.removeProperty("--notch-y");
+  };
 }
 
 interface TripItemsTableProps {
@@ -49,10 +86,10 @@ export function TripItemsTable({ trip, member, onSelectItem }: TripItemsTablePro
   );
 }
 
-/** 每個人付了多少、要負擔多少。 */
+/** 每個人先付了多少、要負擔多少。 */
 export function TripMembersTable({ trip }: { trip: PublicTripDto }) {
   return (
-    <List label="名單" head={["名單", "付款", "負擔"]}>
+    <List label="名單" head={["名單", "先付", "負擔"]}>
       {trip.members.map((member) => (
         <ListRow
           key={member.id}
@@ -69,10 +106,17 @@ interface TripTransfersProps {
   memberId: string;
   /** 只列和這個人有關的。不加時列出全部，和他有關的排前面。 */
   onlyMine?: boolean;
+  /** 記一筆付款。結算頁才傳，房間關閉後不傳。 */
+  onPay?: (transfer: PublicTripDto["transfers"][number]) => void;
 }
 
-/** 照目前的花費，誰要付給誰多少。一筆是一張車票。 */
-export function TripTransfers({ trip, memberId, onlyMine = false }: TripTransfersProps) {
+/** 照目前花費減掉付款紀錄後，還差誰要付給誰多少。一筆是一張車票。 */
+export function TripTransfers({
+  trip,
+  memberId,
+  onlyMine = false,
+  onPay,
+}: TripTransfersProps) {
   const isMine = (transfer: PublicTripDto["transfers"][number]) =>
     transfer.fromMemberId === memberId || transfer.toMemberId === memberId;
   const mine = trip.transfers.filter(isMine);
@@ -83,26 +127,105 @@ export function TripTransfers({ trip, memberId, onlyMine = false }: TripTransfer
   if (transfers.length === 0) {
     return <p className="text-[15px] text-[var(--muted)]">已結清</p>;
   }
+
   return (
     <List label="結算" values={1} separate>
-      {transfers.map((transfer) => (
-        <ListRow
-          key={`${transfer.fromMemberId}-${transfer.toMemberId}`}
-          // 紙往兩邊多出來，票上的字才會和上面的清單對齊
-          className="ticket-row -mx-4.5 px-4.5 font-bold"
-          name={
-            <>
-              {getTripMemberName(trip, transfer.fromMemberId)}
-              <span aria-label="付款給" role="img" className="mx-2 font-normal text-[var(--text)]/70">
-                →
-              </span>
-              {getTripMemberName(trip, transfer.toMemberId)}
-            </>
-          }
-          values={[formatAmount(transfer.amount)]}
-          strong
-        />
-      ))}
+      {transfers.map((transfer) => {
+        // 花費頁的車票只看金額，結算頁才展開帳號
+        const isMyDebt = !onlyMine && transfer.fromMemberId === memberId;
+        const recipient = isMyDebt
+          ? trip.members.find((entry) => entry.id === transfer.toMemberId)
+          : undefined;
+        const payment = recipient?.payment ?? null;
+        const canPay = onPay !== undefined && isMyDebt;
+        const canOwnerPay = onPay !== undefined && !isMyDebt && trip.isOwner;
+        const hasFooter = isMyDebt && (payment !== null || canPay);
+
+        return (
+          <ListRow
+            key={`${transfer.fromMemberId}-${transfer.toMemberId}`}
+            // 紙往兩邊多出來，票上的字才會和上面的清單對齊
+            className={`ticket-row -mx-4.5 px-4.5 font-bold ${hasFooter ? "ticket-row--split" : ""}`}
+            name={<TripPair trip={trip} pair={transfer} />}
+            values={[formatAmount(transfer.amount)]}
+            strong
+            onClick={canOwnerPay ? () => onPay(transfer) : undefined}
+            footer={
+              hasFooter ? (
+                <div
+                  ref={alignNotch}
+                  className="space-y-2.5 border-t-[1.5px] border-dashed border-white/20 pt-2.5 pb-3 font-normal"
+                >
+                  {payment ? <BillPaymentInfo payment={payment} hideTitle /> : null}
+                  {canPay ? (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => onPay(transfer)}
+                        className="btn-base btn-primary btn-sm"
+                      >
+                        付款
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : undefined
+            }
+          />
+        );
+      })}
     </List>
+  );
+}
+
+interface TripPaymentsTableProps {
+  trip: PublicTripDto;
+  memberId: string;
+  closed: boolean;
+  onAdd: () => void;
+  onSelect: (payment: PublicTripPaymentDto) => void;
+}
+
+/** 結算頁的付款紀錄清單。 */
+export function TripPaymentsTable({
+  trip,
+  memberId,
+  closed,
+  onAdd,
+  onSelect,
+}: TripPaymentsTableProps) {
+  return (
+    <section aria-label="付款紀錄">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <h2 className="text-[13px] text-[var(--faint)]">付款紀錄</h2>
+        {closed ? null : (
+          <TextButton onClick={onAdd} className="action-link-accent">
+            新增
+          </TextButton>
+        )}
+      </div>
+      {trip.payments.length === 0 ? (
+        <EmptyState title="沒有付款紀錄" />
+      ) : (
+        <List label="付款紀錄" values={1}>
+          {trip.payments.map((payment) => {
+            const canEdit =
+              !closed &&
+              (trip.isOwner ||
+                payment.fromMemberId === memberId ||
+                payment.toMemberId === memberId);
+            return (
+              <ListRow
+                key={payment.id}
+                name={<TripPair trip={trip} pair={payment} />}
+                values={[formatAmount(payment.amount)]}
+                strong
+                onClick={canEdit ? () => onSelect(payment) : undefined}
+              />
+            );
+          })}
+        </List>
+      )}
+    </section>
   );
 }

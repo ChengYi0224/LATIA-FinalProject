@@ -31,11 +31,12 @@ export function mapDbResultString(
   result: string,
 ): Exclude<
   DbMutationFailure,
-  "invalid_input" | "forbidden" | "unauthorized" | "conflict" | "amount_changed"
+  "invalid_input" | "unauthorized" | "conflict" | "amount_changed"
 > | "ok" {
   switch (result) {
     case "ok":
     case "not_found":
+    case "forbidden":
     case "already_voted":
     case "revealed":
     case "room_closed":
@@ -48,6 +49,8 @@ export function mapDbResultString(
     case "stale":
     case "item_not_found":
     case "too_many_items":
+    case "payment_not_found":
+    case "too_many_payments":
       return result;
     default:
       return "internal_error";
@@ -73,6 +76,10 @@ export function mapDbFailureToHttp(reason: DbMutationFailure): HttpErrorDescript
       return { status: 404, error: "item_not_found" };
     case "too_many_items":
       return { status: 409, error: "too_many_items" };
+    case "payment_not_found":
+      return { status: 404, error: "payment_not_found" };
+    case "too_many_payments":
+      return { status: 409, error: "too_many_payments" };
     case "claim_locked":
       return { status: 409, error: "claim_locked" };
     case "amount_changed":

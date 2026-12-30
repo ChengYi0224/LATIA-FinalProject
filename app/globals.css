@@ -439,7 +439,17 @@ button {
       51% 100% no-repeat;
 }
 
-/* 花費視窗整張是票，缺口在虛線的兩端。紙比頁面亮，線和按鈕的顏色跟著換 */
+/* 車票展開收款帳號和付款按鈕。缺口對齊虛線，名字換行時由 TripTransfers 改 --notch-y */
+.ticket-row--split {
+  --notch-y: 50px;
+  --surface: rgba(17, 17, 19, 0.48);
+  --surface-raised: rgba(17, 17, 19, 0.7);
+  --line: rgba(255, 255, 255, 0.14);
+  --line-bright: rgba(255, 255, 255, 0.24);
+  --muted: #e2e2e7;
+}
+
+/* 花費和付款視窗整張是票，缺口在虛線的兩端。紙比頁面亮，線和按鈕的顏色跟著換 */
 .ticket-sheet {
   --notch: 9px;
   --notch-y: 73px;

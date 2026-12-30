@@ -864,6 +864,12 @@ export interface PaymentInfo {
   account: string;
 }
 
+/** 兩格都沒填時的提示。 */
+export const EMPTY_PAYMENT_ERRORS: PaymentInfo = {
+  bankCode: "填 3 位數字",
+  account: "填 4 到 20 位數字",
+};
+
 /** 驗證付款資訊：兩欄一起填寫或一起空白，格式須符合 3 碼代碼與 4 到 20 碼帳號。 */
 export function validatePaymentFields(
   enabled: boolean,
@@ -884,13 +890,13 @@ export function validatePaymentFields(
 
   const errors: { bankCode?: string; account?: string; form?: string } = {};
   if (bankCode.length === 0) {
-    errors.bankCode = "填 3 位數字";
+    errors.bankCode = EMPTY_PAYMENT_ERRORS.bankCode;
   } else if (!BANK_CODE_PATTERN.test(bankCode)) {
     errors.bankCode = "銀行代碼要 3 位數字";
   }
 
   if (account.length === 0) {
-    errors.account = "填 4 到 20 位數字";
+    errors.account = EMPTY_PAYMENT_ERRORS.account;
   } else if (!BANK_ACCOUNT_PATTERN.test(account)) {
     errors.account = "帳號要 4 到 20 位數字";
   }

@@ -7,7 +7,7 @@
 - 房間代碼 `[code]` 會自動去掉空白並轉成大寫。格式不合法或房間不存在都回 `404`。
 - 題目 `[id]` 必須是 UUID，且屬於網址上的房間。格式不合法、不存在、屬於其他房間都回 `404`。
 - `x-vote-token`：每台裝置在每個房間產生的隨機投票代號，僅接受 16 到 128 碼的英文字母、數字、`_` 或 `-`。後端會先做 SHA-256，再傳給資料庫函式。
-- `x-owner-key`：房主金鑰。放進 Header 而不是查詢參數，避免出現在存取紀錄。沒帶、空白或與雜湊不符都回 `403`。
+- `x-owner-key`：房主金鑰。放進 Header 而不是查詢參數，避免出現在存取紀錄。沒帶、空白或與雜湊不符都回 `403`。旅行房間的付款紀錄和收款帳號例外：沒帶是一般成員，帶了但不對才回 `403`。`GET /api/rooms/[code]` 帶錯不回 `403`。
 - 錯誤回應格式：`{ "error": "<代碼>" }`。
 
 ## 狀態碼對照
@@ -16,13 +16,15 @@
 |---|---|---|
 | `400` | `invalid_vote_token` | `x-vote-token` 缺失或格式錯誤 |
 | `400` | `invalid_input` | JSON 無法解析、答案不是 `yes` 或 `no`，或資料庫 `23514` |
-| `403` | `forbidden` | 房主金鑰缺失或錯誤，或資料庫 `42501` |
+| `403` | `forbidden` | 房主金鑰缺失或錯誤、旅行的付款紀錄或收款帳號不是自己能改的，或資料庫 `42501` |
 | `404` | `not_found` | 房間不存在、題目不存在，或題目不屬於該房間 |
 | `409` | `already_voted` | 同一題已投過，不能改答案或重複投票 |
 | `409` | `revealed` | 題目已揭曉，不能投票 |
-| `409` | `room_closed` | 房間已關閉，不能投票、認領品項、改花費或揭曉未揭曉題目 |
+| `409` | `room_closed` | 房間已關閉，不能投票、認領品項、改花費、新增／修改／刪除付款紀錄、設定／清除收款帳號或揭曉未揭曉題目 |
 | `404` | `item_not_found` | 旅行房間的花費不存在，或不屬於該房間 |
 | `409` | `too_many_items` | 旅行房間的花費筆數已達上限 |
+| `404` | `payment_not_found` | 旅行房間的付款紀錄不存在，或不屬於該房間 |
+| `409` | `too_many_payments` | 旅行房間的付款紀錄筆數已達上限（200 筆） |
 | `409` | `full` | 此題投票人數已達上限 |
 | `409` | `not_enough` | 票數少於 3 票，不能揭曉 |
 | `409` | `claim_locked` | 認領會動到已收到款項的人的金額 |
@@ -33,7 +35,7 @@
 | `409` | `gone` | 編輯送來的成員、品項或題目不在這間房 |
 | `409` | `conflict` | 打開編輯之後別台裝置存過，要重新讀取再改。或存的時候帳單一直在變，再試一次 |
 | `429` | `too_many_rooms` | 同一個網路這小時建太多房間 |
-| `429` | `too_many_changes` | 同一個網路這小時新增太多旅行花費 |
+| `429` | `too_many_changes` | 同一個網路這小時新增太多旅行花費或付款紀錄 |
 | `500` | `internal_error` | 未預期的伺服器或資料庫錯誤 |
 
 ## 端點
@@ -140,6 +142,7 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
 讀取房間狀態、題目清單與自己的答案。房間類型為 `bill` 時會額外回傳 `bill` 帳單欄位，`trip` 時額外回傳 `trip`，`signal` 都沒有。
 
 - 選填 Header：`x-vote-token`（未帶時 `myAnswer` 一律為 `null`；有帶但格式錯誤回 `400`）
+- 選填 Header：`x-owner-key`（僅在旅行房間驗證；帶了且與這間房的雜湊相符時 `trip.isOwner` 為 `true`，未帶或錯誤皆為 `false`，不會阻擋進房）
 - 成功回應（`200`）：
 
 ```json
@@ -199,14 +202,33 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
 }
 ```
 
-- `room.type` 為 `"trip"` 時額外包含 `trip`。`share` 是整數元，全部人加起來等於 `total`。`balance` 是 `paid - share`，正的代表別人要給他。`shares` 是實際份額，最多兩位小數。`editorMemberId` 是最後編輯的人，`revision` 是這筆的版本，每改一次加 1：
+- `room.type` 為 `"trip"` 時額外包含 `trip`。`isOwner` 代表這次請求帶的 `x-owner-key` 是否正確。`share` 是整數元，全部人加起來等於 `total`。`paid` 是先墊的花費總額，`sent` 是已付給別人的付款紀錄總額，`received` 是已收到別人付的付款紀錄總額。`balance` 是 `paid - share + sent - received`，正的代表別人要給他，負的代表他要給別人（付得比該付的多時會反過來）。`payment` 是該成員留的收款帳號（銀行代碼與帳號，未填為 `null`）。`shares` 是實際份額，最多兩位小數。`editorMemberId` 是最後編輯的人，`revision` 是這筆的版本，每改一次加 1：
 
 ```json
 {
   "trip": {
+    "isOwner": true,
     "members": [
-      { "id": "30000000-0000-0000-0000-000000000001", "name": "阿義", "paid": 1500, "share": 750, "balance": 750 },
-      { "id": "30000000-0000-0000-0000-000000000002", "name": "小華", "paid": 0, "share": 750, "balance": -750 }
+      {
+        "id": "30000000-0000-0000-0000-000000000001",
+        "name": "阿義",
+        "paid": 1500,
+        "share": 750,
+        "sent": 0,
+        "received": 300,
+        "balance": 450,
+        "payment": { "bankCode": "812", "account": "1234567890" }
+      },
+      {
+        "id": "30000000-0000-0000-0000-000000000002",
+        "name": "小華",
+        "paid": 0,
+        "share": 750,
+        "sent": 300,
+        "received": 0,
+        "balance": -450,
+        "payment": null
+      }
     ],
     "items": [
       {
@@ -221,9 +243,19 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
         "weights": { "30000000-0000-0000-0000-000000000001": 1, "30000000-0000-0000-0000-000000000002": 1 }
       }
     ],
+    "payments": [
+      {
+        "id": "50000000-0000-0000-0000-000000000001",
+        "fromMemberId": "30000000-0000-0000-0000-000000000002",
+        "toMemberId": "30000000-0000-0000-0000-000000000001",
+        "amount": 300,
+        "editorMemberId": "30000000-0000-0000-0000-000000000002",
+        "revision": 1
+      }
+    ],
     "total": 1500,
     "transfers": [
-      { "fromMemberId": "30000000-0000-0000-0000-000000000002", "toMemberId": "30000000-0000-0000-0000-000000000001", "amount": 750 }
+      { "fromMemberId": "30000000-0000-0000-0000-000000000002", "toMemberId": "30000000-0000-0000-0000-000000000001", "amount": 450 }
     ]
   }
 }
@@ -293,6 +325,63 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
 
 - 成功回應（`200`）：`{ "id": "<花費 id>" }`
 - 常見錯誤：`400`、`403`、`404`（`item_not_found`，不是旅行房間時回 `not_found`）、`409`（`conflict`、`room_closed`）
+
+### `POST /api/rooms/[code]/payments`
+
+旅行房間新增一筆付款紀錄：誰付給誰、多少錢。隨時都能記，記了就從結算扣掉。
+
+- 選填 Header：`x-owner-key`（有帶但空白或與雜湊不符回 `403`）。
+- Body：
+
+```json
+{
+  "fromMemberId": "30000000-0000-0000-0000-000000000002",
+  "toMemberId": "30000000-0000-0000-0000-000000000001",
+  "amount": 300,
+  "editorId": "30000000-0000-0000-0000-000000000002"
+}
+```
+
+- `amount` 是 `1` 到 `10000000` 的整數；`fromMemberId` 和 `toMemberId` 必須是同房的不同成員。
+- 未帶 `x-owner-key` 時，`editorId` 必填且必須等於 `fromMemberId`（付錢的人自己記）。帶了正確 `x-owner-key`（房主）時可替任何人記，`editorId` 可省略或傳 `null`。網站沒有登入，一般成員由請求告知目前身分。
+- 每新增一筆扣建房額度 `1` 筆。筆數已滿（200 筆）或一定存不進去的不扣。
+- 成功回應（`201`）：`{ "id": "<付款紀錄 id>" }`
+- 只接受從本站頁面送出的請求，別的網站代送回 `403`（`forbidden`）。
+- 常見錯誤：`400`、`403`、`404`（不是旅行房間回 `not_found`）、`409`（`room_closed`、`too_many_payments`）、`429`（`too_many_changes`）
+
+### `PUT /api/rooms/[code]/payments/[id]?revision=1`
+
+修改一筆旅行付款紀錄。網址要帶打開這筆時的 `revision`。
+
+- 選填 Header：`x-owner-key`（有帶但空白或與雜湊不符回 `403`）。
+- Body：和新增一樣。
+- 未帶 `x-owner-key` 時，`editorId` 必填，且必須是原本該筆的 `fromMemberId`（付款人）或 `toMemberId`（收款人），改完後的 `fromMemberId` 或 `toMemberId` 也必須包含自己。房主帶正確 `x-owner-key` 可以改任何欄位。
+- 版本和現在不同代表有人先改過，不寫入，回 `409`（`conflict`）。
+- 成功回應（`200`）：`{ "id": "<付款紀錄 id>" }`
+- 只接受從本站頁面送出的請求，別的網站代送回 `403`（`forbidden`）。
+- 常見錯誤：`400`、`403`、`404`（`payment_not_found`，不是旅行房間回 `not_found`）、`409`（`conflict`、`room_closed`）
+
+### `DELETE /api/rooms/[code]/payments/[id]?revision=1&actorId=<成員 id>`
+
+刪除一筆旅行付款紀錄。網址要帶打開這筆時的 `revision`。
+
+- 選填 Header：`x-owner-key`（有帶但空白或與雜湊不符回 `403`）。
+- 未帶 `x-owner-key` 時，Query `actorId` 必填，且必須是這筆付款的 `fromMemberId`（付款人）或 `toMemberId`（收款人）。房主帶正確 `x-owner-key` 可省略 `actorId`。
+- 版本和現在不同代表有人先改過，不刪除，回 `409`（`conflict`）。
+- 成功回應（`200`）：`{ "id": "<付款紀錄 id>" }`
+- 只接受從本站頁面送出的請求，別的網站代送回 `403`（`forbidden`）。
+- 常見錯誤：`400`、`403`、`404`（`payment_not_found`，不是旅行房間回 `not_found`）、`409`（`conflict`、`room_closed`）
+
+### `PUT /api/rooms/[code]/members/[id]/account`
+
+設定或清除旅行房間某位成員的收款帳號（銀行代碼和帳號）。
+
+- 選填 Header：`x-owner-key`（有帶但空白或與雜湊不符回 `403`）。
+- Body：`{ "payment": { "bankCode": "812", "account": "1234567890" }, "previous": null, "actorId": "<成員 id>" }`。`payment` 傳 `null` 代表清除。`previous` 是打開當下的帳號，沒填過就傳 `null`，和現在不同代表有人先改過，不寫入，回 `409`（`conflict`）。`bankCode` 須為 3 碼數字，`account` 須為 4 到 20 碼數字。
+- 未帶 `x-owner-key` 時，`actorId` 必填且必須等於網址上的成員 `[id]`（本人自己填）。房主帶正確 `x-owner-key` 可代填任意成員，`actorId` 可省略或傳 `null`。網站沒有登入，一般成員由請求告知目前身分。
+- 成功回應（`200`）：`{ "id": "<成員 id>" }`
+- 只接受從本站頁面送出的請求，別的網站代送回 `403`（`forbidden`）。
+- 常見錯誤：`400`、`403`、`404`（成員不存在或不屬於這間房，或不是旅行房間）、`409`（`conflict`、`room_closed`）
 
 ### `GET /api/rooms/[code]/manage`
 

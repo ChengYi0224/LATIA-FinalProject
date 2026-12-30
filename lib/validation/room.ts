@@ -14,6 +14,9 @@ export const EXPECTED_TOTAL_MAX = 200;
 export const MAX_BILL_ITEMS = 100;
 /** 品項數乘以人數的上限。Supabase 一次最多回 1,000 列，超過的房間份數讀不完整，金額會算錯。 */
 export const MAX_BILL_SHARES = 1000;
+export const TRIP_PAYMENT_AMOUNT_MIN = 1;
+export const TRIP_PAYMENT_AMOUNT_MAX = 10000000;
+export const MAX_TRIP_PAYMENTS = 200;
 export const MAX_ROOM_QUESTIONS = 20;
 export const MIN_SIGNAL_MEMBERS = 3;
 export const MIN_BILL_MEMBERS = 2;
@@ -333,8 +336,8 @@ export const createRoomBodySchema = z.discriminatedUnion("type", [
 
 export type CreateRoomBody = z.infer<typeof createRoomBodySchema>;
 
-/** 打開花費時的版本，放在網址，所以是文字。 */
-export const tripItemRevisionSchema = z
+/** 打開花費或付款紀錄時的版本，放在網址，所以是文字。 */
+export const tripRevisionSchema = z
   .string()
   .regex(/^[1-9]\d{0,8}$/)
   .transform(Number);
@@ -367,6 +370,35 @@ export const tripItemBodySchema = z
   );
 
 export type TripItemBody = z.infer<typeof tripItemBodySchema>;
+
+/** 旅行房間的一筆付款紀錄：誰付給誰、多少錢。房主代記時 editorId 可省略或傳 null。 */
+export const tripPaymentBodySchema = z
+  .object({
+    fromMemberId: z.guid(),
+    toMemberId: z.guid(),
+    amount: z
+      .number()
+      .int()
+      .min(TRIP_PAYMENT_AMOUNT_MIN)
+      .max(TRIP_PAYMENT_AMOUNT_MAX),
+    editorId: z.guid().nullable().optional().default(null),
+  })
+  .strict()
+  .refine(
+    (payment) => payment.fromMemberId.toLowerCase() !== payment.toMemberId.toLowerCase(),
+    "fromMemberId and toMemberId must differ",
+  );
+
+export type TripPaymentBody = z.infer<typeof tripPaymentBodySchema>;
+
+/** 旅行房間成員的收款帳號，payment 為 null 代表清除。previous 是打開當下的帳號。 */
+export const tripMemberAccountBodySchema = z
+  .object({
+    payment: paymentInfoSchema.nullable(),
+    previous: paymentInfoSchema.nullable(),
+    actorId: z.guid().nullable().optional().default(null),
+  })
+  .strict();
 
 export const updateMemberPaidBodySchema = z
   .object({

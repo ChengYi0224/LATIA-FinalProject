@@ -19,7 +19,7 @@ import {
 
 interface TripRoomFlowProps {
   onBack: () => void;
-  onCreated: (room: PublicRoomDto, ownerKey: null) => void;
+  onCreated: (room: PublicRoomDto, ownerKey: string) => void;
 }
 
 /** 建立旅行房間：只填名稱和名單，花費之後在房間頁加。 */
@@ -80,7 +80,7 @@ export function TripRoomFlow({ onBack, onCreated }: TripRoomFlowProps) {
       setSubmitError(res.message);
       return;
     }
-    onCreated(res.data.room, null);
+    onCreated(res.data.room, res.data.ownerKey);
   };
 
   return (

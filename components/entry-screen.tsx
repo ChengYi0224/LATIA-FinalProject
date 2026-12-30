@@ -10,6 +10,7 @@ import {
   pushRecentRoom,
   readOwnerKey,
   readRecentRooms,
+  readRoomType,
 } from "@/components/client/storage";
 import { EggCat } from "@/components/egg-cat";
 import { ScanIcon } from "@/components/icons";
@@ -164,7 +165,8 @@ export function EntryScreen() {
                   setRecentRooms(
                     readRecentRooms().map((item) => ({
                       code: item,
-                      ownerKey: readOwnerKey(item),
+                      // 旅行房間大家用同一頁，最近的房間不出現房主頁面按鈕
+                      ownerKey: readRoomType(item) === "trip" ? null : readOwnerKey(item),
                     })),
                   );
                   setFocused(true);

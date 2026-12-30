@@ -14,6 +14,7 @@ import {
   readBillDraft,
   readOwnerKey,
   readRecentRooms,
+  readRoomType,
   readSavedPayments,
   readSelectedMember,
   readVoteToken,
@@ -22,6 +23,7 @@ import {
   saveBillDraft,
   saveOwnerKey,
   savePayment,
+  saveRoomType,
   saveSelectedMember,
   type StorageLike,
 } from "@/components/client/storage";
@@ -130,6 +132,18 @@ describe("前端 localStorage 工具", () => {
 
     saveOwnerKey("P4T9RB", "   ", storage);
     expect(readOwnerKey("P4T9RB", storage)).toBeNull();
+  });
+
+  it("可儲存與讀取房間類型，並忽略不合法代碼或無效類型", () => {
+    const storage = createMemoryStorage();
+    saveRoomType(" trpaaa ", "trip", storage);
+    expect(readRoomType("TRPAAA", storage)).toBe("trip");
+
+    saveRoomType("bad", "trip", storage);
+    expect(readRoomType("bad", storage)).toBeNull();
+
+    storage.setItem("signal:room-type:K7M2QX", "unknown");
+    expect(readRoomType("K7M2QX", storage)).toBeNull();
   });
 
   it("可儲存、讀取與清除分帳房間的選定身分", () => {

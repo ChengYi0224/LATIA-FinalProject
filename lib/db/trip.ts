@@ -3,11 +3,11 @@ import type { CreateRoomResult } from "@/lib/db/bill";
 import { logDbError, mapDbResultString, mapPgErrorCode } from "@/lib/db/errors";
 import { getServiceRoleClient } from "@/lib/db/supabase";
 import type { DbErrorResult, DbMutationFailure, SplitMode } from "@/lib/db/types";
-import type { TripItemBody } from "@/lib/validation/room";
+import type { PaymentInfo, TripItemBody, TripPaymentBody } from "@/lib/validation/room";
 import type { Sha256Hex } from "@/lib/vote/crypto";
 
 export interface TripDataRecord {
-  members: Array<{ id: string; name: string }>;
+  members: Array<{ id: string; name: string; payment: PaymentInfo | null }>;
   items: Array<{
     id: string;
     name: string;
@@ -21,11 +21,24 @@ export interface TripDataRecord {
     /** {成員 id: 份數}，全部的人都有。 */
     weights: Record<string, number>;
   }>;
+  payments: Array<{
+    id: string;
+    fromMemberId: string;
+    toMemberId: string;
+    amount: number;
+    editorMemberId: string | null;
+    revision: number;
+  }>;
 }
 
 /** 資料庫函式 get_trip 回傳的內容。 */
 interface TripPayload {
-  members: Array<{ id: string; name: string }>;
+  members: Array<{
+    id: string;
+    name: string;
+    payment_bank_code?: string | null;
+    payment_account?: string | null;
+  }>;
   items: Array<{
     id: string;
     name: string;
@@ -36,13 +49,27 @@ interface TripPayload {
     revision: number;
     weights: Record<string, number>;
   }>;
+  payments: Array<{
+    id: string;
+    from_member_id: string;
+    to_member_id: string;
+    amount: number;
+    editor_member_id: string | null;
+    revision: number;
+  }>;
 }
 
 export type TripQueryResult = { ok: true; trip: TripDataRecord } | DbErrorResult;
 
-export type TripItemMutationResult =
+export type TripMutationResult =
   | { ok: true; id: string }
   | { ok: false; reason: DbMutationFailure };
+
+/** 執行付款或收款帳號操作的人。房主帶正確 x-owner-key 時 isOwner 為 true。 */
+export interface TripActor {
+  isOwner: boolean;
+  memberId: string | null;
+}
 
 export interface CreateTripRoomInput {
   code: string;
@@ -51,8 +78,8 @@ export interface CreateTripRoomInput {
   memberNames: string[];
 }
 
-/** 要改或要刪的花費，和打開時的版本。 */
-export interface TripItemRef {
+/** 要改或要刪的花費或付款紀錄，和打開時的版本。 */
+export interface TripRecordRef {
   id: string;
   revision: number;
 }
@@ -63,10 +90,30 @@ export interface TripDb {
   /** current 為 null 時新增，否則整筆換成新的內容。版本和現在不同就不寫入。 */
   saveTripItem(
     roomId: string,
-    current: TripItemRef | null,
+    current: TripRecordRef | null,
     item: TripItemBody,
-  ): Promise<TripItemMutationResult>;
-  deleteTripItem(roomId: string, current: TripItemRef): Promise<TripItemMutationResult>;
+  ): Promise<TripMutationResult>;
+  deleteTripItem(roomId: string, current: TripRecordRef): Promise<TripMutationResult>;
+  /** current 為 null 時新增一筆付款紀錄，否則依版本檢查後修改。 */
+  saveTripPayment(
+    roomId: string,
+    current: TripRecordRef | null,
+    actor: TripActor,
+    payment: Omit<TripPaymentBody, "editorId">,
+  ): Promise<TripMutationResult>;
+  deleteTripPayment(
+    roomId: string,
+    current: TripRecordRef,
+    actor: TripActor,
+  ): Promise<TripMutationResult>;
+  /** 設定或清除成員的收款帳號，next 為 null 代表清除。previous 是打開當下的帳號，和現在不同就不寫入。 */
+  setTripMemberAccount(
+    roomId: string,
+    memberId: string,
+    actor: TripActor,
+    next: PaymentInfo | null,
+    previous: PaymentInfo | null,
+  ): Promise<TripMutationResult>;
 }
 
 /** 建立旅行房間資料層實例。未傳入 client 時使用伺服器 service role 連線。 */
@@ -107,7 +154,15 @@ export function createTripDb(client?: SupabaseClient): TripDb {
     return {
       ok: true,
       trip: {
-        members: payload.members.map((row) => ({ id: row.id, name: row.name })),
+        members: payload.members.map((row) => ({
+          id: row.id,
+          name: row.name,
+          payment:
+            // 舊的資料庫函式沒有這兩欄，也當成沒填
+            row.payment_bank_code && row.payment_account
+              ? { bankCode: row.payment_bank_code, account: row.payment_account }
+              : null,
+        })),
         items: payload.items.map((row) => ({
           id: row.id,
           name: row.name,
@@ -118,14 +173,27 @@ export function createTripDb(client?: SupabaseClient): TripDb {
           revision: row.revision,
           weights: row.weights,
         })),
+        payments: (payload.payments ?? []).map((row) => ({
+          id: row.id,
+          fromMemberId: row.from_member_id,
+          toMemberId: row.to_member_id,
+          amount: row.amount,
+          editorMemberId: row.editor_member_id,
+          revision: row.revision,
+        })),
       },
     };
   }
 
-  async function mutateItem(
-    fn: "save_trip_item" | "delete_trip_item",
+  async function mutateTrip(
+    fn:
+      | "save_trip_item"
+      | "delete_trip_item"
+      | "save_trip_payment"
+      | "delete_trip_payment"
+      | "set_trip_member_account",
     params: Record<string, unknown>,
-  ): Promise<TripItemMutationResult> {
+  ): Promise<TripMutationResult> {
     const { data, error } = await resolveClient().rpc(fn, params);
     if (error) {
       logDbError(fn, error.code);
@@ -145,7 +213,7 @@ export function createTripDb(client?: SupabaseClient): TripDb {
     createTripRoom,
     getTripByRoom,
     saveTripItem: (roomId, current, item) =>
-      mutateItem("save_trip_item", {
+      mutateTrip("save_trip_item", {
         p_room_id: roomId,
         p_item_id: current?.id ?? null,
         p_revision: current?.revision ?? null,
@@ -157,10 +225,40 @@ export function createTripDb(client?: SupabaseClient): TripDb {
         p_weights: item.weights,
       }),
     deleteTripItem: (roomId, current) =>
-      mutateItem("delete_trip_item", {
+      mutateTrip("delete_trip_item", {
         p_room_id: roomId,
         p_item_id: current.id,
         p_revision: current.revision,
+      }),
+    saveTripPayment: (roomId, current, actor, payment) =>
+      mutateTrip("save_trip_payment", {
+        p_room_id: roomId,
+        p_payment_id: current?.id ?? null,
+        p_revision: current?.revision ?? null,
+        p_is_owner: actor.isOwner,
+        p_actor_member_id: actor.memberId,
+        p_from_member_id: payment.fromMemberId,
+        p_to_member_id: payment.toMemberId,
+        p_amount: payment.amount,
+      }),
+    deleteTripPayment: (roomId, current, actor) =>
+      mutateTrip("delete_trip_payment", {
+        p_room_id: roomId,
+        p_payment_id: current.id,
+        p_revision: current.revision,
+        p_is_owner: actor.isOwner,
+        p_actor_member_id: actor.memberId,
+      }),
+    setTripMemberAccount: (roomId, memberId, actor, next, previous) =>
+      mutateTrip("set_trip_member_account", {
+        p_room_id: roomId,
+        p_member_id: memberId,
+        p_is_owner: actor.isOwner,
+        p_actor_member_id: actor.memberId,
+        p_bank_code: next?.bankCode ?? null,
+        p_account: next?.account ?? null,
+        p_previous_bank_code: previous?.bankCode ?? null,
+        p_previous_account: previous?.account ?? null,
       }),
   };
 }
@@ -171,3 +269,6 @@ export const createTripRoom = defaultTripDb.createTripRoom;
 export const getTripByRoom = defaultTripDb.getTripByRoom;
 export const saveTripItem = defaultTripDb.saveTripItem;
 export const deleteTripItem = defaultTripDb.deleteTripItem;
+export const saveTripPayment = defaultTripDb.saveTripPayment;
+export const deleteTripPayment = defaultTripDb.deleteTripPayment;
+export const setTripMemberAccount = defaultTripDb.setTripMemberAccount;
