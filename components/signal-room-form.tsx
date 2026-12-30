@@ -14,12 +14,12 @@ import {
 import { EggCat } from "@/components/egg-cat";
 import { PageTitle } from "@/components/page-title";
 import { QuestionDraftList } from "@/components/question-draft-list";
+import { RoomNameField } from "@/components/room-name-field";
 import { Stepper } from "@/components/stepper";
 import {
   EXPECTED_TOTAL_MAX,
   MAX_ROOM_QUESTIONS,
   MIN_SIGNAL_MEMBERS,
-  ROOM_NAME_MAX_LENGTH,
 } from "@/lib/validation/room";
 
 export interface SignalRoomValues {
@@ -178,34 +178,17 @@ export function SignalRoomForm({
       <PageTitle>匿名投票</PageTitle>
 
       <div className="stagger-item space-y-6 pb-20" style={{ ["--i" as string]: 1 }}>
-        <div>
-          <label
-            htmlFor="room-name"
-            className="mb-1.5 block text-[13px] text-[var(--faint)]"
-          >
-            房間名稱
-          </label>
-          <input
-            id="room-name"
-            type="text"
-            value={name}
-            maxLength={ROOM_NAME_MAX_LENGTH}
-            onChange={(event) => {
-              setValues((prev) => ({ ...prev, name: event.target.value }));
-              if (fieldErrors.name) {
-                setFieldErrors((prev) => ({ ...prev, name: undefined }));
-              }
-            }}
-            placeholder="週五聚餐"
-            aria-invalid={fieldErrors.name ? true : undefined}
-            className="w-full border-0 border-b border-[var(--line-bright)] bg-transparent px-0 py-2.5 text-[20px] font-semibold text-[var(--text)] outline-none transition-colors placeholder:font-normal placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
-          />
-          {fieldErrors.name ? (
-            <p className="mt-1.5 text-[13px] text-[var(--bad)]" role="alert">
-              {fieldErrors.name}
-            </p>
-          ) : null}
-        </div>
+        <RoomNameField
+          value={name}
+          placeholder="週五聚餐"
+          error={fieldErrors.name}
+          onChange={(next) => {
+            setValues((prev) => ({ ...prev, name: next }));
+            if (fieldErrors.name) {
+              setFieldErrors((prev) => ({ ...prev, name: undefined }));
+            }
+          }}
+        />
 
         <div className="flex flex-col gap-1.5 border-b border-[var(--line)] pb-5">
           <div className="flex items-center justify-between gap-3">

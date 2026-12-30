@@ -5,6 +5,11 @@ export interface HttpErrorDescriptor {
   error: string;
 }
 
+/** 只記操作和代碼，不記內容。 */
+export function logDbError(operation: string, code: string | undefined): void {
+  console.error(`[db:${operation}] error code=${code ?? "unknown"}`);
+}
+
 /** 依 PLANS.md 函式回傳與錯誤對照表，將 PostgreSQL 錯誤代碼轉為內部失敗原因。 */
 export function mapPgErrorCode(code: string | undefined): DbMutationFailure {
   switch (code) {

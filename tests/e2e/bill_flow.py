@@ -221,7 +221,7 @@ def run_599_flow(browser) -> None:
 
     # Step 1: 品項
     expect(page.get_by_role("heading", name="品項")).to_be_visible()
-    page.locator("#bill-room-name").fill("蝦蝦兩人餐")
+    page.locator("#room-name").fill("蝦蝦兩人餐")
     page.get_by_label("品項名稱").fill("白蝦")
     page.get_by_label("品項價格").fill("599")
     page.get_by_role("button", name="新增").click()
@@ -232,7 +232,7 @@ def run_599_flow(browser) -> None:
     expect(page.get_by_role("heading", name="名單")).to_be_visible()
     page.get_by_role("button", name="上一頁").click()
     expect(page.get_by_role("heading", name="品項")).to_be_visible()
-    expect(page.locator("#bill-room-name")).to_have_value("蝦蝦兩人餐")
+    expect(page.locator("#room-name")).to_have_value("蝦蝦兩人餐")
     expect(page.get_by_text("白蝦")).to_be_visible()
 
     # Step 2: 名單
@@ -297,7 +297,7 @@ def run_100_flow(browser) -> None:
     page.get_by_role("button", name="分帳").click()
 
     # Step 1: 品項
-    page.locator("#bill-room-name").fill("火鍋聚餐")
+    page.locator("#room-name").fill("火鍋聚餐")
     page.get_by_label("品項名稱").fill("鍋底")
     page.get_by_label("品項價格").fill("100")
     page.get_by_role("button", name="新增").click()
@@ -1057,7 +1057,7 @@ def run_vote_offline_flow(browser) -> None:
 def open_payment_step(page) -> None:
     # 等畫面準備好、每一步換完頁才往下填，電腦忙的時候才不會漏掉
     page.goto(f"{BASE_URL}/new?step=bill-items", wait_until="networkidle")
-    page.locator("#bill-room-name").fill("火鍋聚餐")
+    page.locator("#room-name").fill("火鍋聚餐")
     page.get_by_label("品項名稱").fill("鍋底")
     page.get_by_label("品項價格").fill("100")
     page.get_by_role("button", name="下一步").click()

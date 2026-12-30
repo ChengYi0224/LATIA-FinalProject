@@ -21,7 +21,7 @@ import {
 import { createLoadGuard } from "@/components/client/load-guard";
 import { useRoomRevealSync } from "@/components/client/realtime";
 import { clearBillDraft, pushRecentRoom, removeRecentRoom, saveOwnerKey } from "@/components/client/storage";
-import { copyText } from "@/components/copyable";
+import { CopyLinkItem } from "@/components/copy-link-item";
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { MoreIcon } from "@/components/icons";
@@ -148,13 +148,6 @@ export function ManageScreen({ code }: ManageScreenProps) {
     connectedPollMs: 5_000,
     onRefresh: loadRoom,
   });
-
-  const handleCopyRoomLink = async (closeMenu: () => void) => {
-    closeMenu();
-    const url = `${window.location.origin}/r/${normalizedCode}`;
-    const ok = await copyText(url);
-    showToast(ok ? "已複製" : "複製失敗");
-  };
 
   const handleEdit = () => {
     // 從這裡進去都從房間現在的內容開始，不接續上次改到一半的
@@ -363,7 +356,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
         <Popover trigger={<MoreIcon />} triggerAriaLabel="更多">
           {(closeMenu) => (
             <div className="divide-y divide-[var(--line)]">
-              <PopoverItem onClick={() => void handleCopyRoomLink(closeMenu)}>複製連結</PopoverItem>
+              <CopyLinkItem code={normalizedCode} closeMenu={closeMenu} />
               <PopoverItem
                 disabled={closed}
                 onClick={() => {

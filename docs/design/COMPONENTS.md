@@ -21,7 +21,13 @@
 - 檔案：[components/tooltip.tsx](../../components/tooltip.tsx)
 - 用途：滑鼠移入、鍵盤聚焦或手機輕點時顯示一句以內的短說明，包住停用按鈕時仍可觸發。
 - 取代：瀏覽器內建 `title` 提示、寫在畫面上的常駐說明小字。
-- 目前使用：房主頁停用的「揭曉」按鈕、分帳頁平分與按比例、依品項與依名單的切換圖示按鈕。
+- 目前使用：房主頁停用的「揭曉」按鈕、IconToggle。
+
+## IconToggle、SplitModeButton
+
+- 檔案：[components/icon-toggle.tsx](../../components/icon-toggle.tsx)
+- 用途：只有圖示的切換按鈕。平分和按比例一律用 `SplitModeButton`，圖示是現在的分法。
+- 目前使用：分帳頁和一次分好幾個品項的視窗、依品項與依名單。
 
 ## Popover
 
@@ -29,7 +35,8 @@
 - 用途：點一下展開、點外部或按 Escape 收起的小型操作選單。
 - 取代：把不常用的按鈕整排攤開。
 - 選單裡的每一項用 `PopoverItem`，不能復原的動作加 `danger`。題目模板的選單有勾選狀態和百分比，不用。
-- 目前使用：房主頁右上角「⋯」選單（複製連結、編輯、關閉房間）、建房頁題目模板篩選選單。
+- 「複製連結」用 `components/copy-link-item.tsx`。
+- 目前使用：房主頁右上角「⋯」選單、建房頁題目模板篩選選單。
 
 ## Modal
 
@@ -162,6 +169,7 @@
 | BillSplitStep | [components/bill-split-step.tsx](../../components/bill-split-step.tsx) | 分帳頁。可以逐個品項分、逐個人勾，或選取好幾個品項一次分 |
 | BillItemEditor / BillMemberEditor | [components/bill-row-editor.tsx](../../components/bill-row-editor.tsx) | 直接在那一列改品項的名稱和價格、改名字，填對就套用 |
 | PaidRow | [components/paid-row.tsx](../../components/paid-row.tsx) | 房主頁名單上勾誰付過錢的一列 |
+| RoomNameField | [components/room-name-field.tsx](../../components/room-name-field.tsx) | 房間名稱的欄位和錯誤文字，建房和編輯共用 |
 | MemberNameInput | [components/member-name-input.tsx](../../components/member-name-input.tsx) | 名單最後一列打名字加人 |
 | SignalRoomForm | [components/signal-room-form.tsx](../../components/signal-room-form.tsx) | 匿名投票房間的表單，建房和編輯房間共用 |
 | ClaimPicker | [components/claim-picker.tsx](../../components/claim-picker.tsx) | 付錢的人選完身分後，勾選開放認領的品項哪些是自己的，各幾個 |
