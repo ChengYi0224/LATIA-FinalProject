@@ -29,6 +29,22 @@ export function dbErrorResponse(reason: DbMutationFailure): Response {
   return jsonResponse({ error }, status);
 }
 
+/** 取得目前請求的 origin，並只接受 http 或 https。 */
+export function requestOrigin(request: Request): string {
+  const url = new URL(request.url);
+  const host = request.headers.get("host") ?? url.host;
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const protocol =
+    forwardedProto === "http" || forwardedProto === "https"
+      ? forwardedProto
+      : url.protocol.slice(0, -1);
+  try {
+    return new URL(`${protocol}://${host}`).origin;
+  } catch {
+    return url.origin;
+  }
+}
+
 /**
  * 判斷是不是別的網站代替使用者送出的寫入請求。
  * 登入 cookie 是 SameSite=Lax，同網域底下其他子網域的網頁送出時仍會帶上，所以要另外擋。
@@ -46,10 +62,7 @@ export function isForeignWrite(request: Request): boolean {
   if (origin === null) {
     return false;
   }
-  const url = new URL(request.url);
-  const host = request.headers.get("host") ?? url.host;
-  const protocol = request.headers.get("x-forwarded-proto") ?? url.protocol.slice(0, -1);
-  return origin !== new URL(`${protocol}://${host}`).origin;
+  return origin !== requestOrigin(request);
 }
 
 /** 讀取選填的投票代號並回傳 SHA-256 雜湊；未帶回傳 null，格式錯誤回 400。 */

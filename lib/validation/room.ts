@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { uuidSchema } from "@/lib/validation/vote";
+import { URL_TOKEN_PATTERN, uuidSchema } from "@/lib/validation/vote";
 
 export const ROOM_NAME_MAX_LENGTH = 40;
 export const QUESTION_TEXT_MAX_LENGTH = 40;
@@ -341,6 +341,15 @@ export const tripRevisionSchema = z
   .string()
   .regex(/^[1-9]\d{0,8}$/)
   .transform(Number);
+
+/** AI 工具送來的版本，是數字。 */
+export const tripRevisionNumberSchema = z.number().int().min(1).max(999_999_999);
+
+const aiTokenSchema = z.string().regex(URL_TOKEN_PATTERN);
+
+export function isValidAiToken(value: string): boolean {
+  return aiTokenSchema.safeParse(value).success;
+}
 
 /**
  * 旅行房間的一筆花費。weights 是 {成員 id: 份數}，至少一個人大於 0。

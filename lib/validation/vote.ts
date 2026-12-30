@@ -7,8 +7,8 @@ export const castVoteBodySchema = z.object({
   answer: voteAnswerSchema,
 });
 
-const VOTE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
-export const voteTokenSchema = z.string().regex(VOTE_TOKEN_PATTERN);
+export const URL_TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
+export const voteTokenSchema = z.string().regex(URL_TOKEN_PATTERN);
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

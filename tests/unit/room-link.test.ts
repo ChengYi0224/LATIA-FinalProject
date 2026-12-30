@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { managePath, parseRoomLink } from "@/lib/rooms/link";
+import { buildTripAiLink, managePath, parseRoomLink } from "@/lib/rooms/link";
 
 const HOST = "localhost:3000";
 
@@ -33,5 +33,12 @@ describe("房間連結解析", () => {
     ]) {
       expect(parseRoomLink(text, HOST)).toBeNull();
     }
+  });
+
+  it("組合旅行 AI 專用 MCP 連結", () => {
+    const token = "aB12_cD34-eF56gH78iJ90kL";
+    expect(buildTripAiLink("https://split.cyic.top", token)).toBe(
+      `https://split.cyic.top/api/mcp?ai=${token}`,
+    );
   });
 });

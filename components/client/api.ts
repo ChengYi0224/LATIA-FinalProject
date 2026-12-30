@@ -467,6 +467,49 @@ export function deleteTripItem(
   return apiFetch(tripItemUrl(code, current), { method: "DELETE" });
 }
 
+function tripAiLinkUrl(code: string, memberId: string, manage = false): string {
+  const room = `/api/rooms/${encodeURIComponent(code)}${manage ? "/manage" : ""}`;
+  return `${room}/members/${encodeURIComponent(memberId)}/ai-link`;
+}
+
+/** 自己有沒有啟用中的 AI 連結。 */
+export function fetchTripAiLinkStatus(
+  code: string,
+  memberId: string,
+): Promise<ApiResult<{ active: boolean }>> {
+  return apiFetch(tripAiLinkUrl(code, memberId));
+}
+
+/** 產生或重新產生自己的 AI 連結。完整連結只有這一次拿得到。 */
+export function generateTripAiLink(
+  code: string,
+  memberId: string,
+): Promise<ApiResult<{ aiLink: string }>> {
+  return apiFetch(tripAiLinkUrl(code, memberId), { method: "POST" });
+}
+
+/** 停用 AI 連結。停用別人的要帶房主金鑰。 */
+export function revokeTripAiLink(
+  code: string,
+  memberId: string,
+  ownerKey: string | null = null,
+): Promise<ApiResult<{ status: "ok" }>> {
+  return apiFetch(tripAiLinkUrl(code, memberId, ownerKey !== null), {
+    method: "DELETE",
+    headers: ownerHeaders(ownerKey),
+  });
+}
+
+/** 開房的人看每個人有沒有啟用中的 AI 連結。 */
+export function fetchTripAiLinks(
+  code: string,
+  ownerKey: string,
+): Promise<ApiResult<{ members: Array<{ id: string; name: string; aiLinkActive: boolean }> }>> {
+  return apiFetch(`/api/rooms/${encodeURIComponent(code)}/manage/ai-links`, {
+    headers: ownerHeaders(ownerKey),
+  });
+}
+
 function ownerHeaders(ownerKey?: string | null): Record<string, string> {
   return ownerKey ? { "x-owner-key": ownerKey } : {};
 }

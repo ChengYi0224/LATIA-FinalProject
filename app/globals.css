@@ -1023,6 +1023,16 @@ button {
   animation: scrim-in 180ms ease both;
 }
 
+/* 有底部視窗開著時，通知改放在畫面上緣，避免蓋到視窗裡的按鈕 */
+body:has([role="dialog"]) .toast-banner {
+  top: max(18px, env(safe-area-inset-top));
+  bottom: auto;
+}
+
+body:has([role="dialog"]) .toast-banner.toast-hidden {
+  --tw-translate-y: -16px;
+}
+
 .modal-sheet {
   animation: sheet-up 280ms var(--ease-out-expo) both;
 }

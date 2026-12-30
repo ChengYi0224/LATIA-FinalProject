@@ -3237,13 +3237,24 @@ def run_trip_members_flow(browser) -> None:
     expect(page.get_by_role("button", name="編輯 小華")).to_be_visible()
     assert len(state["requests"]) == before_esc, "合法改名按 Escape 不該送出 PATCH"
     # 模擬另一支手機先改名撞名，PATCH 回 409 duplicate_name 後顯示原因並退回原名
-    state["members"].append({"id": "m-tmp", "name": "小撞", "isActive": True})
+    # 不寫進 state["members"]，避免 5 秒輪詢提前把撞名帶回前端擋掉 PATCH
+    conflict_calls = []
+
+    def reject_duplicate(route):
+        if route.request.method == "PATCH":
+            conflict_calls.append(json.loads(route.request.post_data or "{}"))
+            route.fulfill(status=409, json={"error": "duplicate_name"})
+            return
+        route.fallback()
+
+    page.route("**/api/rooms/TRPAAA/members/m-1", reject_duplicate)
     page.get_by_role("button", name="編輯 小華").click()
     page.get_by_label("小華 的名字").fill("小撞")
     page.get_by_label("小華 的名字").press("Enter")
     expect(page.get_by_text("換一個名字")).to_be_visible()
     expect(page.get_by_role("button", name="編輯 小華")).to_be_visible()
-    state["members"] = [m for m in state["members"] if m["id"] != "m-tmp"]
+    assert conflict_calls == [{"name": "小撞"}], conflict_calls
+    page.unroute("**/api/rooms/TRPAAA/members/m-1", reject_duplicate)
     page.reload(wait_until="networkidle")
     page.get_by_role("button", name="編輯 小華").click()
     page.get_by_label("小華 的名字").fill("阿華")
@@ -3730,6 +3741,195 @@ def run_trip_settlement_flow(browser) -> None:
     print("PASS: trip settlement flow")
 
 
+def run_trip_ai_link_flow(browser) -> None:
+    """花費頁右上「⋯」的 AI 連結視窗：本人產生／重新產生／停用、房主停用與 360 寬排版。"""
+    names = ["阿義", "小華", "小美"]
+    owner_key = "owner-key-trip-secret"
+    ai_links = {"m-1": "tok-old-1", "m-2": "tok-old-2"}
+    counter = {"n": 0}
+    state = {"status": "open", "requests": [], "failPost": False, "inactive": {"m-1"}}
+
+    def handle(route):
+        req = route.request
+        path, _, _ = req.url.partition("?")
+        api_path = path.split("/api", 1)[1]
+        state["requests"].append((req.method, api_path, req.headers.get("x-owner-key")))
+        if api_path == "/rooms/TRPAAA" and req.method == "GET":
+            is_owner = req.headers.get("x-owner-key") == owner_key
+            route.fulfill(json={
+                "room": {"code": "TRPAAA", "name": "花蓮三天兩夜", "type": "trip", "status": state["status"]},
+                "questions": [],
+                "trip": {
+                    "isOwner": is_owner,
+                    "settlementMethod": "net",
+                    "payments": [],
+                    "members": [{"id": f"m-{i}", "name": name, "isActive": f"m-{i}" not in state["inactive"], "payment": None,
+                                 "paid": 0, "share": 0, "sent": 0, "received": 0, "balance": 0}
+                                for i, name in enumerate(names)],
+                    "items": [],
+                    "total": 0,
+                    "transfers": [],
+                },
+            })
+            return
+        if api_path.endswith("/ai-link") and "/manage/members/" in api_path and req.method == "DELETE":
+            if req.headers.get("x-owner-key") != owner_key:
+                route.fulfill(status=403, json={"error": "forbidden"})
+                return
+            member_id = api_path.split("/manage/members/", 1)[1].split("/", 1)[0]
+            ai_links.pop(member_id, None)
+            route.fulfill(json={"status": "ok"})
+            return
+        if api_path == "/rooms/TRPAAA/manage/ai-links" and req.method == "GET":
+            if req.headers.get("x-owner-key") != owner_key:
+                route.fulfill(status=403, json={"error": "forbidden"})
+                return
+            # 故意回傳不同順序，確認視窗會照名單順序排並把停用的人放最後
+            route.fulfill(json={
+                "members": [{"id": f"m-{i}", "name": names[i], "aiLinkActive": f"m-{i}" in ai_links}
+                            for i in (2, 1, 0)],
+            })
+            return
+        if api_path.endswith("/ai-link") and "/members/" in api_path:
+            member_id = api_path.split("/members/", 1)[1].split("/", 1)[0]
+            if req.method == "GET":
+                route.fulfill(json={"memberId": member_id, "active": member_id in ai_links})
+                return
+            if req.method == "POST":
+                if state["failPost"]:
+                    route.abort("failed")
+                    return
+                if state["status"] == "closed":
+                    route.fulfill(status=409, json={"error": "room_closed"})
+                    return
+                counter["n"] += 1
+                token = f"FAKE_AI_TOKEN_{counter['n']}_0123456789"
+                ai_links[member_id] = token
+                route.fulfill(status=201, json={
+                    "memberId": member_id,
+                    "aiLink": f"{BASE_URL}/api/mcp?ai={token}",
+                })
+                return
+            if req.method == "DELETE":
+                ai_links.pop(member_id, None)
+                route.fulfill(json={"status": "ok"})
+                return
+        route.continue_()
+
+    def open_ai_link(page):
+        page.get_by_role("button", name="更多").click()
+        page.get_by_role("menuitem", name="AI 連結").click()
+        dialog = page.get_by_role("dialog", name="AI 連結")
+        expect(dialog).to_be_visible()
+        return dialog
+
+    def check_width(page) -> None:
+        assert_no_hscroll(page, "AI 連結")
+        assert page.evaluate(
+            "(() => { const d = document.querySelector('[role=dialog]'); return d.scrollWidth <= d.clientWidth + 1; })()"
+        ), "AI 連結視窗可以左右捲"
+
+    # 一般成員：只看得到自己的
+    ai_links.pop("m-1")
+    context = browser.new_context(viewport={"width": 360, "height": 740})
+    context.route("**/api/**", handle)
+    page = context.new_page()
+    page.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+    page.get_by_role("radio", name="小華").click()
+    page.get_by_role("button", name="更多").click()
+    expect(page.get_by_role("menuitem", name="AI 連結")).to_be_visible()
+    maybe_shot(page, "trip-ai-menu.png")
+    page.keyboard.press("Escape")
+    dialog = open_ai_link(page)
+    expect(dialog.get_by_text("未產生")).to_be_visible()
+    expect(dialog.get_by_text("其他人")).to_have_count(0)
+    dialog.get_by_role("button", name="產生", exact=True).click()
+    # 完整的連結不顯示在畫面上，點了才複製
+    expect(dialog.get_by_role("button", name="複製 AI 連結")).to_be_visible()
+    expect(dialog.get_by_text("/api/mcp?ai=…")).to_be_visible()
+    expect(dialog.get_by_text("FAKE_AI_TOKEN")).to_have_count(0)
+    check_width(page)
+    expect(page.get_by_text("已產生")).to_have_css("opacity", "0", timeout=4000)
+    maybe_shot(page, "trip-ai-member.png")
+
+    # 重新產生要先確認，取消後回到 AI 連結視窗且不送出請求
+    post_count = sum(1 for m, p, _ in state["requests"] if m == "POST" and p.endswith("/ai-link"))
+    click_to_confirm(page, dialog.get_by_role("button", name="重新產生"))
+    confirm = page.get_by_role("dialog", name="重新產生確認")
+    expect(confirm).to_be_visible()
+    expect(confirm.get_by_text("現在的連結會失效")).to_be_visible()
+    check_width(page)
+    maybe_shot(page, "trip-ai-regenerate-confirm.png")
+    confirm.get_by_role("button", name="取消").click()
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_role("button", name="複製 AI 連結")).to_be_visible()
+    assert sum(1 for m, p, _ in state["requests"] if m == "POST" and p.endswith("/ai-link")) == post_count
+
+    # 確認後才重新產生
+    click_to_confirm(page, dialog.get_by_role("button", name="重新產生"))
+    confirm.get_by_role("button", name="重新產生").click()
+    expect(page.get_by_text("已產生")).to_have_css("opacity", "1")
+    assert ai_links["m-1"] == "FAKE_AI_TOKEN_2_0123456789"
+
+    # 重新產生時斷網，要清掉舊連結避免複製到失效的
+    state["failPost"] = True
+    click_to_confirm(page, dialog.get_by_role("button", name="重新產生"))
+    confirm.get_by_role("button", name="重新產生").click()
+    expect(dialog.get_by_text("連不上網路")).to_be_visible()
+    expect(dialog.get_by_role("button", name="複製 AI 連結")).to_have_count(0)
+    expect(dialog.get_by_text("已啟用")).to_be_visible()
+    state["failPost"] = False
+
+    # 手機返回鍵只關視窗。重開後拿不到完整的連結，只能重新產生或停用
+    page.go_back()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role("heading", name="花蓮三天兩夜")).to_be_visible()
+    open_ai_link(page)
+    expect(dialog.get_by_text("已啟用")).to_be_visible()
+    expect(dialog.get_by_role("button", name="複製 AI 連結")).to_have_count(0)
+    dialog.get_by_role("button", name="停用").click()
+    expect(dialog.get_by_text("未產生")).to_be_visible()
+    assert "m-1" not in ai_links
+    context.close()
+
+    # 開房的人：看得到其他人哪些有啟用，可以停用
+    ai_links["m-1"] = "tok-active-1"
+    owner_ctx = browser.new_context(viewport={"width": 360, "height": 740})
+    owner_ctx.add_init_script(f"localStorage.setItem('signal:owner-key:TRPAAA', '{owner_key}');")
+    owner_ctx.route("**/api/**", handle)
+    owner = owner_ctx.new_page()
+    owner.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+    owner.get_by_role("radio", name="阿義").click()
+    odialog = open_ai_link(owner)
+    expect(odialog.get_by_role("button", name="停用 小華")).to_be_visible()
+    expect(odialog.get_by_role("button", name="停用 小美")).to_be_visible()
+    expect(odialog.get_by_role("button", name="停用 阿義")).to_have_count(0)
+    # 停用的人（小華）排在最後並標「已停用」
+    other_rows = odialog.get_by_role("region", name="其他人").locator("[data-col=name]")
+    expect(other_rows.nth(0)).to_have_text("小美")
+    expect(other_rows.nth(1)).to_have_text("小華")
+    expect(odialog.get_by_role("region", name="其他人")).to_contain_text("已停用")
+    assert_aligned(owner)
+    check_width(owner)
+    maybe_shot(owner, "trip-ai-owner.png")
+    odialog.get_by_role("button", name="停用 小華").click()
+    expect(odialog.get_by_role("button", name="停用 小華")).to_have_count(0)
+    assert "m-1" not in ai_links
+    owner.go_back()
+
+    # 房間關閉後不能產生，還是能停用外流的連結
+    state["status"] = "closed"
+    owner.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+    open_ai_link(owner)
+    expect(odialog.get_by_role("button", name="產生", exact=True)).to_be_disabled()
+    odialog.get_by_role("button", name="停用 小美").click()
+    expect(odialog.get_by_text("其他人")).to_have_count(0)
+    assert not ai_links
+    owner_ctx.close()
+    print("PASS: trip AI link flow")
+
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -3750,6 +3950,7 @@ def main() -> int:
                     run_trip_payments_flow(browser)
                     run_trip_members_flow(browser)
                     run_trip_settlement_flow(browser)
+                    run_trip_ai_link_flow(browser)
                     return 0
                 run_599_flow(browser)
                 run_100_flow(browser)
@@ -3777,6 +3978,7 @@ def main() -> int:
                 run_trip_payments_flow(browser)
                 run_trip_members_flow(browser)
                 run_trip_settlement_flow(browser)
+                run_trip_ai_link_flow(browser)
             finally:
                 browser.close()
         return 0

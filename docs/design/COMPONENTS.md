@@ -14,7 +14,7 @@
   - 點開看內容的列用 `expand`，箭頭在名稱後面，金額才會和其他列對齊。右邊沒有金額的列，箭頭可以自己放在 `trail`，加 `hideArrow`。
   - 每一列自己是一張時加 `separate`，中間留空隙，不畫分隔線。旅行的結算用。
   - 瀏覽器測試用 `assert_aligned` 檢查，新的清單也要加。
-- 目前使用：品項、AI 讀收據的預覽、名單、分帳和分配視窗、每人金額、差額處理、選身分、我的品項、帳單、旅行的花費、結算、名單、付款紀錄、花費、付款和收款帳號視窗。
+- 目前使用：品項、AI 讀收據的預覽、名單、分帳和分配視窗、每人金額、差額處理、選身分、我的品項、帳單、旅行的花費、結算、名單、付款紀錄、花費、付款、收款帳號和 AI 連結視窗。
 - 沒有用的：後台的表格，最近的房間、題目模板、用過的帳號這三個彈出選單。
 
 ## Tooltip
@@ -50,7 +50,7 @@
   - 內容本身看得出是什麼時加 `hideTitle`，標題只唸給讀螢幕軟體。確認視窗不能用。標題右邊要放淡色小字時用 `titleAside`（`hideTitle` 時不顯示）。
   - 連按防護（`useDoubleTapGuard`）也共用在 PaymentFields。
 - 取代：瀏覽器內建 `alert`、`confirm`。
-- 目前使用：房主頁揭曉確認、關閉房間確認、品項和分帳的全部清除確認、一次把好幾個品項分給好幾個人、編輯要重新收款的確認、後台的題目與房間管理、首頁的 QR code 掃描、旅行的花費視窗、付款視窗、它們的刪除確認、收款帳號和結算方式確認。
+- 目前使用：房主頁揭曉確認、關閉房間確認、品項和分帳的全部清除確認、一次把好幾個品項分給好幾個人、編輯要重新收款的確認、後台的題目與房間管理、首頁的 QR code 掃描、旅行的花費視窗、付款視窗、它們的刪除確認、收款帳號、結算方式確認、AI 連結和重新產生確認。
 
 ## Collapsible
 
@@ -88,7 +88,7 @@
 - 檔案：[components/text-button.tsx](../../components/text-button.tsx)
 - 用途：清單上方的文字按鈕。
 - 「全選」和「取消全選」一律用 `SelectAllButton`。選取模式勾了哪些列，用 `components/client/use-picked-ids.ts`。
-- 目前使用：品項頁、分帳頁和「我的品項」的「選取」「全選」「取消全選」「全部清除」「取消」，題目的「加一題」、付款紀錄的「新增」、旅行名單的「停用」。
+- 目前使用：品項頁、分帳頁和「我的品項」的「選取」「全選」「取消全選」「全部清除」「取消」，題目的「加一題」、付款紀錄的「新增」、旅行名單和 AI 連結視窗的「停用」。
 
 ## RowIconButton
 
@@ -106,12 +106,12 @@
 
 - 檔案：[components/copyable.tsx](../../components/copyable.tsx)
 - 用途：點擊複製到剪貼簿，支援遮蔽顯示文字（例如房主連結）與置中代碼條樣式（`variant="code"`），完成後顯示勾選動畫與 Toast。
-- 目前使用：建房分享頁的房間代碼、房間連結、房主連結、AI 讀收據 prompt、帳單頁、旅行結算車票和收款帳號視窗的銀行代碼與帳號、後台房間清單的代碼。
+- 目前使用：建房分享頁的房間代碼、房間連結、房主連結、AI 讀收據 prompt、旅行的 AI 連結、帳單頁、旅行結算車票和收款帳號視窗的銀行代碼與帳號、後台房間清單的代碼。
 
 ## Toast
 
 - 檔案：[components/toast.tsx](../../components/toast.tsx)
-- 用途：透過 `ToastProvider` 與 `useToast()` 顯示短暫的操作結果提示，1.8 秒後自動消失。
+- 用途：透過 `ToastProvider` 與 `useToast()` 顯示短暫的操作結果提示，1.8 秒後自動消失。有視窗開著時改在畫面上緣，才不會蓋到視窗的按鈕。
 - 取代：改按鈕文字表示完成、把結果文字長期留在畫面上。
 - 目前使用：複製成功、儲存成功、操作失敗提示。
 
@@ -181,6 +181,7 @@
 | useModalHistory | [components/client/use-modal-history.ts](../../components/client/use-modal-history.ts) | 打開視窗時多留一筆瀏覽器紀錄，手機返回鍵只關視窗。儲存中不關 |
 | TripPaymentModal | [components/trip-payment-modal.tsx](../../components/trip-payment-modal.tsx) | 新增和編輯付款紀錄，整張是車票（`.ticket-sheet`），含刪除確認 |
 | TripAccountModal | [components/trip-account-modal.tsx](../../components/trip-account-modal.tsx) | 旅行結算頁「⋯」裡的收款帳號。自動帶入上次用過的，還沒存進這間房時標題右邊標「未儲存」，房主可以換成別人代填；房間關閉後只能看和複製 |
+| TripAiLinkModal | [components/trip-ai-link-modal.tsx](../../components/trip-ai-link-modal.tsx) | 旅行花費頁「⋯」裡的 AI 連結，產生、複製、重新產生（含確認）和停用。開房的人可以停用其他人的 |
 | AmountInput | [components/amount-input.tsx](../../components/amount-input.tsx) | 金額輸入框，邊打邊加千分位逗號並維持游標位置，共用在旅行的花費與付款視窗 |
 | TripRoomFlow | [components/trip-room-flow.tsx](../../components/trip-room-flow.tsx) | 建立旅行房間 |
 | PaidRow | [components/paid-row.tsx](../../components/paid-row.tsx) | 房主頁名單上勾誰付過錢的一列 |

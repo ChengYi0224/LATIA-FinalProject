@@ -18,6 +18,7 @@ const PROTECTED_TABLES = [
   "closing_phrases",
   "admin_users",
   "room_quotas",
+  "trip_ai_links",
 ];
 
 const FAKE_ID = "00000000-0000-0000-0000-000000000000";
@@ -50,6 +51,25 @@ describe.skipIf(!anon)("手機（公開金鑰）碰不到資料", () => {
       anon!.rpc("question_turnout", { p_question_id: FAKE_ID }),
       anon!.rpc("reveal_question", { p_question_id: FAKE_ID }),
       anon!.rpc("take_room_quota", { p_client_hash: FAKE_HASH, p_rows: 1 }),
+      anon!.rpc("set_trip_ai_link", {
+        p_room_id: FAKE_ID,
+        p_member_id: FAKE_ID,
+        p_token_hash: FAKE_HASH,
+      }),
+      anon!.rpc("revoke_trip_ai_link", {
+        p_room_id: FAKE_ID,
+        p_member_id: FAKE_ID,
+      }),
+      anon!.rpc("resolve_trip_ai_link", {
+        p_token_hash: FAKE_HASH,
+      }),
+      anon!.rpc("get_trip_ai_link_status", {
+        p_room_id: FAKE_ID,
+        p_member_id: FAKE_ID,
+      }),
+      anon!.rpc("list_trip_ai_links", {
+        p_room_id: FAKE_ID,
+      }),
       anon!.rpc("claim_items", {
         p_room_id: FAKE_ID,
         p_member_id: FAKE_ID,
