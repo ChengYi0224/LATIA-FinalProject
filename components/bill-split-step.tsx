@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { formatAmount } from "@/components/bill-view";
+import { formatAmount, formatColumn } from "@/components/bill-view";
+import { BottomBar } from "@/components/bottom-bar";
 import { CheckBox } from "@/components/check-box";
+import { usePickedIds } from "@/components/client/use-picked-ids";
 import {
   calculateBillDraftItemShares,
   isBillItemUnassigned,
@@ -26,14 +28,15 @@ import {
   setItemsWeights,
   splitItemsBetween,
 } from "@/components/client/bill-split";
-import { Collapsible } from "@/components/collapsible";
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { EqualIcon, ListIcon, PersonIcon, RatioIcon } from "@/components/icons";
+import { List, ListRow } from "@/components/list";
 import { Modal } from "@/components/modal";
+import { PageTitle } from "@/components/page-title";
 import { SplitCell } from "@/components/split-cell";
 import { Stepper } from "@/components/stepper";
-import { TextButton } from "@/components/text-button";
+import { SelectAllButton, TextButton } from "@/components/text-button";
 import { Tooltip } from "@/components/tooltip";
 import { ITEM_QUANTITY_MAX } from "@/lib/validation/room";
 
@@ -121,6 +124,7 @@ function AssignSheet({ items, draft, setDraft, onClose, onDone }: AssignSheetPro
   return (
     <Modal
       open
+      confirm
       title={items.length === 1 ? items[0].name : `${items.length} 筆品項`}
       onClose={onClose}
       actions={
@@ -135,17 +139,16 @@ function AssignSheet({ items, draft, setDraft, onClose, onDone }: AssignSheetPro
       }
     >
       <div className="flex min-h-[44px] items-center justify-between gap-3">
-        <TextButton
-          onClick={() =>
+        <SelectAllButton
+          allPicked={allPicked}
+          onChange={(all) =>
             members.forEach(({ id }) => {
-              if (allPicked || picks[id] !== true) {
-                setCount(id, allPicked ? 0 : 1);
+              if (!all || picks[id] !== true) {
+                setCount(id, all ? 1 : 0);
               }
             })
           }
-        >
-          {allPicked ? "全部清除" : "全選"}
-        </TextButton>
+        />
         <SplitModeButton
           isRatio={isRatio}
           onClick={() => {
@@ -154,24 +157,26 @@ function AssignSheet({ items, draft, setDraft, onClose, onDone }: AssignSheetPro
           }}
         />
       </div>
-      <div className="-mx-2.5 max-h-[45dvh] divide-y divide-[var(--line)]/60 overflow-y-auto px-2.5">
-        {members.map((member) => (
-          <SplitCell
-            key={member.id}
-            label={member.name}
-            tag={draft.payerId === member.id ? "我" : undefined}
-            ariaLabel={member.name}
-            count={
-              isRatio
-                ? counts[member.id]
-                : picks[member.id] === "mixed"
-                  ? "mixed"
-                  : Number(picks[member.id])
-            }
-            counted={isRatio}
-            onChange={(next) => setCount(member.id, next)}
-          />
-        ))}
+      <div className="-mx-2.5 max-h-[45dvh] overflow-y-auto px-2.5">
+        <List trail dense>
+          {members.map((member) => (
+            <SplitCell
+              key={member.id}
+              label={member.name}
+              tag={draft.payerId === member.id ? "我" : undefined}
+              ariaLabel={member.name}
+              count={
+                isRatio
+                  ? counts[member.id]
+                  : picks[member.id] === "mixed"
+                    ? "mixed"
+                    : Number(picks[member.id])
+              }
+              counted={isRatio}
+              onChange={(next) => setCount(member.id, next)}
+            />
+          ))}
+        </List>
       </div>
     </Modal>
   );
@@ -188,7 +193,8 @@ export function BillSplitStep({
   const [byMember, setByMember] = useState(false);
   const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
   /** 選取模式勾了哪些品項，null 是沒在選取。 */
-  const [pickedIds, setPickedIds] = useState<ReadonlySet<string> | null>(null);
+  const picking = usePickedIds();
+  const pickedIds = picking.ids;
   const [assigning, setAssigning] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
 
@@ -202,13 +208,13 @@ export function BillSplitStep({
   const handleNext = () => {
     const missing = items.filter((item) => isBillItemUnassigned(item, members));
     if (missing.length > 0) {
-      setPickedIds(null);
+      picking.stop();
       setByMember(false);
       setOpenIds((prev) => ({
         ...prev,
         ...Object.fromEntries(missing.map((item) => [item.id, true])),
       }));
-      // 等清單換回依品項分、展開之後再捲過去
+      // 等清單換回依品項、展開之後再捲過去
       requestAnimationFrame(() =>
         document
           .getElementById(`split-${missing[0].id}`)
@@ -224,193 +230,183 @@ export function BillSplitStep({
     setClearOpen(false);
   };
 
-  const togglePicked = (id: string) =>
-    setPickedIds((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) {
-        next.add(id);
-      }
-      return next;
-    });
-
-  const collapsible = (
-    id: string,
-    label: string,
-    summary: string,
-    children: ReactNode,
-  ) => (
-    <div key={id} id={`split-${id}`} className="py-1">
-      <Collapsible
-        label={label}
-        summary={summary}
-        open={Boolean(openIds[id])}
-        onOpenChange={(nextOpen) => setOpenIds((prev) => ({ ...prev, [id]: nextOpen }))}
-      >
-        <div className="pb-2">{children}</div>
-      </Collapsible>
-    </div>
-  );
+  const expandRow = (id: string, children: ReactNode) => ({
+    open: Boolean(openIds[id]),
+    onToggle: () => setOpenIds((prev) => ({ ...prev, [id]: !prev[id] })),
+    children: <div className="pb-2">{children}</div>,
+  });
 
   const renderItem = (item: BillItemDraft) => {
-    const splitLabel = getSplitLabel(item, members);
-    const summary = `${splitLabel ? `${splitLabel}　` : ""}${formatAmount(item.price)}`;
+    const row = {
+      name: item.name,
+      tag: getSplitLabel(item, members),
+      values: [formatAmount(item.price)],
+    };
     if (pickedIds) {
       const picked = pickedIds.has(item.id);
       return (
-        <button
+        <ListRow
           key={item.id}
-          type="button"
+          {...row}
+          lead={<CheckBox checked={picked} />}
           role="checkbox"
-          aria-checked={picked}
-          aria-label={item.name}
-          onClick={() => togglePicked(item.id)}
-          className="flex min-h-[50px] w-full items-center gap-3 py-2 text-left"
-        >
-          <CheckBox checked={picked} />
-          <span className="min-w-0 flex-1 text-[15px] text-[var(--text)] wrap-anywhere">
-            {item.name}
-          </span>
-          <span className="shrink-0 text-[13px] text-[var(--faint)]">{summary}</span>
-        </button>
+          checked={picked}
+          ariaLabel={item.name}
+          onClick={() => picking.toggle(item.id)}
+        />
       );
     }
 
     const counts = getItemCounts(item);
     const shares = sharesByItem.get(item.id);
+    const amounts = shares && formatColumn(members.map(({ id }) => shares[id] ?? 0));
     const unassigned = isBillItemUnassigned(item, members);
     const allOn = members.every(({ id }) => (counts[id] ?? 0) > 0);
     const only = new Set([item.id]);
-    return collapsible(
-      item.id,
-      item.name,
-      summary,
-      <>
-        <div className="mb-2 flex min-h-8 items-center justify-between gap-3">
-          <TextButton
-            ariaLabel={`${item.name} ${allOn ? "全部清除" : "全選"}`}
-            onClick={() => setDraft((prev) => assignShares(prev, !allOn, { itemIds: only }))}
-          >
-            {allOn ? "全部清除" : "全選"}
-          </TextButton>
-          {unassigned ? (
-            <span className="flex-1 text-[13px] text-[var(--bad)]" role="alert">
-              至少要有一個人
-            </span>
-          ) : null}
-          {item.claimable ? null : (
-            <SplitModeButton
-              isRatio={item.splitMode === "ratio"}
-              onClick={() =>
-                setDraft((prev) => ({
-                  ...prev,
-                  items: prev.items.map((entry) =>
-                    entry.id === item.id ? toggleBillItemMode(entry) : entry,
-                  ),
-                }))
-              }
-            />
-          )}
-        </div>
-        <div className="divide-y divide-[var(--line)]/60">
-          {members.map((member) => (
-            <SplitCell
-              key={member.id}
-              label={member.name}
-              tag={draft.payerId === member.id ? "我" : undefined}
-              amount={shares ? (shares[member.id] ?? 0) : null}
-              ariaLabel={`${item.name} ${member.name}`}
-              count={counts[member.id] ?? 0}
-              counted={item.claimable || item.splitMode === "ratio"}
-              onChange={(next) =>
-                setDraft((prev) => setItemCount(prev, item.id, member.id, next))
-              }
-            />
-          ))}
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={item.claimable}
-            aria-label={`${item.name} 讓大家認領`}
-            onClick={() =>
-              setDraft((prev) => setBillItemsClaimable(prev, only, !item.claimable))
-            }
-            className="flex min-h-[44px] w-full items-center justify-between gap-2 py-1.5 text-left"
-          >
-            <span className="text-[14px] text-[var(--muted)]">讓大家認領</span>
-            <CheckBox checked={item.claimable} />
-          </button>
-          {item.claimable ? (
-            <div className="flex min-h-[44px] items-center justify-between gap-2 py-1.5 text-[14px] text-[var(--muted)]">
-              數量
-              <Stepper
-                value={item.quantity}
-                min={1}
-                max={ITEM_QUANTITY_MAX}
-                editable
-                ariaLabel={`${item.name} 數量`}
-                onChange={(next) =>
-                  setDraft((prev) => setBillItemQuantity(prev, item.id, next))
+    return (
+      <ListRow
+        key={item.id}
+        id={`split-${item.id}`}
+        {...row}
+        expand={expandRow(
+          item.id,
+          <>
+            <div className="mb-2 flex min-h-8 items-center justify-between gap-3">
+              <SelectAllButton
+                target={item.name}
+                allPicked={allOn}
+                onChange={(all) => setDraft((prev) => assignShares(prev, all, { itemIds: only }))}
+              />
+              {unassigned ? (
+                <span className="flex-1 text-[13px] text-[var(--bad)]" role="alert">
+                  至少要有一個人
+                </span>
+              ) : null}
+              {item.claimable ? null : (
+                <SplitModeButton
+                  isRatio={item.splitMode === "ratio"}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      items: prev.items.map((entry) =>
+                        entry.id === item.id ? toggleBillItemMode(entry) : entry,
+                      ),
+                    }))
+                  }
+                />
+              )}
+            </div>
+            <List values={1} trail dense>
+              {members.map((member, index) => (
+                <SplitCell
+                  key={member.id}
+                  label={member.name}
+                  tag={draft.payerId === member.id ? "我" : undefined}
+                  amount={amounts?.[index] ?? "—"}
+                  ariaLabel={`${item.name} ${member.name}`}
+                  count={counts[member.id] ?? 0}
+                  counted={item.claimable || item.splitMode === "ratio"}
+                  onChange={(next) =>
+                    setDraft((prev) => setItemCount(prev, item.id, member.id, next))
+                  }
+                />
+              ))}
+              <ListRow
+                name="開放認領"
+                tone="muted"
+                trail={<CheckBox checked={item.claimable} />}
+                role="checkbox"
+                checked={item.claimable}
+                ariaLabel={`${item.name} 開放認領`}
+                onClick={() =>
+                  setDraft((prev) => setBillItemsClaimable(prev, only, !item.claimable))
                 }
               />
-            </div>
-          ) : null}
-        </div>
-      </>,
+              {item.claimable ? (
+                <ListRow
+                  name="數量"
+                  tone="muted"
+                  actions={
+                    <Stepper
+                      value={item.quantity}
+                      min={1}
+                      max={ITEM_QUANTITY_MAX}
+                      editable
+                      ariaLabel={`${item.name} 數量`}
+                      onChange={(next) =>
+                        setDraft((prev) => setBillItemQuantity(prev, item.id, next))
+                      }
+                    />
+                  }
+                />
+              ) : null}
+            </List>
+          </>,
+        )}
+      />
     );
   };
 
-  const renderMember = ({ id, name }: BillDraft["members"][number]) => {
+  const memberTotals = formatColumn(
+    members.map(({ id }) =>
+      items.reduce((sum, item) => sum + (sharesByItem.get(item.id)?.[id] ?? 0), 0),
+    ),
+  );
+
+  const renderMember = ({ id, name }: BillDraft["members"][number], index: number) => {
     const only = new Set([id]);
     const allOn = items.every((item) => (getItemCounts(item)[id] ?? 0) > 0);
-    const total = items.reduce((sum, item) => sum + (sharesByItem.get(item.id)?.[id] ?? 0), 0);
-    return collapsible(
-      id,
-      name,
-      formatAmount(total),
-      <>
-        <div className="mb-2 flex min-h-8 items-center">
-          <TextButton
-            ariaLabel={`${name} ${allOn ? "全部清除" : "全選"}`}
-            onClick={() => setDraft((prev) => assignShares(prev, !allOn, { memberIds: only }))}
-          >
-            {allOn ? "全部清除" : "全選"}
-          </TextButton>
-        </div>
-        <div className="divide-y divide-[var(--line)]/60">
-          {items.map((item) => (
-            <SplitCell
-              key={item.id}
-              label={item.name}
-              tag={item.claimable ? "認領" : undefined}
-              amount={sharesByItem.get(item.id)?.[id] ?? 0}
-              ariaLabel={`${name} ${item.name}`}
-              count={getItemCounts(item)[id] ?? 0}
-              counted={item.claimable || item.splitMode === "ratio"}
-              onChange={(next) => setDraft((prev) => setItemCount(prev, item.id, id, next))}
-            />
-          ))}
-        </div>
-      </>,
+    const amounts = formatColumn(items.map((item) => sharesByItem.get(item.id)?.[id] ?? 0));
+    return (
+      <ListRow
+        key={id}
+        id={`split-${id}`}
+        name={name}
+        values={[memberTotals[index]]}
+        expand={expandRow(
+          id,
+          <>
+            <div className="mb-2 flex min-h-8 items-center">
+              <SelectAllButton
+                target={name}
+                allPicked={allOn}
+                onChange={(all) =>
+                  setDraft((prev) => assignShares(prev, all, { memberIds: only }))
+                }
+              />
+            </div>
+            <List values={1} trail dense>
+              {items.map((item, itemIndex) => (
+                <SplitCell
+                  key={item.id}
+                  label={item.name}
+                  tag={item.claimable ? "認領" : undefined}
+                  amount={amounts[itemIndex]}
+                  ariaLabel={`${name} ${item.name}`}
+                  count={getItemCounts(item)[id] ?? 0}
+                  counted={item.claimable || item.splitMode === "ratio"}
+                  onChange={(next) => setDraft((prev) => setItemCount(prev, item.id, id, next))}
+                />
+              ))}
+            </List>
+          </>,
+        )}
+      />
     );
   };
 
   const toolbar = pickedIds ? (
     <>
-      <TextButton
-        onClick={() =>
-          setPickedIds(
-            new Set(pickedItems.length === items.length ? [] : items.map((item) => item.id)),
-          )
-        }
-      >
-        {pickedItems.length === items.length ? "取消全選" : "全選"}
-      </TextButton>
-      <TextButton onClick={() => setPickedIds(null)}>取消</TextButton>
+      <SelectAllButton
+        allPicked={pickedItems.length === items.length}
+        onChange={(all) => picking.setAll(all ? items.map(({ id }) => id) : [])}
+      />
+      <TextButton onClick={picking.stop}>取消</TextButton>
     </>
   ) : (
     <>
       <IconToggle
-        label={byMember ? "依品項分" : "依人分"}
+        label={byMember ? "依品項" : "依名單"}
         align="start"
         onClick={() => setByMember(!byMember)}
       >
@@ -420,7 +416,7 @@ export function BillSplitStep({
         {byMember ? null : (
           <TextButton
             onClick={() => {
-              setPickedIds(new Set());
+              picking.start();
               setOpenIds({});
             }}
           >
@@ -457,12 +453,7 @@ export function BillSplitStep({
       <EggCat />
       {header}
 
-      <h1
-        className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em]"
-        style={{ ["--i" as string]: 0 }}
-      >
-        分帳
-      </h1>
+      <PageTitle>分帳</PageTitle>
 
       <div className="stagger-item pb-24" style={{ ["--i" as string]: 1 }}>
         {items.length === 0 ? (
@@ -477,19 +468,16 @@ export function BillSplitStep({
         ) : (
           <>
             <div className="flex min-h-[44px] items-center justify-between gap-3">{toolbar}</div>
-            <div className="divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
+            <List values={1} lead={pickedIds !== null}>
               {byMember ? members.map(renderMember) : items.map(renderItem)}
-            </div>
+            </List>
           </>
         )}
       </div>
 
       <div className="flex-1" />
 
-      <div
-        data-cat="home"
-        className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md"
-      >
+      <BottomBar>
         {pickedItems.length > 0 ? (
           <div className="flex gap-2.5">
             <button
@@ -497,18 +485,18 @@ export function BillSplitStep({
               onClick={() => {
                 const ids = new Set(pickedItems.map((item) => item.id));
                 setDraft((prev) => setBillItemsClaimable(prev, ids, !allClaimable));
-                setPickedIds(new Set());
+                picking.start();
               }}
               className="btn-base flex-1"
             >
-              {allClaimable ? "取消認領" : "讓大家認領"}
+              {allClaimable ? "取消認領" : "開放認領"}
             </button>
             <button
               type="button"
               onClick={() => setAssigning(true)}
               className="btn-base btn-primary flex-1"
             >
-              選人
+              分配
             </button>
           </div>
         ) : (
@@ -516,7 +504,7 @@ export function BillSplitStep({
             下一步
           </button>
         )}
-      </div>
+      </BottomBar>
 
       {assigning ? (
         <AssignSheet
@@ -526,14 +514,15 @@ export function BillSplitStep({
           onClose={() => setAssigning(false)}
           onDone={() => {
             setAssigning(false);
-            setPickedIds(new Set());
+            picking.start();
           }}
         />
       ) : null}
 
       <Modal
         open={clearOpen}
-        title="清除所有人的分帳"
+        confirm
+        title="清除分帳確認"
         onClose={() => setClearOpen(false)}
         actions={
           <>
@@ -549,7 +538,11 @@ export function BillSplitStep({
             </button>
           </>
         }
-      />
+      >
+        {items.some((item) => item.claimable)
+          ? "清除所有負擔和認領，保留品項"
+          : "清除所有負擔，保留品項"}
+      </Modal>
     </div>
   );
 }

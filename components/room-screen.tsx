@@ -27,6 +27,9 @@ import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
 import { CheckIcon } from "@/components/icons";
 import { QuestionRevealCard, useWatchedQuestions } from "@/components/question-reveal-card";
+import { List, ListRow, NamesRow } from "@/components/list";
+import { PageTitle } from "@/components/page-title";
+import { RadioDot } from "@/components/radio-dot";
 import { useToast } from "@/components/toast";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
 import type { VoteAnswer } from "@/lib/validation/vote";
@@ -435,12 +438,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
           <BackButton href="/" preferHistoryBack />
         </div>
 
-        <h1
-          className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em] wrap-anywhere"
-          style={{ ["--i" as string]: 0 }}
-        >
-          {room.name}
-        </h1>
+        <PageTitle>{room.name}</PageTitle>
 
         {closed ? (
           <Banner tone="neutral" className="stagger-item mb-5">
@@ -451,57 +449,30 @@ export function RoomScreen({ code }: RoomScreenProps) {
         {bill.members.length === 0 ? (
           <EmptyState title="沒有名單" />
         ) : (
-          <div
-            className="stagger-item divide-y divide-[var(--line)] border-t border-b border-[var(--line)]"
+          <List
+            className="stagger-item"
             style={{ ["--i" as string]: 1 }}
-            data-cat="home"
+            dataCat="home"
             role="radiogroup"
-            aria-label="選擇身分"
+            label="選擇身分"
+            trail
           >
             {bill.members.map((member) => {
               const isSelected = selectedMemberId === member.id;
               return (
-                <button
+                <ListRow
                   key={member.id}
-                  type="button"
+                  name={member.name}
+                  tag={member.isPayer ? "付款" : member.paidAt ? "已收到" : undefined}
+                  tagTone={member.isPayer ? "faint" : "ok"}
+                  trail={<RadioDot checked={isSelected} />}
                   role="radio"
-                  aria-checked={isSelected}
+                  checked={isSelected}
                   onClick={() => handleSelectMember(member.id)}
-                  className="flex min-h-[54px] w-full items-center justify-between gap-3 py-2 text-left transition-colors hover:bg-[var(--surface)]/70 active:scale-[0.995]"
-                >
-                  <span className="flex min-w-0 flex-1 items-center gap-2">
-                    <span
-                      className={`min-w-0 text-[16px] wrap-anywhere ${
-                        isSelected
-                          ? "font-semibold text-[var(--text)]"
-                          : "text-[var(--text)]"
-                      }`}
-                    >
-                      {member.name}
-                    </span>
-                    {member.isPayer ? (
-                      <span className="shrink-0 text-[12px] text-[var(--faint)]">
-                        付款
-                      </span>
-                    ) : null}
-                    {member.paidAt ? (
-                      <span className="shrink-0 text-[12px] text-[var(--ok)]">
-                        已收到
-                      </span>
-                    ) : null}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className={`h-[20px] w-[20px] shrink-0 rounded-full border-[1.5px] transition-all duration-150 ${
-                      isSelected
-                        ? "border-[var(--text)] bg-[var(--text)] shadow-[inset_0_0_0_4px_var(--bg)]"
-                        : "border-[var(--faint)]"
-                    }`}
-                  />
-                </button>
+                />
               );
             })}
-          </div>
+          </List>
         )}
       </div>
     );
@@ -521,12 +492,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
           <span className="text-[14px] text-[var(--muted)]">{selectedMember.name}</span>
         </div>
 
-        <h1
-          className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em]"
-          style={{ ["--i" as string]: 0 }}
-        >
-          我的品項
-        </h1>
+        <PageTitle>我的品項</PageTitle>
 
         <ClaimPicker
           key={selectedMember.id}
@@ -566,12 +532,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
         ) : null}
       </div>
 
-      <h1
-        className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em] wrap-anywhere"
-        style={{ ["--i" as string]: 0 }}
-      >
-        {room.name}
-      </h1>
+      <PageTitle>{room.name}</PageTitle>
 
       {closed ? (
         <Banner tone="neutral" className="stagger-item mb-5">
@@ -588,14 +549,9 @@ export function RoomScreen({ code }: RoomScreenProps) {
           />
           <BillPaymentInfo payment={bill.payment} />
           {paidMembers.length > 0 ? (
-            <section aria-label="已收到款項" className="border-t border-[var(--line)] pt-4">
-              <div className="flex items-baseline justify-between gap-3 text-[13px]">
-                <span className="shrink-0 text-[var(--faint)]">已收到</span>
-                <span className="text-right text-[var(--muted)] wrap-anywhere">
-                  {paidMembers.map((member) => member.name).join("、")}
-                </span>
-              </div>
-            </section>
+            <List label="已收到款項" trail>
+              <NamesRow label="已收到" names={paidMembers.map((member) => member.name)} />
+            </List>
           ) : null}
         </div>
       ) : null}

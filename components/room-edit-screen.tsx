@@ -28,6 +28,7 @@ import {
 import { clearBillDraft, readBillDraft, savePayment } from "@/components/client/storage";
 import { useBillSteps } from "@/components/client/use-bill-steps";
 import { EmptyState } from "@/components/empty-state";
+import { List, NamesRow } from "@/components/list";
 import { ManageForbiddenScreen } from "@/components/manage-forbidden-screen";
 import { Modal } from "@/components/modal";
 import {
@@ -225,8 +226,10 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
   const { collect, refund } = repay
     ? splitRepayMembers(repay.members, repay.payload)
     : { collect: [], refund: [] };
-  const collectText = `儲存後要重新跟${collect.join("、")}收款`;
-  const refundText = `${refund.join("、")}已付過款，儲存後記得退款`;
+  const repayGroups = [
+    { label: "重新收款", names: collect },
+    { label: "退款", names: refund },
+  ].filter((group) => group.names.length > 0);
 
   const handleSaveSignal = (values: SignalRoomValues) =>
     save({
@@ -306,8 +309,11 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
         />
       )}
       <Modal
+        // 名單變了就當成新的確認，位置重新避開剛才按的「儲存」
+        key={[...collect, "/", ...refund].join("、")}
         open={repay !== null}
-        title={collect.length > 0 ? collectText : refundText}
+        confirm
+        title={collect.length > 0 ? "重新收款確認" : "退款確認"}
         onClose={() => {
           if (!confirming) {
             setRepay(null);
@@ -334,9 +340,11 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
           </>
         }
       >
-        {collect.length > 0 && refund.length > 0 ? (
-          <p className="text-[15px] text-[var(--muted)] wrap-anywhere">{refundText}</p>
-        ) : null}
+        <List trail dense>
+          {repayGroups.map((group) => (
+            <NamesRow key={group.label} {...group} />
+          ))}
+        </List>
       </Modal>
     </>
   );

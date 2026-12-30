@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BackButton } from "@/components/back-button";
 import { Banner } from "@/components/banner";
+import { BottomBar } from "@/components/bottom-bar";
 import { fetchTemplates, type QuestionTemplateDto } from "@/components/client/api";
 import {
   createDraftQuestion,
@@ -11,6 +12,7 @@ import {
   type SignalFieldErrors,
 } from "@/components/client/signal-form";
 import { EggCat } from "@/components/egg-cat";
+import { PageTitle } from "@/components/page-title";
 import { QuestionDraftList } from "@/components/question-draft-list";
 import { Stepper } from "@/components/stepper";
 import {
@@ -173,12 +175,7 @@ export function SignalRoomForm({
         ) : null}
       </div>
 
-      <h1
-        className="stagger-item mb-6 text-[28px] font-bold leading-[1.2] tracking-[-0.015em]"
-        style={{ ["--i" as string]: 0 }}
-      >
-        匿名投票
-      </h1>
+      <PageTitle>匿名投票</PageTitle>
 
       <div className="stagger-item space-y-6 pb-20" style={{ ["--i" as string]: 1 }}>
         <div>
@@ -258,7 +255,7 @@ export function SignalRoomForm({
 
       <div className="flex-1" />
 
-      <div data-cat="home" className="sticky bottom-0 -mx-5 border-t border-[var(--line)]/70 bg-[var(--bg)]/90 px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-md">
+      <BottomBar>
         {submitError ? (
           <Banner tone="error" className="mb-3">
             {submitError}
@@ -271,7 +268,7 @@ export function SignalRoomForm({
         >
           {submitting ? "儲存中" : "儲存"}
         </button>
-      </div>
+      </BottomBar>
     </form>
   );
 }

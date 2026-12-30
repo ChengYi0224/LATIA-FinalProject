@@ -94,3 +94,29 @@ export function Popover({
     </div>
   );
 }
+
+interface PopoverItemProps {
+  onClick: () => void;
+  disabled?: boolean;
+  /** 不能復原的動作用紅字。 */
+  danger?: boolean;
+  children: ReactNode;
+}
+
+/** 操作選單裡的一項，例如「⋯」裡的「複製連結」。 */
+export function PopoverItem({ onClick, disabled, danger = false, children }: PopoverItemProps) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={disabled}
+      onClick={onClick}
+      className="flex h-10 w-full items-center rounded-[8px] px-3 text-left transition-colors hover:bg-[var(--surface-raised)] disabled:opacity-40"
+    >
+      {/* 全域 button 樣式會蓋掉按鈕自己的顏色和字級，設在裡面的字上 */}
+      <span className={`text-[15px] ${danger ? "text-[var(--bad)]" : "text-[var(--text)]"}`}>
+        {children}
+      </span>
+    </button>
+  );
+}

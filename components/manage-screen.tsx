@@ -7,8 +7,8 @@ import { BackButton, markInternalNav } from "@/components/back-button";
 import { Banner } from "@/components/banner";
 import {
   BillItemsTable,
+  BillMembersTable,
   BillPaymentInfo,
-  formatAmount,
 } from "@/components/bill-view";
 import {
   closeRoom,
@@ -24,10 +24,11 @@ import { clearBillDraft, pushRecentRoom, removeRecentRoom, saveOwnerKey } from "
 import { copyText } from "@/components/copyable";
 import { EggCat } from "@/components/egg-cat";
 import { EmptyState } from "@/components/empty-state";
-import { CheckIcon, MoreIcon } from "@/components/icons";
+import { MoreIcon } from "@/components/icons";
 import { ManageForbiddenScreen } from "@/components/manage-forbidden-screen";
 import { Modal } from "@/components/modal";
-import { Popover } from "@/components/popover";
+import { PageTitle } from "@/components/page-title";
+import { Popover, PopoverItem } from "@/components/popover";
 import { QuestionRevealCard, useWatchedQuestions } from "@/components/question-reveal-card";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
@@ -339,6 +340,12 @@ export function ManageScreen({ code }: ManageScreenProps) {
   const { room, questions, bill } = state.data;
   const closed = room.status === "closed";
   const hasBill = room.type === "bill" && Boolean(bill);
+  /** 關閉後不能再做的事，寫在確認視窗裡。 */
+  const closeLosses = [
+    "編輯",
+    ...(bill?.items.some((item) => item.claimable) ? ["認領"] : []),
+    ...(questions.some((question) => question.status === "voting") ? ["投票", "揭曉"] : []),
+  ];
   const multipleQuestions = questions.length > 1;
   const allRevealed =
     questions.length > 0 && questions.every((q) => q.status === "revealed");
@@ -356,49 +363,32 @@ export function ManageScreen({ code }: ManageScreenProps) {
         <Popover trigger={<MoreIcon />} triggerAriaLabel="更多">
           {(closeMenu) => (
             <div className="divide-y divide-[var(--line)]">
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => void handleCopyRoomLink(closeMenu)}
-                className="flex h-10 w-full items-center rounded-[8px] px-3 text-left text-[15px] text-[var(--text)] transition-colors hover:bg-[var(--surface-raised)]"
-              >
-                複製連結
-              </button>
-              <button
-                type="button"
-                role="menuitem"
+              <PopoverItem onClick={() => void handleCopyRoomLink(closeMenu)}>複製連結</PopoverItem>
+              <PopoverItem
                 disabled={closed}
                 onClick={() => {
                   closeMenu();
                   handleEdit();
                 }}
-                className="flex h-10 w-full items-center rounded-[8px] px-3 text-left text-[15px] text-[var(--text)] transition-colors hover:bg-[var(--surface-raised)] disabled:opacity-40"
               >
                 編輯
-              </button>
-              <button
-                type="button"
-                role="menuitem"
+              </PopoverItem>
+              <PopoverItem
+                danger
                 disabled={closed}
                 onClick={() => {
                   closeMenu();
                   setCloseModalOpen(true);
                 }}
-                className="flex h-10 w-full items-center rounded-[8px] px-3 text-left text-[15px] text-[var(--bad)] transition-colors hover:bg-[var(--surface-raised)] disabled:opacity-40"
               >
                 關閉房間
-              </button>
+              </PopoverItem>
             </div>
           )}
         </Popover>
       </div>
 
-      <h1
-        className="stagger-item mb-5 text-[28px] font-bold leading-[1.2] tracking-[-0.015em] wrap-anywhere"
-        style={{ ["--i" as string]: 0 }}
-      >
-        {room.name}
-      </h1>
+      <PageTitle>{room.name}</PageTitle>
 
       {closed ? (
         <Banner tone="neutral" className="stagger-item mb-4">
@@ -416,84 +406,12 @@ export function ManageScreen({ code }: ManageScreenProps) {
         <div className="stagger-item space-y-7" style={{ ["--i" as string]: 1 }}>
           <BillItemsTable bill={bill} expandableShares />
 
-          <section aria-label="名單負擔">
-            <div className="grid grid-cols-[1fr_76px] items-center gap-2 border-b border-[var(--line)] pb-2 text-[12px] text-[var(--faint)]">
-              <span>名單</span>
-              <span className="text-right">負擔</span>
-            </div>
-            <div className="divide-y divide-[var(--line)]">
-              {bill.members.map((member) => {
-                const isPaid = member.paidAt !== null;
-
-                return (
-                  <div
-                    key={member.id}
-                    className="grid min-h-[50px] grid-cols-[1fr_76px] items-center gap-2 py-2 text-[15px]"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5 self-stretch">
-                      {member.isPayer ? (
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span className="min-w-0 text-[var(--text)] wrap-anywhere">
-                            {member.name}
-                          </span>
-                          <span className="shrink-0 text-[12px] text-[var(--faint)]">
-                            付款
-                          </span>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={isPaid}
-                          aria-label={`${member.name} 已收到`}
-                          onClick={() =>
-                            void handleToggleMemberPaid(
-                              member.id,
-                              !isPaid,
-                              member.amount,
-                              member.paidAt,
-                            )
-                          }
-                          className="-my-2 flex min-w-0 flex-1 items-center gap-2.5 self-stretch py-2 text-left"
-                        >
-                          <span
-                            className={`flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-[6px] border-[1.5px] transition-all duration-150 ${
-                              isPaid
-                                ? "border-[var(--ok)] bg-[var(--ok)] text-[#111113]"
-                                : "border-[var(--faint)] bg-transparent text-transparent"
-                            }`}
-                          >
-                            {isPaid ? (
-                              <CheckIcon className="h-3 w-3 stroke-[3] check-draw" />
-                            ) : null}
-                          </span>
-                          <span
-                            className={`min-w-0 wrap-anywhere ${
-                              isPaid ? "text-[var(--muted)]" : "text-[var(--text)]"
-                            }`}
-                          >
-                            {member.name}
-                          </span>
-                          {isPaid ? (
-                            <span className="shrink-0 text-[12px] text-[var(--ok)]">
-                              已收到
-                            </span>
-                          ) : null}
-                        </button>
-                      )}
-                    </div>
-                    <span
-                      className={`text-right ${
-                        isPaid ? "text-[var(--faint)]" : "text-[var(--muted)]"
-                      }`}
-                    >
-                      {formatAmount(member.amount)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          <BillMembersTable
+            bill={bill}
+            onTogglePaid={(member, paid) =>
+              void handleToggleMemberPaid(member.id, paid, member.amount, member.paidAt)
+            }
+          />
 
           <BillPaymentInfo payment={bill.payment} />
         </div>
@@ -572,7 +490,8 @@ export function ManageScreen({ code }: ManageScreenProps) {
 
       <Modal
         open={Boolean(revealTarget)}
-        title="揭曉後不能再投票"
+        confirm
+        title="揭曉確認"
         ornament={
           <>
             <EggCat kind="peek" first={[1.2, 2.4]} />
@@ -604,11 +523,14 @@ export function ManageScreen({ code }: ManageScreenProps) {
             </button>
           </>
         }
-      />
+      >
+        揭曉後不能再投票
+      </Modal>
 
       <Modal
         open={closeModalOpen}
-        title="結束後不能再投票"
+        confirm
+        title="關閉房間確認"
         onClose={() => {
           if (!closing) {
             setCloseModalOpen(false);
@@ -634,7 +556,9 @@ export function ManageScreen({ code }: ManageScreenProps) {
             </button>
           </>
         }
-      />
+      >
+        關閉後不能再{closeLosses.join("、")}
+      </Modal>
     </div>
   );
 }

@@ -97,15 +97,17 @@
     {"id":"M07","category":"房主","priority":"must","description":"房間建好之後，房主可以回去編輯房間名稱、品項、名單、分法、題目和付款資訊。大家選好的身分和認領都留著","steps":["房主頁點「⋯」選「編輯」","改品項和名單後儲存","房主頁和其他人的手機都換成新的內容"],"test":"auto","passes":true},
     {"id":"M08","category":"房主","priority":"must","description":"編輯會動到已收到款項的人的金額，或換了付款人時，先列出是誰，確認後才存並取消他們的已收到","steps":["勾一個人已收到","編輯改價格後儲存","看到他的名字，確認後已收到被取消"],"test":"auto","passes":true},
     {"id":"M09","category":"房主","priority":"must","description":"編輯時，有人投過或已揭曉的題目不能改也不能刪，人數不能比已投的票少","steps":["投一票","編輯，題目的欄位停用","直接呼叫 API 改題目，回 409"],"test":"auto","passes":true},
+    {"id":"M10","category":"房主","priority":"must","description":"兩台裝置同時編輯同一間房，後存的不會寫入，畫面換成最新的內容並提示","steps":["兩台都打開編輯","第一台加品項後儲存","第二台儲存，看到提示，第一台加的品項還在"],"test":"auto","passes":true},
     {"id":"B15","category":"分帳","priority":"must","description":"付款資訊的銀行代碼必須是 3 位數字，帳號必須是 4 到 20 位數字，兩欄要一起填或一起空白，前後端都擋","steps":["銀行代碼填 12、abc","帳號填文字、3 位、21 位","只填其中一欄","全部被擋下，API 回 400"],"test":"auto","passes":true},
-    {"id":"B16","category":"分帳","priority":"must","description":"確認明細列出每個人要付多少。有人被捨去時，名單下面有「差額處理」選單，旁邊寫缺額。選項：付款人吸收、補到沒有缺額（從被捨去最多的人開始，同額照名單順序）、無條件進位，會多付。展開可逐人改，付款人不在清單裡","steps":["100 元三人平分","名單下面有差額處理選單，缺額 0.67","選補到沒有缺額，名單前面的人付 34，另一人和付款人各付 33","選無條件進位，會多付，兩人各付 34，付款人付 32","展開逐人改，選單顯示自訂"],"test":"auto","passes":false},
+    {"id":"B16","category":"分帳","priority":"must","description":"確認明細列出每個人要付多少。有人被捨去時，名單下面有「差額處理」選單，旁邊寫目前選的方式。選項：付款人吸收、補到沒有缺額（從被捨去最多的人開始，同額照名單順序）、無條件進位，會多付。展開可逐人改，付款人不在清單裡","steps":["100 元三人平分","名單下面有差額處理選單，寫付款人吸收","選補到沒有缺額，名單前面的人付 34，另一人和付款人各付 33","選無條件進位，會多付，兩人各付 34，付款人付 32","展開逐人改，選單顯示自訂"],"test":"auto","passes":false},
     {"id":"B17","category":"分帳","priority":"must","description":"建房時在每個畫面按下一步再按上一頁，填過的東西都還在","steps":["品項填好","按下一步","按上一頁，品項還在"],"test":"manual","passes":false},
     {"id":"J07","category":"付錢的人","priority":"must","description":"付款資訊按一下複製的只有帳號，銀行代碼可以另外複製","steps":["按付款資訊","貼上只有帳號","按銀行代碼","貼上只有代碼"],"test":"manual","passes":true},
     {"id":"B18","category":"分帳","priority":"must","description":"品項可以全部清除，也可以選取好幾個一起刪除，有全選。全部清除要再確認一次","steps":["新增五個品項","按選取，勾兩個，按刪除，剩三個","按全部清除，取消後品項還在","確認後沒有品項"],"test":"auto","passes":true},
     {"id":"B19","category":"分帳","priority":"must","description":"品項可以讓成員自己認領，可以一次選好幾個，也可以寫數量、先幫人填幾個。還沒有人認領的先算付款人的","steps":["在分帳選取兩個品項，按讓大家認領","品項旁邊寫認領","數量填 6，先幫一個人填 2 個","確認明細的付款人旁邊寫含未認領多少元"],"test":"auto","passes":true},
-    {"id":"B20","category":"分帳","priority":"must","description":"分帳可以一次分好幾個：勾好幾個品項分給好幾個人，或點一個人勾他吃了哪些。每個品項、每個人、整張帳單都有全選和全部清除，清的是誰分到什麼，品項都留著","steps":["按全部清除，品項都在，每個都寫沒人","按選取勾兩個品項，按選人，勾兩個人，套用","兩個品項旁邊寫 2 人","按人形圖示，點一個人，勾他的品項","確認明細的金額正確"],"test":"auto","passes":true},
+    {"id":"B20","category":"分帳","priority":"must","description":"分帳可以一次分好幾個：勾好幾個品項分給好幾個人，或點一個人勾他吃了哪些。每個品項、每個人都有全選和取消全選，整張帳單有全選和全部清除，清的是誰分到什麼，品項都留著","steps":["按全部清除，品項都在，每個都寫沒人","按選取勾兩個品項，按選人，勾兩個人，套用","兩個品項旁邊寫 2 人","按人形圖示，點一個人，勾他的品項","確認明細的金額正確"],"test":"auto","passes":true},
     {"id":"J08","category":"付錢的人","priority":"must","description":"有品項讓大家認領時，選完身分多一步我的品項，勾選哪些是自己的。可以選各自幾個，金額照個數分","steps":["打開連結，選身分","看到我的品項，勾共 6 個的啤酒，選 2 個，按下一步","另一支手機勾同一個，選 1 個","金額是六分之二和六分之一，剩下的算付款人的"],"test":"auto","passes":true},
     {"id":"J09","category":"付錢的人","priority":"must","description":"認領的檢查在伺服器做：房間關閉、已收到款項的人不能改，也不能讓他的金額變動，沒有讓大家認領的品項和別間房的品項不能認領","steps":["房主勾已收到","那個人不能再改，別人只能選還沒有人認領的","關閉房間後不能認領","直接呼叫 API 認領其他品項，回 400"],"test":"auto","passes":true},
+    {"id":"J10","category":"付錢的人","priority":"must","description":"投票沒送出去時退回還沒投，可以再投一次","steps":["斷線","按要","看到連不上網路，按鈕還在","連線後再按要"],"test":"auto","passes":true},
     {"id":"D07","category":"雙盲","priority":"must","description":"揭曉的 API 回應和資料表都不含要與不要的人數，只有結果和台詞","steps":["揭曉後呼叫所有 GET","回應只有 outcome 與台詞","資料表沒有人數欄位"],"test":"auto","passes":true},
     {"id":"P04","category":"部署","priority":"must","description":"專案有 README.md，說明專案是什麼、怎麼在本機跑、環境變數、怎麼跑測試","steps":["依 README 從零跑起來","成功開啟網站","成功跑測試"],"test":"manual","passes":false},
     {"id":"AN01","category":"動畫","priority":"must","description":"每個頁面載入時有載入動畫","steps":["打開各頁","看到載入動畫"],"test":"manual","passes":false},
@@ -116,6 +118,7 @@
     {"id":"AN06","category":"動畫","priority":"must","description":"揭曉時有轉場，從投票畫面轉到結果畫面","steps":["揭曉","看到轉場"],"test":"manual","passes":false},
     {"id":"N01","category":"導覽","priority":"must","description":"建房每個步驟都有上一頁，回去後已填的資料還在","steps":["在第三步按上一頁","回到第二步","資料還在"],"test":"manual","passes":true},
     {"id":"N02","category":"導覽","priority":"must","description":"付錢的人的帳單頁有上一頁，可以回到選身分重選","steps":["在帳單頁按上一頁","回到選身分","重選後金額更新"],"test":"manual","passes":true},
-    {"id":"N03","category":"導覽","priority":"must","description":"手機的返回鍵和畫面上的上一頁行為一致","steps":["按手機返回鍵","回到上一個步驟，不會離開網站"],"test":"manual","passes":true}
+    {"id":"N03","category":"導覽","priority":"must","description":"手機的返回鍵和畫面上的上一頁行為一致","steps":["按手機返回鍵","回到上一個步驟，不會離開網站"],"test":"manual","passes":true},
+    {"id":"U05","category":"介面","priority":"must","description":"清單的名稱靠左、金額靠右都在同一條線，一列的中心在同一條水平線","steps":["打開建房每一步、房主頁、朋友頁","量每一欄的位置"],"test":"auto","passes":true}
   ]
 }

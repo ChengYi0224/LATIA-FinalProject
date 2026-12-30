@@ -2,25 +2,43 @@
 
 新增或調整共用元件時，請同步更新這份文件。使用前先檢查是否已有對應元件，不重複實作。
 
+## List、ListRow、ListFull、NamesRow
+
+- 檔案：[components/list.tsx](../../components/list.tsx)
+- 用途：房間裡所有的清單。`List` 決定有哪些欄，`ListRow` 是一列，`ListFull` 放輸入框這種佔滿整列的內容，`NamesRow` 是右邊一串名字的列。
+- 欄位由左到右：`lead` 勾選框，或名單上標記付款人的圓點、`name` 名稱和 `tag` 小字、`values` 金額、`trail` 單選圓點、勾選框，或自己可以點的 `actions` 按鈕。
+- 規則：
+  - 不在別的檔案自己寫清單的列、欄寬和分隔線。
+  - 有任何一列有勾選框就加 `lead`，沒有的列會自己留空位。
+  - 同一欄有小數時用 `formatColumn`，小數位才會一樣多。
+  - 點開看內容的列用 `expand`，箭頭在名稱後面，金額才會和其他列對齊。
+  - 瀏覽器測試用 `assert_aligned` 檢查，新的清單也要加。
+- 目前使用：品項、AI 讀收據的預覽、名單、分帳和分配視窗、每人金額、差額處理、選身分、我的品項、帳單。
+- 沒有用的：後台的表格，最近的房間、題目模板、用過的帳號這三個彈出選單。
+
 ## Tooltip
 
 - 檔案：[components/tooltip.tsx](../../components/tooltip.tsx)
 - 用途：滑鼠移入、鍵盤聚焦或手機輕點時顯示一句以內的短說明，包住停用按鈕時仍可觸發。
 - 取代：瀏覽器內建 `title` 提示、寫在畫面上的常駐說明小字。
-- 目前使用：房主頁停用的「揭曉」按鈕、分帳頁平分與按比例、依品項分與依人分的切換圖示按鈕。
+- 目前使用：房主頁停用的「揭曉」按鈕、分帳頁平分與按比例、依品項與依名單的切換圖示按鈕。
 
 ## Popover
 
 - 檔案：[components/popover.tsx](../../components/popover.tsx)
 - 用途：點一下展開、點外部或按 Escape 收起的小型操作選單。
 - 取代：把不常用的按鈕整排攤開。
+- 選單裡的每一項用 `PopoverItem`，不能復原的動作加 `danger`。題目模板的選單有勾選狀態和百分比，不用。
 - 目前使用：房主頁右上角「⋯」選單（複製連結、編輯、關閉房間）、建房頁題目模板篩選選單。
 
 ## Modal
 
 - 檔案：[components/modal.tsx](../../components/modal.tsx)
 - 用途：底部滑出的確認視窗（支援 Escape 與點遮罩關閉）。
-- 規則：掛在 `document.body` 底下，遮罩才會蓋滿整個畫面，不受頁面外框限制。
+- 規則：
+  - 掛在 `document.body` 底下，遮罩才會蓋滿整個畫面，不受頁面外框限制。
+  - 確認才執行的視窗要加 `confirm`。按鈕會避開剛才按的那顆，視窗改放中間或上面。
+  - 瀏覽器測試用 `click_to_confirm` 打開確認視窗，會檢查有沒有疊到。
 - 取代：瀏覽器內建 `alert`、`confirm`。
 - 目前使用：房主頁揭曉確認、關閉房間確認、品項和分帳的全部清除確認、一次把好幾個品項分給好幾個人、編輯要重新收款的確認、後台的題目與房間管理、首頁的 QR code 掃描。
 
@@ -29,37 +47,56 @@
 - 檔案：[components/collapsible.tsx](../../components/collapsible.tsx)
 - 用途：可收合區塊，支援箭頭展開（`chevron`）與開關展開（`switch`），預設收起。
 - 取代：把低頻設定直接攤開在畫面上。
-- 目前使用：建房頁每題的「門檻」設定、分帳建房的「AI 讀收據」、分帳頁每個品項和每個人的展開、確認明細（服務費、匿名投票、付款資訊）。
+- 目前使用：建房頁每題的「門檻」設定、分帳建房的「AI 讀收據」、確認明細（差額處理、服務費、匿名投票、付款資訊）。清單裡點開的列用 `ListRow` 的 `expand`，展開的動畫是同一份 `CollapsePanel`。
 
 ## CheckBox
 
 - 檔案：[components/check-box.tsx](../../components/check-box.tsx)
-- 用途：勾選框的外觀，放在 `role="checkbox"` 的按鈕裡，整列都可以點。`checked="mixed"` 是一次選好幾個品項時，有的有分給他、有的沒有。
-- 目前使用：品項和分帳的選取、分帳頁勾選每個人和「讓大家認領」、付錢的人的「我的品項」。
+- 用途：勾選框的外觀，放在 `role="checkbox"` 的按鈕裡，整列都可以點。`checked="mixed"` 是一次選好幾個品項時，有的有分給他、有的沒有。勾誰付過錢時加 `paid`，勾起來是綠底打勾。
+- 目前使用：品項和分帳的選取、分帳頁勾選每個人和「開放認領」、付錢的人的「我的品項」、差額處理逐人改、PaidRow。
+
+## RadioDot
+
+- 檔案：[components/radio-dot.tsx](../../components/radio-dot.tsx)
+- 用途：單選圓點的外觀，放在 `role="radio"` 的按鈕裡，整列都可以點。
+- 目前使用：選身分、名單標記付款人、差額處理的方式。
+
+## Switch
+
+- 檔案：[components/switch.tsx](../../components/switch.tsx)
+- 用途：開關。清單裡每一列都有開關時加 `small`，打開時是低飽和的綠色。
+- 目前使用：Collapsible 的開關展開、後台題目與台詞的啟用。
 
 ## Stepper
 
 - 檔案：[components/stepper.tsx](../../components/stepper.tsx)
 - 用途：「− 數字 ＋」微調元件，支援上下限、動畫與可選的直接輸入模式。一次改好幾個、原本各不相同時加 `mixed`，顯示「—」。
-- 目前使用：建房頁的預計人數、成立門檻、分帳按比例時的個人份數、讓大家認領的品項數量、「我的品項」各自幾個。
+- 目前使用：建房頁的預計人數、成立門檻、分帳按比例時的個人份數、開放認領的品項數量、「我的品項」各自幾個、後台題目模板的門檻和排序。
 
-## TextButton
+## TextButton、SelectAllButton
 
 - 檔案：[components/text-button.tsx](../../components/text-button.tsx)
 - 用途：清單上方的文字按鈕。
-- 目前使用：「選取」「全選」「全部清除」「取消」。
+- 「全選」和「取消全選」一律用 `SelectAllButton`。選取模式勾了哪些列，用 `components/client/use-picked-ids.ts`。
+- 目前使用：品項頁、分帳頁和「我的品項」的「選取」「全選」「取消全選」「全部清除」「取消」，題目的「加一題」。
+
+## RowIconButton
+
+- 檔案：[components/row-icon-button.tsx](../../components/row-icon-button.tsx)
+- 用途：清單每一列右邊只有圖示的按鈕。
+- 目前使用：移除品項、編輯和移除名字、移除題目。
 
 ## SplitCell
 
 - 檔案：[components/split-cell.tsx](../../components/split-cell.tsx)
 - 用途：一個人在一個品項的份數。平分是勾選框，按比例和認領是 Stepper。
-- 目前使用：分帳頁依品項分、依人分，一次分好幾個品項的視窗。
+- 目前使用：分帳頁依品項、依名單，一次分好幾個品項的視窗。
 
 ## Copyable
 
 - 檔案：[components/copyable.tsx](../../components/copyable.tsx)
 - 用途：點擊複製到剪貼簿，支援遮蔽顯示文字（例如房主連結）與置中代碼條樣式（`variant="code"`），完成後顯示勾選動畫與 Toast。
-- 目前使用：建房分享頁的房間代碼、房間連結、房主連結、AI 讀收據 prompt、帳單頁的銀行代碼與帳號。
+- 目前使用：建房分享頁的房間代碼、房間連結、房主連結、AI 讀收據 prompt、帳單頁的銀行代碼與帳號、後台房間清單的代碼。
 
 ## Toast
 
@@ -79,7 +116,7 @@
 
 - 檔案：[components/empty-state.tsx](../../components/empty-state.tsx)
 - 用途：沒有資料或尚未開放時的空狀態區塊，避免整塊空白。
-- 目前使用：找不到房間、沒有權限、沒有品項、沒有名單、題目清單為空、相機無法使用。
+- 目前使用：找不到房間、沒有權限、沒有品項、沒有名單、沒有題目、沒有台詞、沒有房間、尚無統計、相機無法使用。
 
 ## Mascot
 
@@ -107,18 +144,27 @@
   - 投票的人那一頁，別人投票時牠不能有反應。人數夠了只在房主頁提示。
 - 目前使用：入口、建立房間、分帳各步驟、匿名投票建房、分享頁、房間頁、房主頁、揭曉確認視窗、揭曉結果卡片。
 
+## PageTitle、BottomBar
+
+- 檔案：[components/page-title.tsx](../../components/page-title.tsx)、[components/bottom-bar.tsx](../../components/bottom-bar.tsx)
+- 用途：頁面最上面的大標題，和固定在畫面底部的按鈕列。
+- 目前使用：分帳四個步驟、匿名投票的設定、分享頁、選身分、我的品項、房間頁、房主頁。房間頁和房主頁沒有底部按鈕列。
+- 沒有用的：後台登入頁的標題置中，樣子不一樣。
+
 ## 導覽與視覺輔助元件
 
 | 元件 | 檔案 | 用途 |
 |---|---|---|
 | QuestionRevealCard | [components/question-reveal-card.tsx](../../components/question-reveal-card.tsx) | 揭曉結果卡片，只顯示題目、成立或不成立與台詞，共用在房間頁與房主頁。開著頁面時揭曉的題目加 `live`，由貓把結果吐出來 |
 | QuestionDraftList | [components/question-draft-list.tsx](../../components/question-draft-list.tsx) | 題目草稿與模板篩選選單，共用在匿名投票建房與分帳確認明細。有人投過的題目只能看 |
-| BillItemsTable / BillPaymentInfo | [components/bill-view.tsx](../../components/bill-view.tsx) | 帳單明細表（兩欄房主版與三欄付錢的人版）與分開複製的付款資訊，共用在房間頁與房主頁 |
+| BillItemsTable / BillMembersTable / BillPaymentInfo | [components/bill-view.tsx](../../components/bill-view.tsx) | 帳單明細表（兩欄房主版與三欄付錢的人版）和分開複製的付款資訊，共用在房間頁與房主頁。BillMembersTable 是房主頁的名單 |
 | BillRoomFlow | [components/bill-room-flow.tsx](../../components/bill-room-flow.tsx) | 分帳四個步驟，建房和編輯房間共用。草稿放在外面傳進來 |
 | BillSplitStep | [components/bill-split-step.tsx](../../components/bill-split-step.tsx) | 分帳頁。可以逐個品項分、逐個人勾，或選取好幾個品項一次分 |
 | BillItemEditor / BillMemberEditor | [components/bill-row-editor.tsx](../../components/bill-row-editor.tsx) | 直接在那一列改品項的名稱和價格、改名字，填對就套用 |
+| PaidRow | [components/paid-row.tsx](../../components/paid-row.tsx) | 房主頁名單上勾誰付過錢的一列 |
+| MemberNameInput | [components/member-name-input.tsx](../../components/member-name-input.tsx) | 名單最後一列打名字加人 |
 | SignalRoomForm | [components/signal-room-form.tsx](../../components/signal-room-form.tsx) | 匿名投票房間的表單，建房和編輯房間共用 |
-| ClaimPicker | [components/claim-picker.tsx](../../components/claim-picker.tsx) | 付錢的人選完身分後，勾選讓大家認領的品項哪些是自己的，各幾個 |
+| ClaimPicker | [components/claim-picker.tsx](../../components/claim-picker.tsx) | 付錢的人選完身分後，勾選開放認領的品項哪些是自己的，各幾個 |
 | PaymentFields | [components/payment-fields.tsx](../../components/payment-fields.tsx) | 確認明細的銀行代碼和帳號，點帳號會列出用過的，可以選或逐筆刪除 |
 | BackButton | [components/back-button.tsx](../../components/back-button.tsx) | 上一頁按鈕（站內導覽優先 `router.back()`，直接開網址則回退並搭配 `nav-back` 轉場動畫） |
 | PageTransition | [components/page-transition.tsx](../../components/page-transition.tsx) | 頁面外框，整合 React `ViewTransition` 與載入進場動畫，支援 `wide` 寬版容器給後台使用 |

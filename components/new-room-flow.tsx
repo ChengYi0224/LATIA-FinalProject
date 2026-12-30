@@ -35,6 +35,7 @@ import {
 } from "@/components/client/storage";
 import { Copyable } from "@/components/copyable";
 import { EmptyState } from "@/components/empty-state";
+import { PageTitle } from "@/components/page-title";
 import { QrCode } from "@/components/qr-code";
 import {
   SignalRoomForm,
@@ -278,12 +279,7 @@ export function NewRoomFlow() {
           <BackButton href="/new" preferHistoryBack />
         </div>
 
-        <h1
-          className="stagger-item mb-6 text-[28px] font-bold leading-[1.2] tracking-[-0.015em] wrap-anywhere"
-          style={{ ["--i" as string]: 0 }}
-        >
-          {title}
-        </h1>
+        <PageTitle>{title}</PageTitle>
 
         <div
           className="stagger-item mb-7 flex justify-center"
