@@ -47,7 +47,7 @@
   - 掛在 `document.body` 底下，遮罩才會蓋滿整個畫面，不受頁面外框限制。
   - 確認才執行的視窗要加 `confirm`。按鈕會避開剛才按的那顆，視窗改放中間或上面。
   - 瀏覽器測試用 `click_to_confirm` 打開確認視窗，會檢查有沒有疊到。
-  - 內容本身看得出是什麼時加 `hideTitle`，標題只唸給讀螢幕軟體。確認視窗不能用。
+  - 內容本身看得出是什麼時加 `hideTitle`，標題只唸給讀螢幕軟體。確認視窗不能用。標題右邊要放淡色小字時用 `titleAside`（`hideTitle` 時不顯示）。
   - 連按防護（`useDoubleTapGuard`）也共用在 PaymentFields。
 - 取代：瀏覽器內建 `alert`、`confirm`。
 - 目前使用：房主頁揭曉確認、關閉房間確認、品項和分帳的全部清除確認、一次把好幾個品項分給好幾個人、編輯要重新收款的確認、後台的題目與房間管理、首頁的 QR code 掃描、旅行的花費視窗、付款視窗、它們的刪除確認、收款帳號和結算方式確認。
@@ -180,7 +180,7 @@
 | useTripMemberEdits / createSaveQueue | [components/client/use-trip-member-edits.ts](../../components/client/use-trip-member-edits.ts)、[components/client/save-queue.ts](../../components/client/save-queue.ts) | 旅行名單的改名和停用。同一個人連改好幾次時排隊存，房主頁勾「已收到」也用同一個排隊 |
 | useModalHistory | [components/client/use-modal-history.ts](../../components/client/use-modal-history.ts) | 打開視窗時多留一筆瀏覽器紀錄，手機返回鍵只關視窗。儲存中不關 |
 | TripPaymentModal | [components/trip-payment-modal.tsx](../../components/trip-payment-modal.tsx) | 新增和編輯付款紀錄，整張是車票（`.ticket-sheet`），含刪除確認 |
-| TripAccountModal | [components/trip-account-modal.tsx](../../components/trip-account-modal.tsx) | 旅行結算頁「⋯」裡的收款帳號。自動帶入上次用過的，房主可以換成別人代填；房間關閉後只能看和複製 |
+| TripAccountModal | [components/trip-account-modal.tsx](../../components/trip-account-modal.tsx) | 旅行結算頁「⋯」裡的收款帳號。自動帶入上次用過的，還沒存進這間房時標題右邊標「未儲存」，房主可以換成別人代填；房間關閉後只能看和複製 |
 | AmountInput | [components/amount-input.tsx](../../components/amount-input.tsx) | 金額輸入框，邊打邊加千分位逗號並維持游標位置，共用在旅行的花費與付款視窗 |
 | TripRoomFlow | [components/trip-room-flow.tsx](../../components/trip-room-flow.tsx) | 建立旅行房間 |
 | PaidRow | [components/paid-row.tsx](../../components/paid-row.tsx) | 房主頁名單上勾誰付過錢的一列 |

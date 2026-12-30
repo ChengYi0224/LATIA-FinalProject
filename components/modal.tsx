@@ -71,6 +71,8 @@ interface ModalProps {
   /** 確認才執行的視窗。按鈕會避開剛才按的那顆，連按兩下才不會直接確認。 */
   confirm?: boolean;
   title: string;
+  /** 標題右邊的淡色小字。hideTitle 為 true 時不顯示。 */
+  titleAside?: ReactNode;
   /** 內容本身已經看得出是什麼時不顯示標題，只唸給讀螢幕軟體。 */
   hideTitle?: boolean;
   onClose: () => void;
@@ -87,6 +89,7 @@ export function Modal({
   open,
   confirm = false,
   title,
+  titleAside,
   hideTitle = false,
   onClose,
   children,
@@ -153,16 +156,28 @@ export function Modal({
         className="modal-sheet relative w-full max-w-[440px] rounded-t-[var(--r-modal)] border border-b-0 border-[var(--line-bright)] bg-[var(--surface)] px-5 pt-6 pb-[max(20px,env(safe-area-inset-bottom))] outline-none shadow-[0_-16px_48px_rgba(0,0,0,0.45)]"
       >
         {ornament}
-        <h3
-          id={titleId}
-          className={
-            hideTitle
-              ? "sr-only"
-              : "text-[20px] font-semibold leading-[1.3] text-[var(--text)]"
-          }
-        >
-          {title}
-        </h3>
+        {!hideTitle && titleAside ? (
+          <div className="flex items-center justify-between gap-3">
+            <h3
+              id={titleId}
+              className="text-[20px] font-semibold leading-[1.3] text-[var(--text)]"
+            >
+              {title}
+            </h3>
+            <span className="shrink-0 text-[13px] text-[var(--muted)]">{titleAside}</span>
+          </div>
+        ) : (
+          <h3
+            id={titleId}
+            className={
+              hideTitle
+                ? "sr-only"
+                : "text-[20px] font-semibold leading-[1.3] text-[var(--text)]"
+            }
+          >
+            {title}
+          </h3>
+        )}
         {children ? (
           <div className={`${hideTitle ? "" : "mt-3"} text-[15px] text-[var(--muted)]`}>{children}</div>
         ) : null}

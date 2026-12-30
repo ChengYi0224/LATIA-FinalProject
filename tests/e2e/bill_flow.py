@@ -2791,17 +2791,20 @@ def run_trip_payments_flow(browser) -> None:
         page.get_by_role("menuitem", name="收款帳號").click()
 
     open_account(owner)
+    expect(owner_dialog.get_by_text("未儲存")).to_have_count(0)
     owner_dialog.get_by_label("銀行代碼").fill("812")
     owner_dialog.get_by_label("帳號", exact=True).fill("0123456789")
     owner_dialog.get_by_role("button", name="儲存").click()
     expect(owner_dialog).to_have_count(0)
     open_account(owner)
     expect(owner_dialog.get_by_label("帳號", exact=True)).to_have_value("0123456789")
+    expect(owner_dialog.get_by_text("未儲存")).to_have_count(0)
     owner_dialog.get_by_role("button", name="收款人 阿義").click()
     assert_aligned(owner)
     owner_dialog.get_by_role("radio", name="小華").click()
     # 換人之後是他自己的帳號，不會帶入房主的
     expect(owner_dialog.get_by_label("帳號", exact=True)).to_have_value("")
+    expect(owner_dialog.get_by_text("未儲存")).to_have_count(0)
     owner_dialog.get_by_label("銀行代碼").fill("013")
     # 填到一半按返回鍵只關視窗，不離開結算頁
     owner.go_back()
@@ -2932,7 +2935,7 @@ def run_trip_payments_flow(browser) -> None:
                 expect(t_dialog).to_have_count(0)
             touch_ctx.close()
 
-    # 小美按「收款帳號」會自動帶入上次用過的 822 / 9988776655
+    # 小美按「收款帳號」會自動帶入上次用過的 822 / 9988776655，並標示「未儲存」
     friend.get_by_role("button", name="更多").click()
     maybe_shot(friend, "trip-settle-menu.png")
     friend.get_by_role("menuitem", name="收款帳號").click()
@@ -2940,12 +2943,41 @@ def run_trip_payments_flow(browser) -> None:
     expect(account_dialog.get_by_role("button", name="收款人")).to_have_count(0)
     expect(account_dialog.get_by_label("銀行代碼")).to_have_value("822")
     expect(account_dialog.get_by_label("帳號", exact=True)).to_have_value("9988776655")
+    unsaved = account_dialog.get_by_text("未儲存", exact=True)
+    expect(unsaved).to_be_visible()
+    # 等滑入動畫結束再同一次量座標，避免兩次量之間視窗還在移動
+    friend.evaluate("""() => Promise.all(
+      document.getAnimations({ subtree: true })
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => {}))
+    )""")
+    boxes = friend.evaluate("""() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      const title = dialog.querySelector('h3');
+      const aside = [...dialog.querySelectorAll('span')].find((el) => el.textContent === '未儲存');
+      const pick = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
+      return { dialog: pick(dialog), title: pick(title), unsaved: pick(aside) };
+    }""")
+    title_box, unsaved_box, dialog_box = boxes["title"], boxes["unsaved"], boxes["dialog"]
+    assert unsaved_box["x"] > title_box["x"] + title_box["width"], (title_box, unsaved_box)
+    assert abs((dialog_box["x"] + dialog_box["width"]) - (unsaved_box["x"] + unsaved_box["width"]) - 20) <= 2, (
+        dialog_box, unsaved_box
+    )
+    assert abs((title_box["y"] + title_box["height"] / 2) - (unsaved_box["y"] + unsaved_box["height"] / 2)) <= 3, (
+        title_box, unsaved_box
+    )
     maybe_shot(friend, "trip-account-modal.png")
+    # 改動後就不再是自動帶入的內容，「未儲存」要消失
+    account_dialog.get_by_label("帳號", exact=True).fill("9988776654")
+    expect(unsaved).to_have_count(0)
+    account_dialog.get_by_label("帳號", exact=True).fill("9988776655")
+    expect(unsaved).to_be_visible()
     # 小美還沒存，房主先代填了，小美存的不能蓋掉，畫面換成房主填的
     state["member_payments"]["m-2"] = {"bankCode": "013", "account": "99999999"}
     account_dialog.get_by_role("button", name="儲存").click()
     expect(account_dialog.get_by_text("內容已變更，請重新確認")).to_be_visible()
     expect(account_dialog.get_by_label("帳號", exact=True)).to_have_value("99999999")
+    expect(unsaved).to_have_count(0)
     # 儲存已寫入伺服器但回應中斷，再按一次儲存應當成已儲存
     dropped = {"save": True, "clear": True}
 
@@ -2983,6 +3015,20 @@ def run_trip_payments_flow(browser) -> None:
     expect(account_dialog).to_have_count(0)
     assert state["member_payments"]["m-2"] is None
     friend_ctx.unroute("**/api/**", drop_after_save)
+    # 房主換收款人時，照換過去的那個人判斷要不要標「未儲存」
+    saved_owner_payment = state["member_payments"]["m-0"]
+    state["member_payments"]["m-0"] = None
+    owner.reload(wait_until="networkidle")
+    open_account(owner)
+    expect(owner_dialog.get_by_text("未儲存", exact=True)).to_be_visible()
+    owner_dialog.get_by_role("button", name="收款人 阿義").click()
+    owner_dialog.get_by_role("radio", name="小華").click()
+    expect(owner_dialog.get_by_text("未儲存")).to_have_count(0)
+    owner_dialog.get_by_role("button", name="收款人 小華").click()
+    owner_dialog.get_by_role("radio", name="阿義").click()
+    expect(owner_dialog.get_by_text("未儲存", exact=True)).to_be_visible()
+    owner_dialog.get_by_role("button", name="取消").click()
+    state["member_payments"]["m-0"] = saved_owner_payment
     # 還原小美帳號，供後續關閉房間後檢查
     state["member_payments"]["m-2"] = {"bankCode": "822", "account": "9988776655"}
 
@@ -3115,6 +3161,7 @@ def run_trip_payments_flow(browser) -> None:
     friend.reload(wait_until="networkidle")
     open_account(friend)
     expect(closed_dialog.get_by_text("未填")).to_be_visible()
+    expect(closed_dialog.get_by_text("未儲存")).to_have_count(0)
     expect(closed_dialog.locator("input")).to_have_count(0)
     closed_dialog.get_by_role("button", name="關閉").click()
     # 房主在關閉後可以換人看帳號和複製
