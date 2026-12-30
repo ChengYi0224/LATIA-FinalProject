@@ -20,7 +20,7 @@
 | `404` | `not_found` | 房間不存在、題目不存在，或題目不屬於該房間 |
 | `409` | `already_voted` | 同一題已投過，不能改答案或重複投票 |
 | `409` | `revealed` | 題目已揭曉，不能投票 |
-| `409` | `room_closed` | 房間已關閉，不能投票、認領品項、改花費、新增／修改／刪除付款紀錄、設定／清除收款帳號、改名單、切換結算方式、產生 AI 連結或揭曉未揭曉題目 |
+| `409` | `room_closed` | 房間已關閉，不能投票、認領品項、編輯房間、改花費、新增／修改／刪除付款紀錄、設定／清除收款帳號、改名單、切換結算方式、產生 AI 連結或揭曉未揭曉題目 |
 | `404` | `item_not_found` | 旅行房間的花費不存在，或不屬於該房間 |
 | `409` | `too_many_items` | 旅行房間的花費筆數已達上限 |
 | `404` | `payment_not_found` | 旅行房間的付款紀錄不存在，或不屬於該房間 |
@@ -496,7 +496,7 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
 
 | 工具 | 說明 |
 |---|---|
-| `get_trip` | 查詢房間總額、本人名稱（`me`）、每位成員（含收款帳號 `payment`，有填是 `{ bank_code, account }`、沒填是 `null`；只能看，不能填、改、刪）、每筆花費（外幣時 `amount` 是原幣金額，另有 `currency`、`exchange_rate` 與換算後的 `amount_twd`）和付款紀錄（含 `expense_id`、`payment_id` 與 `revision`）、每人金額與結算。房間關閉後仍可查詢 |
+| `get_trip` | 查詢房間總額、本人名稱（`me`）、每位成員（含收款帳號 `payment`，有填是 `{ bank_code, account }`、沒填是 `null`；只能看，不能填、改、刪）、每筆花費（`expenses`，含 `expense_id` 與 `revision`；外幣時 `amount` 是原幣金額，另有 `currency`、`exchange_rate` 與換算後的 `amount_twd`）和付款紀錄（`payments`，含 `payment_id` 與 `revision`）、每人金額與結算。房間關閉後仍可查詢 |
 | `add_expense` | 新增一筆花費，外幣填 `currency` 和 `exchange_rate`（沒說匯率時 AI 應先問清楚），最後編輯者自動記為連結本人。`paid_by` 必填，未指定誰付款時 AI 應先問清楚。`split_with` 與 `shares` 都未填時，沒停用的人平分。新增一樣會扣建房額度 |
 | `update_expense` | 修改一筆花費，只更新有填的欄位。原本是外幣且有填 `amount` 時一定要填 `currency`；換幣別時要一起填 `amount`，換成別的外幣也要填 `exchange_rate`；台幣不能填 `exchange_rate`。必帶 `expense_id` 與 `revision`，版本不符回衝突錯誤 |
 | `delete_expense` | 刪除一筆花費。必帶 `expense_id` 與 `revision`，版本不符回衝突錯誤；成功後回傳最新房間狀態 |
@@ -664,7 +664,7 @@ Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）�
 ```
 
 - `paid` 為 `false` 時 `paidAt` 為 `null`。
-- 常見錯誤：`400`、`403`、`404`（成員不存在、格式錯誤或不屬於該房間）
+- 常見錯誤：`400`、`403`、`404`（成員不存在、格式錯誤或不屬於該房間）、`409`（`amount_changed`）
 
 ## 後台端點（`/api/admin/*`）
 
