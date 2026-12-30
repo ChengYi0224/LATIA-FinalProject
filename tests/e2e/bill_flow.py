@@ -1727,6 +1727,351 @@ def run_first_visit_flow(browser) -> None:
     print("PASS: first visit flow")
 
 
+def make_trip_api():
+    """假的旅行房間：記住花費，照平分算金額，畫面才能一路操作下去。"""
+    names = ["阿義", "小華", "小美"]
+    state = {"status": "open", "items": [], "requests": []}
+
+    def trip():
+        members = [{"id": f"m-{i}", "name": name, "paid": 0, "share": 0} for i, name in enumerate(names)]
+        items = []
+        for item in state["items"]:
+            count = sum(item["weights"].values())
+            shares = {k: item["price"] * w / count for k, w in item["weights"].items()}
+            items.append({"id": item["id"], "name": item["name"], "price": item["price"],
+                          "payerMemberId": item["payerId"], "editorMemberId": item["editorId"],
+                          "revision": item["revision"], "splitMode": item["splitMode"],
+                          "shares": shares, "weights": item["weights"]})
+            for member in members:
+                member["share"] += shares[member["id"]]
+                member["paid"] += item["price"] if item["payerId"] == member["id"] else 0
+        for member in members:
+            member["balance"] = member["paid"] - member["share"]
+        # 測試資料只會有一個人該收錢
+        top = max(members, key=lambda m: m["balance"])
+        transfers = [{"fromMemberId": m["id"], "toMemberId": top["id"], "amount": -m["balance"]}
+                     for m in members if m["balance"] < 0]
+        return {"members": members, "items": items, "transfers": transfers,
+                "total": sum(item["price"] for item in items)}
+
+    def handle(route):
+        req = route.request
+        path, _, query = req.url.partition("?")
+        body = json.loads(req.post_data) if req.post_data else None
+        room = {"code": "TRPAAA", "name": "花蓮三天兩夜", "type": "trip", "status": state["status"]}
+        if req.method == "GET":
+            route.fulfill(json={"room": room, "questions": [], "trip": trip()})
+            return
+        state["requests"].append((req.method, path.split("/api")[1], body))
+        if path.endswith("/api/rooms"):
+            route.fulfill(status=201, json={"room": room, "ownerKey": "owner"})
+            return
+        if req.method == "POST":
+            item_id = f"i-{len(state['requests'])}"
+            state["items"].append({"id": item_id, "revision": 1, **body})
+            route.fulfill(status=201, json={"id": item_id})
+            return
+        item_id = path.rsplit("/", 1)[1]
+        index = next((i for i, item in enumerate(state["items"]) if item["id"] == item_id), None)
+        if index is None:
+            route.fulfill(status=404, json={"error": "item_not_found"})
+            return
+        revision = int(query.removeprefix("revision="))
+        if revision != state["items"][index]["revision"]:
+            route.fulfill(status=409, json={"error": "conflict"})
+            return
+        if req.method == "PUT":
+            state["items"][index] = {"id": item_id, **body, "revision": revision + 1}
+        else:
+            state["items"].pop(index)
+        route.fulfill(json={"id": item_id})
+
+    return state, handle
+
+
+def run_trip_new_flow(browser) -> None:
+    """建立旅行房間到分享頁。"""
+    state, handle = make_trip_api()
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    context.route("**/api/**", handle)
+    page = context.new_page()
+
+    # 還沒放在建立房間頁
+    page.goto(f"{BASE_URL}/new", wait_until="networkidle")
+    expect(page.get_by_role("button", name="分帳")).to_be_visible()
+    expect(page.get_by_text("旅行")).to_have_count(0)
+
+    # 打了名字沒按新增，也算進名單
+    page.goto(f"{BASE_URL}/new?step=trip", wait_until="networkidle")
+    page.get_by_role("button", name="儲存").click()
+    expect(page.get_by_text("填房間名稱")).to_be_visible()
+    expect(page.get_by_text("至少 2 人")).to_be_visible()
+    page.get_by_label("房間名稱").fill("花蓮三天兩夜")
+    for name in ("阿義", "小華"):
+        page.get_by_label("新增名字").fill(name)
+        page.get_by_label("新增名字").press("Enter")
+    page.get_by_label("新增名字").fill("小美")
+    assert_aligned(page)
+    maybe_shot(page, "trip-new.png")
+    # 連按兩下只建一間
+    page.get_by_role("button", name="儲存").dblclick()
+    page.wait_for_url("**/new?step=share&code=TRPAAA")
+    assert state["requests"][0] == ("POST", "/rooms", {
+        "type": "trip", "name": "花蓮三天兩夜",
+        "members": [{"name": "阿義"}, {"name": "小華"}, {"name": "小美"}]}), state["requests"]
+    assert len(state["requests"]) == 1, state["requests"]
+
+    # 大家用同一頁，沒有房主頁面
+    expect(page.get_by_role("link", name="前往房間")).to_be_visible()
+    expect(page.get_by_role("link", name="房主頁面")).to_have_count(0)
+    expect(page.get_by_role("button", name="複製房主連結")).to_have_count(0)
+    maybe_shot(page, "trip-share.png")
+    page.get_by_role("link", name="前往房間").click()
+    page.wait_for_url("**/r/TRPAAA")
+    expect(page.get_by_role("radio", name="小美")).to_be_visible()
+
+    # 重新整理分享頁和首頁最近的房間，也沒有房主頁面
+    page.goto(f"{BASE_URL}/new?step=share&code=TRPAAA", wait_until="networkidle")
+    expect(page.get_by_role("link", name="前往房間")).to_be_visible()
+    expect(page.get_by_role("link", name="房主頁面")).to_have_count(0)
+    page.goto(BASE_URL, wait_until="networkidle")
+    page.get_by_role("textbox").first.focus()
+    expect(page.get_by_text("TRPAAA")).to_be_visible()
+    expect(page.get_by_text("房主頁面")).to_have_count(0)
+    context.close()
+    print("PASS: trip new flow")
+
+
+def run_trip_flow(browser) -> None:
+    """兩支手機一起記花費。"""
+    state, handle = make_trip_api()
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    context.route("**/api/**", handle)
+    page = context.new_page()
+    page.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+    expect(page.get_by_role("radio", name="阿義")).to_be_visible()
+    assert_aligned(page)
+    page.get_by_role("radio", name="阿義").click()
+    expect(page.get_by_text("沒有花費")).to_be_visible()
+    expect(page.get_by_text("結算")).to_have_count(0)
+    maybe_shot(page, "trip-empty.png")
+
+    # 付款人預設自己，全部人平分，填名稱和價格就能存
+    page.get_by_role("button", name="新增花費").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("填花費名稱")).to_be_visible()
+    dialog.get_by_label("花費名稱").fill("民宿")
+    dialog.get_by_label("價格").fill("3000")
+    price = dialog.get_by_label("價格")
+    expect(price).to_have_value("3,000")
+    # 邊打邊加逗號，在中間加字和刪字，游標都留在原地
+    price.press("Home")
+    price.press("ArrowRight")
+    price.press_sequentially("45")
+    expect(price).to_have_value("345,000")
+    price.press("Backspace")
+    price.press("Backspace")
+    expect(price).to_have_value("3,000")
+    # 游標在逗號右邊按倒退、在左邊按刪除，刪的都是旁邊的數字
+    price.fill("12345")
+    price.press("End")
+    for _ in range(3):
+        price.press("ArrowLeft")
+    price.press("Backspace")
+    expect(price).to_have_value("1,345")
+    price.press("Delete")
+    expect(price).to_have_value("145")
+    # 貼上很長的數字不會壞掉
+    price.fill("9999999999999999")
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("0 到 100000 的整數")).to_be_visible()
+    price.fill("3000")
+    expect(dialog.get_by_role("button", name="付款人 阿義")).to_be_visible()
+    expect(dialog.get_by_role("button", name="分攤 平分 3 人")).to_be_visible()
+    expect(dialog.get_by_text("最後編輯")).to_have_count(0)
+    assert_aligned(page)
+    maybe_shot(page, "trip-add.png")
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_text("已儲存")).to_be_visible()
+    everyone = {"m-0": 1, "m-1": 1, "m-2": 1}
+    assert state["requests"][-1] == ("POST", "/rooms/TRPAAA/items", {
+        "name": "民宿", "price": 3000, "payerId": "m-0", "editorId": "m-0",
+        "splitMode": "equal", "weights": everyone}), state["requests"][-1]
+
+    # 朋友也能記，付款人和分攤展開來改
+    friend_context = browser.new_context(viewport={"width": 360, "height": 740})
+    friend_context.route("**/api/**", handle)
+    friend = friend_context.new_page()
+    friend.goto(f"{BASE_URL}/r/TRPAAA", wait_until="networkidle")
+    friend.get_by_role("radio", name="小美").click()
+    friend.get_by_role("button", name="新增花費").click()
+    sheet = friend.get_by_role("dialog")
+    sheet.get_by_label("花費名稱").fill("火車票")
+    sheet.get_by_label("價格").fill("1200")
+    sheet.get_by_role("button", name="付款人 小美").click()
+    assert_aligned(friend)
+    friend.wait_for_timeout(300)
+    maybe_shot(friend, "trip-payer.png")
+    sheet.get_by_role("radio", name="小華").click()
+    expect(sheet.get_by_role("button", name="付款人 小華")).to_be_visible()
+    expect(sheet.get_by_role("radio")).to_have_count(0)
+    sheet.get_by_role("button", name="分攤 平分 3 人").click()
+    sheet.get_by_role("checkbox", name="分攤 小美").click()
+    expect(sheet.get_by_role("button", name="分攤 平分 2 人")).to_be_visible()
+    friend.wait_for_timeout(300)
+    assert_aligned(friend)
+    # 名單只能上下捲，不能左右捲，不然名字會被切掉
+    assert sheet.evaluate("""el => [...el.querySelectorAll('*')].every(
+        e => !['auto', 'scroll'].includes(getComputedStyle(e).overflowX) || e.scrollWidth <= e.clientWidth)"""), "花費視窗會左右捲"
+    maybe_shot(friend, "trip-split.png")
+    # 全部取消勾選存不進去
+    sheet.get_by_role("checkbox", name="分攤 阿義").click()
+    sheet.get_by_role("checkbox", name="分攤 小華").click()
+    sheet.get_by_role("button", name="儲存").click()
+    expect(sheet.get_by_text("至少要有一個人")).to_be_visible()
+    sheet.get_by_role("checkbox", name="分攤 阿義").click()
+    sheet.get_by_role("checkbox", name="分攤 小華").click()
+    sheet.get_by_role("button", name="儲存").click()
+    expect(sheet).to_have_count(0)
+    assert state["requests"][-1][2] == {
+        "name": "火車票", "price": 1200, "payerId": "m-1", "editorId": "m-2",
+        "splitMode": "equal", "weights": {"m-0": 1, "m-1": 1, "m-2": 0}}, state["requests"][-1]
+
+    # 自己的結算在最上面，點「結算」看全部
+    expect(friend.get_by_label("結算")).to_contain_text("小美→阿義")
+    expect(friend.get_by_label("結算")).not_to_contain_text("小華")
+    assert_aligned(friend)
+    maybe_shot(friend, "trip-room.png")
+    friend.get_by_role("button", name="結算").click()
+    expect(friend.get_by_role("heading", name="結算")).to_be_visible()
+    rows = friend.get_by_label("結算").locator(".ticket-row")
+    expect(rows).to_have_count(2)
+    expect(rows.first).to_contain_text("小美→阿義")
+    expect(rows.last).to_contain_text("小華→阿義")
+    assert_aligned(friend)
+    maybe_shot(friend, "trip-settle.png")
+    # 重新整理還在結算，手機返回鍵和上一頁都回到花費
+    friend.reload(wait_until="networkidle")
+    expect(friend.get_by_role("heading", name="結算")).to_be_visible()
+    friend.go_back()
+    expect(friend.get_by_role("heading", name="花蓮三天兩夜")).to_be_visible()
+    friend.get_by_role("button", name="結算").click()
+    friend.get_by_role("button", name="上一頁").click()
+    expect(friend.get_by_role("button", name="新增花費")).to_be_visible()
+    friend.get_by_role("button", name="上一頁").click()
+    expect(friend.get_by_role("radio", name="小美")).to_be_checked()
+    friend.get_by_role("radio", name="小美").click()
+
+    # 另一支手機會自己更新，也能改別人記的
+    page.get_by_role("button", name="火車票").click(timeout=10000)
+    expect(dialog.get_by_text("最後編輯")).to_be_visible()
+    # 同時有人先改了：不蓋掉，換成最新的內容
+    friend.get_by_role("button", name="火車票").click()
+    sheet.get_by_label("價格").fill("1500")
+    sheet.get_by_role("button", name="儲存").click()
+    expect(sheet).to_have_count(0)
+    dialog.get_by_label("價格").fill("9")
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("內容已變更，請重新確認")).to_be_visible()
+    expect(dialog.get_by_label("價格")).to_have_value("1,500")
+    assert state["items"][1]["price"] == 1500, state["items"]
+    dialog.get_by_role("button", name="分攤 平分 2 人").click()
+    page.wait_for_timeout(300)
+    assert_aligned(page)
+    maybe_shot(page, "trip-edit.png")
+    # 按比例：每個人幾份
+    dialog.get_by_role("button", name="平分", exact=True).click()
+    dialog.get_by_role("button", name="增加分攤 阿義 份數").click()
+    expect(dialog.get_by_role("button", name="分攤 按比例 2 人")).to_be_visible()
+    assert_aligned(page)
+    maybe_shot(page, "trip-ratio.png")
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog).to_have_count(0)
+    assert state["items"][1]["weights"] == {"m-0": 2, "m-1": 1, "m-2": 0}, state["items"][1]
+    assert state["items"][1]["editorId"] == "m-0", state["items"][1]
+
+    # 刪除要確認。取消會回到花費視窗，改到一半的還在
+    page.get_by_role("button", name="新增花費").click()
+    dialog.get_by_label("花費名稱").fill("打錯的")
+    dialog.get_by_label("價格").fill("1")
+    dialog.get_by_role("button", name="儲存").click()
+    page.get_by_role("button", name="打錯的").click()
+    dialog.get_by_label("價格").fill("2")
+    click_to_confirm(page, dialog.get_by_role("button", name="刪除"))
+    expect(page.get_by_role("dialog", name="刪除花費確認")).to_contain_text("打錯的")
+    maybe_shot(page, "trip-delete.png")
+    dialog.get_by_role("button", name="取消").click()
+    expect(dialog.get_by_label("價格")).to_have_value("2")
+    assert state["requests"][-1][0] == "POST", state["requests"][-1]
+    # 同一個位置連按兩下，只會打開確認，不會刪掉也不會關掉
+    box = dialog.get_by_role("button", name="刪除").bounding_box()
+    page.mouse.dblclick(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.wait_for_timeout(500)
+    expect(page.get_by_role("dialog", name="刪除花費確認")).to_be_visible()
+    assert state["requests"][-1][0] == "POST", state["requests"][-1]
+    # 確認的時候別人改過，先看最新的內容，不直接刪
+    state["items"][-1].update(price=88, revision=2)
+    dialog.get_by_role("button", name="刪除").click()
+    expect(dialog.get_by_text("內容已變更，請重新確認")).to_be_visible()
+    expect(dialog.get_by_label("價格")).to_have_value("88")
+    dialog.get_by_role("button", name="刪除").click()
+    dialog.get_by_role("button", name="刪除").click()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_text("打錯的")).to_have_count(0)
+
+    # 正在改的花費在別處被刪掉，視窗留著，存的時候才說
+    page.get_by_role("button", name="火車票").click()
+    state["items"].pop()
+    page.wait_for_timeout(5500)
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("花費已刪除")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name="火車票")).to_have_count(0)
+
+    # 新增時斷網，不知道有沒有存進去，視窗留著
+    page.route("**/api/rooms/TRPAAA/items", lambda route: route.abort())
+    page.get_by_role("button", name="新增花費").click()
+    dialog.get_by_label("花費名稱").fill("計程車")
+    dialog.get_by_label("價格").fill("300")
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("花費可能已儲存")).to_be_visible()
+    page.keyboard.press("Escape")
+    # 伺服器出錯時一樣不確定
+    page.unroute("**/api/rooms/TRPAAA/items")
+    page.route("**/api/rooms/TRPAAA/items", lambda route: route.fulfill(status=500, json={"error": "internal_error"}))
+    page.get_by_role("button", name="新增花費").click()
+    dialog.get_by_label("花費名稱").fill("計程車")
+    dialog.get_by_label("價格").fill("300")
+    dialog.get_by_role("button", name="儲存").click()
+    expect(dialog.get_by_text("花費可能已儲存")).to_be_visible()
+    # 手機返回鍵只關視窗，還在房間裡。再打開也一樣
+    page.go_back()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role("heading", name="花蓮三天兩夜")).to_be_visible()
+    page.get_by_role("button", name="民宿").click()
+    page.go_back()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role("button", name="新增花費")).to_be_visible()
+    # 視窗關掉之後，上一頁直接回到選身分，不會多按一次
+    page.get_by_role("button", name="民宿").click()
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    page.get_by_role("button", name="上一頁").click()
+    expect(page.get_by_role("radio", name="阿義")).to_be_checked()
+    page.get_by_role("radio", name="阿義").click()
+
+    # 管理員關閉的房間只能看
+    state["status"] = "closed"
+    expect(page.get_by_text("房間已關閉")).to_be_visible(timeout=10000)
+    expect(page.get_by_role("button", name="新增花費")).to_have_count(0)
+    expect(page.get_by_role("button", name="民宿")).to_have_count(0)
+    friend_context.close()
+    context.close()
+    print("PASS: trip flow")
+
+
 def main() -> int:
     server = None
     if "BASE_URL" not in os.environ:
@@ -1760,6 +2105,8 @@ def main() -> int:
                 run_paper_cat_flow(browser)
                 run_reveal_cat_flow(browser)
                 run_first_visit_flow(browser)
+                run_trip_new_flow(browser)
+                run_trip_flow(browser)
             finally:
                 browser.close()
         return 0

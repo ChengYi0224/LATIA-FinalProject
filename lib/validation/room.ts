@@ -309,12 +309,64 @@ export const createBillRoomSchema = z
     });
   });
 
+/** 旅行房間建立時只有名單，花費之後才一筆一筆加。 */
+export const createTripRoomSchema = z
+  .object({
+    type: z.literal("trip"),
+    name: roomNameSchema,
+    members: z
+      .array(z.object({ name: memberNameSchema }).strict())
+      .min(MIN_BILL_MEMBERS)
+      .max(EXPECTED_TOTAL_MAX)
+      .refine(
+        (members) => new Set(members.map((member) => member.name)).size === members.length,
+        "Duplicate member name",
+      ),
+  })
+  .strict();
+
 export const createRoomBodySchema = z.discriminatedUnion("type", [
   createSignalRoomSchema,
   createBillRoomSchema,
+  createTripRoomSchema,
 ]);
 
 export type CreateRoomBody = z.infer<typeof createRoomBodySchema>;
+
+/** 打開花費時的版本，放在網址，所以是文字。 */
+export const tripItemRevisionSchema = z
+  .string()
+  .regex(/^[1-9]\d{0,8}$/)
+  .transform(Number);
+
+/**
+ * 旅行房間的一筆花費。weights 是 {成員 id: 份數}，要列出全部的人，不用分的填 0。
+ * editorId 是記這筆的人。
+ */
+export const tripItemBodySchema = z
+  .object({
+    name: itemNameSchema,
+    price: z.number().int().min(ITEM_PRICE_MIN).max(ITEM_PRICE_MAX),
+    payerId: z.guid(),
+    editorId: z.guid(),
+    splitMode: z.enum(["equal", "ratio"]),
+    weights: z.record(
+      z.guid(),
+      z.number().int().min(SHARE_WEIGHT_MIN).max(SHARE_WEIGHT_MAX),
+    ),
+  })
+  .strict()
+  .refine((item) => Object.keys(item.weights).length <= EXPECTED_TOTAL_MAX, "Too many members")
+  .refine(
+    (item) => item.splitMode === "ratio" || Object.values(item.weights).every((w) => w <= 1),
+    "Equal split only allows weight 0 or 1",
+  )
+  .refine(
+    (item) => Object.values(item.weights).some((w) => w > 0),
+    "Each item must have at least one positive share",
+  );
+
+export type TripItemBody = z.infer<typeof tripItemBodySchema>;
 
 export const updateMemberPaidBodySchema = z
   .object({

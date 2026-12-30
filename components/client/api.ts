@@ -1,7 +1,7 @@
 import type { VoteAnswer } from "@/lib/validation/vote";
 import { normalizeRoomCode } from "@/lib/rooms/code";
 
-export type RoomType = "bill" | "signal";
+export type RoomType = "bill" | "signal" | "trip";
 export type RoomStatus = "open" | "closed";
 export type QuestionOutcome = "passed" | "failed";
 
@@ -70,10 +70,58 @@ export interface PublicBillDto {
   total: number;
 }
 
+export interface PublicTripMemberDto {
+  id: string;
+  name: string;
+  /** 先幫大家付了多少。 */
+  paid: number;
+  share: number;
+  /** 正的是別人要給他，負的是他要給別人。 */
+  balance: number;
+}
+
+export interface PublicTripItemDto {
+  id: string;
+  name: string;
+  price: number;
+  payerMemberId: string;
+  /** 最後編輯的人。 */
+  editorMemberId: string | null;
+  /** 每改一次加 1，儲存和刪除時帶回去。 */
+  revision: number;
+  splitMode: "equal" | "ratio";
+  shares: Record<string, number>;
+  weights: Record<string, number>;
+}
+
+export interface PublicTripDto {
+  members: PublicTripMemberDto[];
+  items: PublicTripItemDto[];
+  total: number;
+  transfers: Array<{ fromMemberId: string; toMemberId: string; amount: number }>;
+}
+
+export interface TripItemPayload {
+  name: string;
+  price: number;
+  payerId: string;
+  editorId: string;
+  splitMode: "equal" | "ratio";
+  /** 要列出全部的人，不用分的填 0。 */
+  weights: Record<string, number>;
+}
+
+export interface CreateTripRoomPayload {
+  type: "trip";
+  name: string;
+  members: Array<{ name: string }>;
+}
+
 export interface RoomResponseDto {
   room: PublicRoomDto;
   questions: PublicQuestionDto[];
   bill?: PublicBillDto;
+  trip?: PublicTripDto;
 }
 
 export interface ManageResponseDto {
@@ -231,6 +279,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   question_locked: "已有投票，無法編輯",
   gone: "房間已在其他裝置變更，請重新整理",
   conflict: "內容已變更，請再儲存一次",
+  item_not_found: "花費已刪除",
+  too_many_items: "花費筆數已滿",
+  too_many_changes: "這個網路的新增次數已滿，下個整點再試",
   too_many_rooms: "這個網路的建房次數已滿，下個整點再試",
   internal_error: "暫時連不上，晚點再試",
   network_error: "連不上網路",
@@ -322,6 +373,44 @@ export function createBillRoom(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+export function createTripRoom(
+  body: CreateTripRoomPayload,
+): Promise<ApiResult<CreateRoomResponseDto>> {
+  return apiFetch<CreateRoomResponseDto>("/api/rooms", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** 修改和刪除要帶打開時的版本，別人先改過就會被擋。 */
+function tripItemUrl(code: string, current: { id: string; revision: number } | null): string {
+  const base = `/api/rooms/${encodeURIComponent(code)}/items`;
+  return current
+    ? `${base}/${encodeURIComponent(current.id)}?revision=${current.revision}`
+    : base;
+}
+
+/** current 為 null 時新增一筆花費，否則整筆換成新的內容。 */
+export function saveTripItem(
+  code: string,
+  current: { id: string; revision: number } | null,
+  item: TripItemPayload,
+): Promise<ApiResult<{ id: string }>> {
+  return apiFetch(tripItemUrl(code, current), {
+    method: current ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(item),
+  });
+}
+
+export function deleteTripItem(
+  code: string,
+  current: { id: string; revision: number },
+): Promise<ApiResult<{ id: string }>> {
+  return apiFetch(tripItemUrl(code, current), { method: "DELETE" });
 }
 
 export function fetchRoom(

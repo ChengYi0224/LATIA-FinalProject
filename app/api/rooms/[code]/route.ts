@@ -1,6 +1,7 @@
 import { buildPublicBillDto } from "@/lib/bill/http";
 import { getBillByRoom } from "@/lib/db/bill";
 import { getMyVote, getQuestionsByRoom } from "@/lib/db/vote";
+import { loadPublicTrip } from "@/lib/trip/http";
 import type { VoteAnswer } from "@/lib/validation/vote";
 import {
   dbErrorResponse,
@@ -78,6 +79,18 @@ export async function GET(
       room: toPublicRoomDto(roomCheck.room),
       questions,
       bill,
+    });
+  }
+
+  if (roomCheck.room.type === "trip") {
+    const tripRes = await loadPublicTrip(roomCheck.room.id);
+    if (!tripRes.ok) {
+      return dbErrorResponse(tripRes.reason);
+    }
+    return jsonResponse({
+      room: toPublicRoomDto(roomCheck.room),
+      questions,
+      trip: tripRes.trip,
     });
   }
 

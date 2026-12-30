@@ -24,6 +24,11 @@ export async function GET(
     return authCheck.response;
   }
 
+  // 旅行房間大家用同一頁，沒有房主頁
+  if (authCheck.room.type === "trip") {
+    return dbErrorResponse("not_found");
+  }
+
   const tokenCheck = readOptionalVoteTokenHash(request);
   if (!tokenCheck.ok) {
     return tokenCheck.response;

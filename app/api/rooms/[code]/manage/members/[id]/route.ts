@@ -42,6 +42,10 @@ export async function PATCH(
     return jsonResponse({ error: "invalid_input" }, 400);
   }
 
+  if (authCheck.room.type !== "bill") {
+    return dbErrorResponse("not_found");
+  }
+
   const { paid, amount } = parsed.data;
   const roomId = authCheck.room.id;
 

@@ -30,6 +30,7 @@ import { QuestionRevealCard, useWatchedQuestions } from "@/components/question-r
 import { List, ListRow, NamesRow } from "@/components/list";
 import { PageTitle } from "@/components/page-title";
 import { RadioDot } from "@/components/radio-dot";
+import { TripScreen } from "@/components/trip-screen";
 import { useToast } from "@/components/toast";
 import { isValidRoomCode, normalizeRoomCode } from "@/lib/rooms/code";
 import type { VoteAnswer } from "@/lib/validation/vote";
@@ -38,8 +39,8 @@ interface RoomScreenProps {
   code: string;
 }
 
-/** 分帳房間的畫面：選身分、認領品項、帳單。 */
-type BillView = "pick" | "claim" | "bill";
+/** 分帳和旅行房間的畫面：選身分、認領品項、帳單（旅行是花費）、旅行的結算。 */
+type BillView = "pick" | "claim" | "bill" | "settle";
 
 interface BillHistoryState {
   billView?: BillView;
@@ -124,8 +125,8 @@ export function RoomScreen({ code }: RoomScreenProps) {
       }
 
       pushRecentRoom(res.data.room.code);
-      if (res.data.room.type === "bill" && res.data.bill) {
-        const members = res.data.bill.members;
+      const members = (res.data.bill ?? res.data.trip)?.members;
+      if (members) {
         const storedId = readSelectedMember(res.data.room.code);
         const validStored =
           storedId && members.some((member) => member.id === storedId)
@@ -135,11 +136,12 @@ export function RoomScreen({ code }: RoomScreenProps) {
         if (!roleInitializedRef.current) {
           roleInitializedRef.current = true;
           setSelectedMemberId(validStored);
+          const keptView = readHistoryState().billView;
           setBillView(
             validStored === null
               ? "pick"
-              : readHistoryState().billView === "claim"
-                ? "claim"
+              : keptView === "claim" || keptView === "settle"
+                ? keptView
                 : "bill",
           );
         } else if (
@@ -200,6 +202,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
 
   const isRoomOpen =
     state.kind === "ready" && state.data.room.status === "open";
+  // 房主關閉之後，分帳還能勾「已收到」，畫面要繼續更新
   const isBillRoom =
     state.kind === "ready" && state.data.room.type === "bill";
 
@@ -283,6 +286,11 @@ export function RoomScreen({ code }: RoomScreenProps) {
   const handleEditClaims = () => {
     pushBillView("bill", "claim");
     setBillView("claim");
+  };
+
+  const handleOpenSettle = () => {
+    pushBillView("bill", "settle");
+    setBillView("settle");
   };
 
   const handleBackToPicker = () => {
@@ -418,7 +426,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
     );
   }
 
-  const { room, questions, bill } = state.data;
+  const { room, questions, bill, trip } = state.data;
   const closed = room.status === "closed";
   const multipleQuestions = questions.length > 1;
   const allRevealed =
@@ -430,7 +438,10 @@ export function RoomScreen({ code }: RoomScreenProps) {
       ? (bill.members.find((member) => member.id === selectedMemberId) ?? null)
       : null;
 
-  if (hasBill && bill && (billView === "pick" || !selectedMember)) {
+  const tripMember = trip?.members.find((member) => member.id === selectedMemberId) ?? null;
+  const people = (bill ?? trip)?.members;
+
+  if (people && (billView === "pick" || !(selectedMember ?? tripMember))) {
     return (
       <div className="relative flex flex-1 flex-col page-enter">
         <EggCat kind="peek" />
@@ -446,7 +457,7 @@ export function RoomScreen({ code }: RoomScreenProps) {
           </Banner>
         ) : null}
 
-        {bill.members.length === 0 ? (
+        {people.length === 0 ? (
           <EmptyState title="沒有名單" />
         ) : (
           <List
@@ -457,24 +468,39 @@ export function RoomScreen({ code }: RoomScreenProps) {
             label="選擇身分"
             trail
           >
-            {bill.members.map((member) => {
-              const isSelected = selectedMemberId === member.id;
+            {people.map(({ id, name }) => {
+              const isSelected = selectedMemberId === id;
+              const payer = bill?.members.find((member) => member.id === id);
               return (
                 <ListRow
-                  key={member.id}
-                  name={member.name}
-                  tag={member.isPayer ? "付款" : member.paidAt ? "已收到" : undefined}
-                  tagTone={member.isPayer ? "faint" : "ok"}
+                  key={id}
+                  name={name}
+                  tag={payer?.isPayer ? "付款" : payer?.paidAt ? "已收到" : undefined}
+                  tagTone={payer?.isPayer ? "faint" : "ok"}
                   trail={<RadioDot checked={isSelected} />}
                   role="radio"
                   checked={isSelected}
-                  onClick={() => handleSelectMember(member.id)}
+                  onClick={() => handleSelectMember(id)}
                 />
               );
             })}
           </List>
         )}
       </div>
+    );
+  }
+
+  if (trip && tripMember) {
+    return (
+      <TripScreen
+        room={room}
+        trip={trip}
+        member={tripMember}
+        settling={billView === "settle"}
+        onOpenSettle={handleOpenSettle}
+        onBack={handleBackToPicker}
+        onRefresh={handleRefresh}
+      />
     );
   }
 

@@ -20,7 +20,9 @@
 | `404` | `not_found` | 房間不存在、題目不存在，或題目不屬於該房間 |
 | `409` | `already_voted` | 同一題已投過，不能改答案或重複投票 |
 | `409` | `revealed` | 題目已揭曉，不能投票 |
-| `409` | `room_closed` | 房間已關閉，不能投票、認領品項或揭曉未揭曉題目 |
+| `409` | `room_closed` | 房間已關閉，不能投票、認領品項、改花費或揭曉未揭曉題目 |
+| `404` | `item_not_found` | 旅行房間的花費不存在，或不屬於該房間 |
+| `409` | `too_many_items` | 旅行房間的花費筆數已達上限 |
 | `409` | `full` | 此題投票人數已達上限 |
 | `409` | `not_enough` | 票數少於 3 票，不能揭曉 |
 | `409` | `claim_locked` | 認領會動到已收到款項的人的金額 |
@@ -31,13 +33,14 @@
 | `409` | `gone` | 編輯送來的成員、品項或題目不在這間房 |
 | `409` | `conflict` | 打開編輯之後別台裝置存過，要重新讀取再改。或存的時候帳單一直在變，再試一次 |
 | `429` | `too_many_rooms` | 同一個網路這小時建太多房間 |
+| `429` | `too_many_changes` | 同一個網路這小時新增太多旅行花費 |
 | `500` | `internal_error` | 未預期的伺服器或資料庫錯誤 |
 
 ## 端點
 
 ### `POST /api/rooms`
 
-建立分帳房間（`bill`）或匿名投票房間（`signal`）。寫入多張表透過資料庫函式 `public.create_room` 在單一交易內完成。
+建立分帳房間（`bill`）、匿名投票房間（`signal`）或旅行房間（`trip`）。寫入多張表透過資料庫函式 `public.create_room` 在單一交易內完成，旅行房間用 `public.create_trip_room`。
 
 - 回傳房主金鑰 `ownerKey`，**只在建房當下回傳一次**；資料庫僅存 SHA-256 雜湊。
 - 上限：成員 2 到 200 人（匿名投票與有題目的分帳房至少 3 人）、品項最多 100 筆、品項數乘以人數最多 1000、題目最多 20 題。
@@ -79,6 +82,16 @@ Request Body 範例（`signal`）：
     { "templateId": "20000000-0000-0000-0000-000000000001" },
     { "text": "要續攤嗎", "requiredVotes": 4 }
   ]
+}
+```
+
+Request Body 範例（`trip`，只有名稱和名單，不接受其他欄位）：
+
+```json
+{
+  "type": "trip",
+  "name": "花蓮三天兩夜",
+  "members": [{ "name": "阿義" }, { "name": "小華" }]
 }
 ```
 
@@ -124,7 +137,7 @@ Request Body 範例（`signal`）：
 
 ### `GET /api/rooms/[code]`
 
-讀取房間狀態、題目清單與自己的答案。房間類型為 `bill` 時會額外回傳 `bill` 帳單欄位（`signal` 房間不含 `bill`）。
+讀取房間狀態、題目清單與自己的答案。房間類型為 `bill` 時會額外回傳 `bill` 帳單欄位，`trip` 時額外回傳 `trip`，`signal` 都沒有。
 
 - 選填 Header：`x-vote-token`（未帶時 `myAnswer` 一律為 `null`；有帶但格式錯誤回 `400`）
 - 成功回應（`200`）：
@@ -186,6 +199,36 @@ Request Body 範例（`signal`）：
 }
 ```
 
+- `room.type` 為 `"trip"` 時額外包含 `trip`。`share` 是整數元，全部人加起來等於 `total`。`balance` 是 `paid - share`，正的代表別人要給他。`shares` 是實際份額，最多兩位小數。`editorMemberId` 是最後編輯的人，`revision` 是這筆的版本，每改一次加 1：
+
+```json
+{
+  "trip": {
+    "members": [
+      { "id": "30000000-0000-0000-0000-000000000001", "name": "阿義", "paid": 1500, "share": 750, "balance": 750 },
+      { "id": "30000000-0000-0000-0000-000000000002", "name": "小華", "paid": 0, "share": 750, "balance": -750 }
+    ],
+    "items": [
+      {
+        "id": "40000000-0000-0000-0000-000000000001",
+        "name": "火車票",
+        "price": 1500,
+        "payerMemberId": "30000000-0000-0000-0000-000000000001",
+        "editorMemberId": "30000000-0000-0000-0000-000000000002",
+        "revision": 1,
+        "splitMode": "equal",
+        "shares": { "30000000-0000-0000-0000-000000000001": 750, "30000000-0000-0000-0000-000000000002": 750 },
+        "weights": { "30000000-0000-0000-0000-000000000001": 1, "30000000-0000-0000-0000-000000000002": 1 }
+      }
+    ],
+    "total": 1500,
+    "transfers": [
+      { "fromMemberId": "30000000-0000-0000-0000-000000000002", "toMemberId": "30000000-0000-0000-0000-000000000001", "amount": 750 }
+    ]
+  }
+}
+```
+
 - 雙盲約束：不包含 `ownerKeyHash`、`expectedTotal`、`requiredVotes`、`turnout`、`yes`/`no` 人數或投票時間。`voting` 狀態不含 `outcome` 與 `closingText`。
 - 房間已關閉時仍回 `200`，`room.status` 為 `"closed"`。
 
@@ -209,6 +252,47 @@ Request Body 範例（`signal`）：
 - 只有實際改變的品項會檢查 `claim_locked`：成員自己已收到款項，或這次改動會讓已收到款項的人金額改變。付款人不算在內。
 - 成功回應（`200`）：`{ "status": "ok" }`
 - 常見錯誤：`400`（`invalid_input`，含品項不屬於這間房或不能認領）、`403`、`404`（成員不屬於這間房）、`409`（`room_closed`、`claim_locked`）
+
+### `POST /api/rooms/[code]/items`
+
+旅行房間新增一筆花費。拿到連結的人都能用，不用房主金鑰。
+
+- Body：
+
+```json
+{
+  "name": "晚餐",
+  "price": 1200,
+  "payerId": "30000000-0000-0000-0000-000000000001",
+  "editorId": "30000000-0000-0000-0000-000000000002",
+  "splitMode": "equal",
+  "weights": { "30000000-0000-0000-0000-000000000001": 1, "30000000-0000-0000-0000-000000000002": 1 }
+}
+```
+
+- `price` 是 0 到 100000 的整數。`weights` 要列出全部的人，不用分的填 0，至少一個人大於 0。`splitMode` 是 `equal` 時份數只能是 0 或 1，`ratio` 時是 0 到 99。
+- `editorId` 是記這筆的人。網站沒有登入，不檢查是不是本人。
+- 每新增一筆，扣建房額度 1 加人數筆。5 人的房間一小時大約能新增 830 筆。筆數已滿或內容不合規定的不扣。
+- 成功回應（`201`）：`{ "id": "<花費 id>" }`
+- 只接受從本站頁面送出的請求，別的網站代送回 `403`（`forbidden`）。
+- 常見錯誤：`400`、`403`、`404`（不是旅行房間也回 `not_found`）、`409`（`room_closed`、`too_many_items`）、`429`（`too_many_changes`）
+
+### `PUT /api/rooms/[code]/items/[id]?revision=1`
+
+把一筆花費整筆換成送來的內容。
+
+- Body：和新增一樣。
+- 網址要帶 `revision`，是打開這筆時的版本。
+- 版本和現在不同代表有人先改過，不寫入，回 `409`（`conflict`）。
+- 成功回應（`200`）：`{ "id": "<花費 id>" }`
+- 常見錯誤：`400`、`403`、`404`（`item_not_found`，不是旅行房間時回 `not_found`）、`409`（`conflict`、`room_closed`）
+
+### `DELETE /api/rooms/[code]/items/[id]?revision=1`
+
+刪除一筆花費，刪掉就救不回來。網址要帶 `revision`，規則和修改一樣。
+
+- 成功回應（`200`）：`{ "id": "<花費 id>" }`
+- 常見錯誤：`400`、`403`、`404`（`item_not_found`，不是旅行房間時回 `not_found`）、`409`（`conflict`、`room_closed`）
 
 ### `GET /api/rooms/[code]/manage`
 
@@ -248,6 +332,7 @@ Request Body 範例（`signal`）：
 
 - 雙盲約束：不包含 `expectedTotal`、`requiredVotes`、`yes`/`no` 人數或他人的答案。揭曉後的題目不含 `turnout`。
 - 房間類型為 `"bill"` 時額外回傳與 `GET /api/rooms/[code]` 相同結構的 `bill` 欄位（含每人負擔金額、付款人標記 `isPayer` 與已收款時間 `paidAt`）。`"signal"` 房間不含 `bill`。
+- 旅行房間沒有房主頁，回 `404`。
 - 常見錯誤：`400`、`403`、`404`
 
 ### `POST /api/rooms/[code]/manage/questions/[id]/reveal`
@@ -283,11 +368,12 @@ Request Body 範例（`signal`）：
 }
 ```
 
+- 旅行房間沒有關閉，回 `404`。
 - 常見錯誤：`403`、`404`
 
 ### `GET /api/rooms/[code]/manage/edit`
 
-房主編輯房間需要的內容。
+房主編輯房間需要的內容。旅行房間不能編輯，`GET` 和 `PUT` 都回 `404`。
 
 - 必填 Header：`x-owner-key`
 - 成功回應（`200`）：
@@ -338,7 +424,7 @@ Request Body 範例（`signal`）：
 
 ### `PATCH /api/rooms/[code]/manage/members/[id]`
 
-房主勾選或取消某位成員已收到款項。
+房主勾選或取消某位成員已收到款項。只有分帳房間有，其他房間回 `404`。
 
 - 必填 Header：`x-owner-key`
 - Body：`{ "paid": boolean, "amount": 120 }`。`amount` 選填，是房主勾選時看到的金額。勾選時金額已經不同，就不勾並回 `409`（`amount_changed`）。別台裝置已經勾好的不會被取消。

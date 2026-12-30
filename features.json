@@ -119,6 +119,13 @@
     {"id":"N01","category":"導覽","priority":"must","description":"建房每個步驟都有上一頁，回去後已填的資料還在","steps":["在第三步按上一頁","回到第二步","資料還在"],"test":"manual","passes":true},
     {"id":"N02","category":"導覽","priority":"must","description":"付錢的人的帳單頁有上一頁，可以回到選身分重選","steps":["在帳單頁按上一頁","回到選身分","重選後金額更新"],"test":"manual","passes":true},
     {"id":"N03","category":"導覽","priority":"must","description":"手機的返回鍵和畫面上的上一頁行為一致","steps":["按手機返回鍵","回到上一個步驟，不會離開網站"],"test":"manual","passes":true},
+    {"id":"T01","category":"旅行","priority":"should","description":"建立旅行房間只填名稱和名單，名單至少 2 人、名字不重複。還沒放在建立房間頁","steps":["打開 /new?step=trip","沒填就按儲存，看到提示","填好儲存，看到分享畫面，沒有房主連結"],"test":"auto","passes":false},
+    {"id":"T02","category":"旅行","priority":"should","description":"拿到連結的人都能新增、編輯、刪除花費，每筆各自選付款人和誰要分，新增時預設自己付、全部的人平分","steps":["兩支手機各選一個人","各新增一筆","改對方記的那一筆","花費視窗寫最後編輯是誰"],"test":"auto","passes":false},
+    {"id":"T03","category":"旅行","priority":"should","description":"其他人的畫面會自動更新花費和結算","steps":["兩支手機開著同一間","一支新增花費","另一支自己更新"],"test":"auto","passes":false},
+    {"id":"T04","category":"旅行","priority":"should","description":"旅行每個人的負擔都是整數元，加起來等於總額，照結算付完每個人都結清","steps":["100 元三人平分","負擔是 34、33、33"],"test":"auto","passes":false},
+    {"id":"T05","category":"旅行","priority":"should","description":"兩個人同時改或刪同一筆花費，後存的不寫入，換成最新的內容","steps":["兩支手機打開同一筆","一支改價格後儲存","另一支儲存，看到提示和最新的價格"],"test":"auto","passes":false},
+    {"id":"T06","category":"旅行","priority":"should","description":"刪除花費要再確認一次，取消會回到花費視窗，改到一半的還在","steps":["點花費，改價格","按刪除，看到刪除花費確認","按取消，價格還是改過的","再按刪除並確認，花費不見了"],"test":"auto","passes":false},
+    {"id":"T07","category":"旅行","priority":"should","description":"花費頁最上面只有自己的結算，點結算看全部的人誰付給誰","steps":["選身分","最上面沒有別人之間的付款","點結算，自己的排第一","按上一頁回到花費"],"test":"auto","passes":false},
     {"id":"U05","category":"介面","priority":"must","description":"清單的名稱靠左、金額靠右都在同一條線，一列的中心在同一條水平線","steps":["打開建房每一步、房主頁、朋友頁","量每一欄的位置"],"test":"auto","passes":true}
   ]
 }

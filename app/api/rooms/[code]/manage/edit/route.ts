@@ -29,6 +29,10 @@ export async function GET(request: Request, { params }: RouteContext) {
     return authCheck.response;
   }
   const { room } = authCheck;
+  // 旅行房間的花費在房間頁直接改，沒有編輯頁
+  if (room.type === "trip") {
+    return dbErrorResponse("not_found");
+  }
 
   // 版本要在讀內容之前拿，讀到一半有人存過，儲存時才會被擋下
   const versionRes = await getRoomEditVersion(room.id);
@@ -104,6 +108,9 @@ export async function PUT(request: Request, { params }: RouteContext) {
     return authCheck.response;
   }
   const { room } = authCheck;
+  if (room.type === "trip") {
+    return dbErrorResponse("not_found");
+  }
 
   const parsed = editRoomBodySchema.safeParse(body);
   if (!parsed.success || parsed.data.type !== room.type) {

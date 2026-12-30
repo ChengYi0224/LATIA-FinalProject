@@ -1,35 +1,30 @@
-import { createRoom, takeRoomQuota } from "@/lib/db/bill";
+import { createRoom, takeRoomQuota, type CreateRoomInput } from "@/lib/db/bill";
+import { createTripRoom } from "@/lib/db/trip";
 import { generateOwnerKey, generateRoomCode } from "@/lib/rooms/generate";
 import { countRoomRows, hashClientNetwork } from "@/lib/rooms/quota";
-import { createRoomBodySchema } from "@/lib/validation/room";
-import { hashOwnerKey } from "@/lib/vote/crypto";
+import { createRoomBodySchema, type CreateRoomBody } from "@/lib/validation/room";
+import { hashOwnerKey, type Sha256Hex } from "@/lib/vote/crypto";
 import { dbErrorResponse, isForeignWrite, jsonResponse } from "@/lib/vote/http";
 
 const MAX_CODE_ATTEMPTS = 5;
 
-export async function POST(request: Request) {
-  // 別的網站代送會用掉訪客自己的建房額度
-  if (isForeignWrite(request)) {
-    return dbErrorResponse("forbidden");
+/** 建這個房間要扣的額度，和拿到代碼後怎麼存。 */
+function prepareRoom(data: CreateRoomBody, ownerKeyHash: Sha256Hex) {
+  if (data.type === "trip") {
+    // 只寫入名單，花費之後每加一筆再各自扣額度
+    return {
+      rows: countRoomRows({ members: data.members, items: [], questions: [] }),
+      save: (code: string) =>
+        createTripRoom({
+          code,
+          name: data.name,
+          ownerKeyHash,
+          memberNames: data.members.map((member) => member.name),
+        }),
+    };
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ error: "invalid_input" }, 400);
-  }
-
-  const parsed = createRoomBodySchema.safeParse(body);
-  if (!parsed.success) {
-    return jsonResponse({ error: "invalid_input" }, 400);
-  }
-
-  const data = parsed.data;
-  const ownerKey = generateOwnerKey();
-  const ownerKeyHash = hashOwnerKey(ownerKey);
-
-  const baseInput =
+  const input: Omit<CreateRoomInput, "code"> =
     data.type === "signal"
       ? {
           name: data.name,
@@ -61,18 +56,43 @@ export async function POST(request: Request) {
           questions: data.questions,
         };
 
+  return {
+    rows: countRoomRows(input),
+    save: (code: string) => createRoom({ ...input, code }),
+  };
+}
+
+export async function POST(request: Request) {
+  // 別的網站代送會用掉訪客自己的建房額度
+  if (isForeignWrite(request)) {
+    return dbErrorResponse("forbidden");
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "invalid_input" }, 400);
+  }
+
+  const parsed = createRoomBodySchema.safeParse(body);
+  if (!parsed.success) {
+    return jsonResponse({ error: "invalid_input" }, 400);
+  }
+
+  const data = parsed.data;
+  const ownerKey = generateOwnerKey();
+  const ownerKeyHash = hashOwnerKey(ownerKey);
+  const { rows, save } = prepareRoom(data, ownerKeyHash);
+
   const clientHash = hashClientNetwork(request);
-  if (clientHash && !(await takeRoomQuota(clientHash, countRoomRows(baseInput)))) {
+  if (clientHash && !(await takeRoomQuota(clientHash, rows))) {
     return jsonResponse({ error: "too_many_rooms" }, 429);
   }
 
   for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt += 1) {
     const code = generateRoomCode();
-    const res = await createRoom({
-      ...baseInput,
-      code,
-    });
-
+    const res = await save(code);
     if (res.ok) {
       return jsonResponse(
         {

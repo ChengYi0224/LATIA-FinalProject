@@ -26,7 +26,7 @@ export function mapPgErrorCode(code: string | undefined): DbMutationFailure {
   }
 }
 
-/** 將投票、揭曉、認領與編輯資料庫函式回傳的狀態字串轉為內部失敗原因。 */
+/** 將投票、揭曉、認領、編輯與旅行花費資料庫函式回傳的狀態字串轉為內部失敗原因。 */
 export function mapDbResultString(
   result: string,
 ): Exclude<
@@ -46,6 +46,8 @@ export function mapDbResultString(
     case "question_locked":
     case "gone":
     case "stale":
+    case "item_not_found":
+    case "too_many_items":
       return result;
     default:
       return "internal_error";
@@ -67,6 +69,10 @@ export function mapDbFailureToHttp(reason: DbMutationFailure): HttpErrorDescript
       return { status: 409, error: "full" };
     case "not_enough":
       return { status: 409, error: "not_enough" };
+    case "item_not_found":
+      return { status: 404, error: "item_not_found" };
+    case "too_many_items":
+      return { status: 409, error: "too_many_items" };
     case "claim_locked":
       return { status: 409, error: "claim_locked" };
     case "amount_changed":

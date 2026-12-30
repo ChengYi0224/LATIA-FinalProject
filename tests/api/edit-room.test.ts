@@ -154,6 +154,13 @@ describe("GET /api/rooms/[code]/manage/edit", () => {
     expect((await get("wrong-key")).status).toBe(403);
   });
 
+  it("旅行房間沒有編輯頁，讀和存都擋下", async () => {
+    mocks.room = { ...mocks.room, type: "trip" };
+    expect((await get(OWNER_KEY)).status).toBe(404);
+    expect((await put(makeBody())).status).toBe(404);
+    expect(mocks.updateRoom).not.toHaveBeenCalled();
+  });
+
   it("回傳題目的門檻，有人投過的標成不能改，不回傳票數", async () => {
     mocks.turnout = { [Q2]: 1 };
     const { status, json } = await get(OWNER_KEY);

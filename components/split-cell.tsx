@@ -14,6 +14,8 @@ interface SplitCellProps {
   count: number | "mixed";
   /** 平分用勾選框，其他用「− 1 ＋」。 */
   counted: boolean;
+  /** 沒有分到的人整列變淡。 */
+  dim?: boolean;
   onChange: (count: number) => void;
 }
 
@@ -25,6 +27,7 @@ export function SplitCell({
   ariaLabel,
   count,
   counted,
+  dim = false,
   onChange,
 }: SplitCellProps) {
   return (
@@ -32,6 +35,7 @@ export function SplitCell({
       name={label}
       tag={tag}
       values={[amount]}
+      dim={dim}
       actions={
         counted ? (
           <Stepper

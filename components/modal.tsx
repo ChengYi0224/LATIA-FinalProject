@@ -59,6 +59,8 @@ interface ModalProps {
   /** 確認才執行的視窗。按鈕會避開剛才按的那顆，連按兩下才不會直接確認。 */
   confirm?: boolean;
   title: string;
+  /** 內容本身已經看得出是什麼時不顯示標題，只唸給讀螢幕軟體。 */
+  hideTitle?: boolean;
   onClose: () => void;
   children?: ReactNode;
   actions?: ReactNode;
@@ -73,6 +75,7 @@ export function Modal({
   open,
   confirm = false,
   title,
+  hideTitle = false,
   onClose,
   children,
   actions,
@@ -142,11 +145,17 @@ export function Modal({
         {ornament}
         <h3
           id={titleId}
-          className="text-[20px] font-semibold leading-[1.3] text-[var(--text)]"
+          className={
+            hideTitle
+              ? "sr-only"
+              : "text-[20px] font-semibold leading-[1.3] text-[var(--text)]"
+          }
         >
           {title}
         </h3>
-        {children ? <div className="mt-3 text-[15px] text-[var(--muted)]">{children}</div> : null}
+        {children ? (
+          <div className={`${hideTitle ? "" : "mt-3"} text-[15px] text-[var(--muted)]`}>{children}</div>
+        ) : null}
         {actions ? <div ref={actionsRef} className="mt-6 flex gap-2.5">{actions}</div> : null}
       </div>
     </div>,

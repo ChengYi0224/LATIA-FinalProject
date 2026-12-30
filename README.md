@@ -173,6 +173,7 @@ $env:BASE_URL="http://127.0.0.1:3000"; npm run test:e2e
 app/              頁面與 API 路由
 components/       共用介面元件與前端工具
 lib/bill/         分帳計算與收據匯入
+lib/trip/         旅行房間的計算與結算
 lib/vote/         投票與雙盲處理
 lib/db/           資料層，程式裡唯一碰資料庫的地方
 lib/validation/   前後端共用的資料驗證規則
