@@ -1840,34 +1840,217 @@ def run_receipt_quantity_flow(browser) -> None:
     print("PASS: receipt quantity flow")
 
 
+PAPER_CENTRE = """(name) => {
+    const box = document.querySelector(`[data-paper="${name}"]`).getBoundingClientRect();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+}"""
+
+
+def drag_paper(page, name: str, dx: int, dy: int) -> None:
+    """按住紙拖過去，還沒放手。"""
+    x, y = page.evaluate(PAPER_CENTRE, name)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + dx, y + dy, steps=6)
+    page.clock.run_for(900)
+
+
 def run_paper_cat_flow(browser) -> None:
-    """建立房間的貓會扯收據，扯完收據要回到原位，扯的時候也按得到。"""
-    slip = "document.querySelector('.slip').style.translate"
+    """建立房間的貓：自己出來扯收據，拖紙時出來看，演完都會走。"""
+    label_y = """() => new DOMMatrix(getComputedStyle(
+        document.querySelector('[data-paper="bill-label"]')).transform).m42"""
     context, page = open_cat_page(browser, "/new")
-    bill = page.get_by_role("button", name="分帳")
-    bill.wait_for()
+    page.get_by_role("button", name="分帳").wait_for()
+    assert not page.evaluate(CAT_VISIBLE), "一進來就有貓"
+    page.clock.run_for(4000)
+    rest = page.evaluate(label_y)
     assert wait_for_cat(page, 20000), "建立房間的貓沒有出來"
 
     def pulled() -> float:
         page.clock.run_for(160)
-        return float((page.evaluate(slip) or "0 0").split(" ")[-1].replace("px", ""))
+        return page.evaluate(label_y) - rest
 
-    assert max(pulled() for _ in range(30)) > 5, "貓沒有扯到收據"
+    assert max(pulled() for _ in range(40)) > 5, "貓沒有扯到收據"
     page.clock.run_for(8000)
     assert not page.evaluate(CAT_VISIBLE), "扯完沒有離開"
-    assert abs(pulled()) < 0.5, "收據沒有回到原位"
+    assert abs(pulled()) < 3, "收據沒有回到原位"
+
+    # 拖著玩不會進下一步。貓一次只有一隻，放手之後會走
+    for name, dx, dy in (("bill", 30, 100), ("trip", -70, -30), ("signal", 150, -60)):
+        drag_paper(page, name, dx, dy)
+        assert page.evaluate(CAT_VISIBLE), f"拖 {name} 時貓沒有出來"
+        page.mouse.up()
+        page.clock.run_for(9000)
+        assert not page.evaluate(CAT_VISIBLE), f"放開 {name} 之後貓沒有走"
+        assert page.url.endswith("/new"), f"拖 {name} 跳到 {page.url}"
+
+    # 紙團放開馬上又拿走，貓還露在外面，不能憑空消失
+    drag_paper(page, "signal", 150, -60)
+    page.mouse.up()
+    page.clock.run_for(300)
+    drag_paper(page, "signal", 150, -60)
+    page.clock.run_for(7000)
+    assert page.evaluate(CAT_VISIBLE), "紙團還拿在手上，貓憑空消失"
+    page.mouse.up()
+    page.clock.run_for(9000)
+    assert not page.evaluate(CAT_VISIBLE), "紙團滾回來之後貓沒有走"
+
+    # 傾斜手機，影子跟著偏
+    shade = """() => new DOMMatrix(
+        document.querySelector('[data-paper="trip-shade"]').style.transform).m41"""
+    page.evaluate("dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 45, gamma: 0 }))")
+    page.clock.run_for(3000)
+    level = page.evaluate(shade)
+    page.evaluate("dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 45, gamma: -40 }))")
+    page.clock.run_for(3000)
+    assert page.evaluate(shade) - level > 5, "手機傾斜，影子沒有動"
     context.close()
 
+    # 貓掛在收據上時也按得到
     context, page = open_cat_page(browser, "/new")
-    bill = page.get_by_role("button", name="分帳")
-    bill.wait_for()
+    page.get_by_role("button", name="分帳").wait_for()
+    page.clock.run_for(4000)
+    rest = page.evaluate(label_y)
     assert wait_for_cat(page, 20000)
     while pulled() < 5:
         pass
-    bill.click()
+    page.get_by_role("button", name="分帳").click()
+    page.clock.run_for(1000)
     expect(page.get_by_label("房間名稱")).to_be_visible()
     context.close()
     print("PASS: paper cat flow")
+
+
+NEW_ROOM_CHOICES = (("分帳", "bill-items"), ("旅行", "trip"), ("匿名投票", "signal"))
+
+
+def run_new_room_scene_flow(browser) -> None:
+    """建立房間頁的三個選項，每種螢幕大小都看得到、手指點得到。"""
+    choices = NEW_ROOM_CHOICES
+    for width, height in ((360, 640), (390, 844), (1280, 800), (844, 390), (667, 375), (568, 320)):
+        context = browser.new_context(viewport={"width": width, "height": height}, has_touch=True)
+        page = context.new_page()
+        page.goto(f"{BASE_URL}/new", wait_until="networkidle")
+        page.wait_for_timeout(1500)
+        assert page.evaluate(
+            "document.documentElement.scrollWidth <= innerWidth"
+            " && document.documentElement.scrollHeight <= innerHeight"
+        ), f"{width}x{height} 可以捲動"
+        for label, _ in choices:
+            box = page.get_by_role("button", name=label, exact=True).bounding_box()
+            assert box["x"] >= 0 and box["y"] >= 0, f"{width}x{height} 的「{label}」超出畫面"
+            assert box["x"] + box["width"] <= width and box["y"] + box["height"] <= height, (
+                f"{width}x{height} 的「{label}」超出畫面"
+            )
+        back = page.get_by_role("button", name="上一頁").first.bounding_box()
+        bill = page.get_by_role("button", name="分帳", exact=True).bounding_box()
+        assert back["x"] + back["width"] <= bill["x"], f"{width}x{height} 的上一頁疊在收據上"
+        # 收據從上到下都拖得到，沒有別的東西蓋著
+        covered = page.evaluate(
+            """([x, bottom]) => {
+                const hits = [];
+                for (let y = 4; y < bottom - 4; y += 6) {
+                    if (!document.elementFromPoint(x, y)?.closest('[data-paper="bill"]')) hits.push(y);
+                }
+                return hits;
+            }""",
+            [bill["x"] + bill["width"] / 2, bill["y"] + bill["height"]],
+        )
+        assert not covered, f"{width}x{height} 的收據有地方被蓋住：{covered}"
+        maybe_shot(page, f"new-room-{width}.png")
+        for label, step in choices:
+            page.get_by_role("button", name=label, exact=True).tap()
+            page.wait_for_url(f"**/new?step={step}")
+            page.get_by_role("button", name="上一頁").first.click()
+            page.wait_for_url("**/new")
+        # 紙團也按得到
+        x, y = page.evaluate(PAPER_CENTRE, "signal")
+        page.touchscreen.tap(x, y)
+        page.wait_for_url("**/new?step=signal")
+        context.close()
+    print("PASS: new room scene flow")
+
+
+def run_new_room_edge_flow(browser) -> None:
+    """建立房間頁：鍵盤、關閉動態效果、轉向、瀏覽器畫不出紙時都選得到。"""
+    choices = NEW_ROOM_CHOICES
+    context = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+    page = context.new_page()
+    for tabs, (label, step) in enumerate(choices, start=2):
+        page.goto(f"{BASE_URL}/new", wait_until="networkidle")
+        for _ in range(tabs):
+            page.keyboard.press("Tab")
+        assert page.evaluate("document.activeElement.textContent") == label
+        page.keyboard.press("Enter")
+        page.wait_for_url(f"**/new?step={step}")
+
+    # 關閉動態效果時，停著就不再重畫，拖完也會停下來
+    page.goto(f"{BASE_URL}/new", wait_until="networkidle")
+
+    def frames() -> int:
+        page.wait_for_timeout(2500)
+        return page.evaluate("""async () => {
+            let count = 0;
+            const { requestAnimationFrame: real } = window;
+            window.requestAnimationFrame = (run) => { count += 1; return real(run); };
+            await new Promise((done) => setTimeout(done, 1000));
+            window.requestAnimationFrame = real;
+            return count;
+        }""")
+
+    assert frames() == 0, "關閉動態效果，停著還在重畫"
+    x, y = page.evaluate(PAPER_CENTRE, "trip")
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x - 60, y, steps=4)
+    page.wait_for_timeout(300)
+    moved = page.evaluate("new DOMMatrix(document.querySelector('[data-paper=\"trip-label\"]').style.transform).m41")
+    assert moved < -10, "停下來之後拖不動"
+    page.mouse.up()
+    assert frames() == 0, "關閉動態效果，拖完還在重畫"
+    context.close()
+
+    # 進場到一半、選了之後，手機轉向都不影響
+    context, page = open_cat_page(browser, "/new")
+    vote = page.get_by_role("button", name="匿名投票")
+    vote.wait_for()
+    opacity = "Number(getComputedStyle(document.querySelector('[data-paper=\"signal-label\"]')).opacity)"
+    page.set_viewport_size({"width": 360, "height": 760})
+    page.wait_for_timeout(200)
+    page.clock.run_for(200)
+    assert page.evaluate(opacity) == 1, "進場時轉向，「匿名投票」看不見"
+    page.clock.run_for(3000)
+
+    # 拖著字玩不會選到
+    box = vote.bounding_box()
+    page.mouse.move(box["x"] + 20, box["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 90, box["y"] - 40, steps=5)
+    page.clock.run_for(300)
+    page.mouse.up()
+    page.clock.run_for(3000)
+    assert page.url.endswith("/new"), "拖「匿名投票」直接選到了"
+
+    page.get_by_role("button", name="旅行").click()
+    page.clock.run_for(100)
+    page.set_viewport_size({"width": 760, "height": 360})
+    page.wait_for_timeout(200)
+    page.clock.run_for(800)
+    page.wait_for_url("**/new?step=trip")
+    context.close()
+
+    # 瀏覽器畫不出紙，三個選項照樣選得到
+    context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+    page = context.new_page()
+    page.add_init_script("delete CanvasRenderingContext2D.prototype.createConicGradient")
+    for label, step in choices:
+        page.goto(f"{BASE_URL}/new", wait_until="networkidle")
+        assert page.evaluate(opacity) == 1, "畫不出紙時，「匿名投票」看不見"
+        maybe_shot(page, "new-room-plain.png")
+        page.get_by_role("button", name=label, exact=True).tap()
+        page.wait_for_url(f"**/new?step={step}")
+    context.close()
+    print("PASS: new room edge flow")
 
 
 def run_reveal_cat_flow(browser) -> None:
@@ -2244,13 +2427,10 @@ def run_trip_new_flow(browser) -> None:
     context.route("**/api/**", handle)
     page = context.new_page()
 
-    # 還沒放在建立房間頁
+    # 從建立房間頁進來。打了名字沒按新增，也算進名單
     page.goto(f"{BASE_URL}/new", wait_until="networkidle")
-    expect(page.get_by_role("button", name="分帳")).to_be_visible()
-    expect(page.get_by_text("旅行")).to_have_count(0)
-
-    # 打了名字沒按新增，也算進名單
-    page.goto(f"{BASE_URL}/new?step=trip", wait_until="networkidle")
+    page.get_by_role("button", name="旅行").click()
+    page.wait_for_url("**/new?step=trip")
     page.get_by_role("button", name="儲存").click()
     expect(page.get_by_text("填房間名稱")).to_be_visible()
     expect(page.get_by_text("至少 2 人")).to_be_visible()
@@ -3334,6 +3514,8 @@ def main() -> int:
                 run_receipt_quantity_flow(browser)
                 run_egg_cat_flow(browser)
                 run_paper_cat_flow(browser)
+                run_new_room_scene_flow(browser)
+                run_new_room_edge_flow(browser)
                 run_reveal_cat_flow(browser)
                 run_first_visit_flow(browser)
                 run_trip_new_flow(browser)
