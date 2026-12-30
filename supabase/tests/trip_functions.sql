@@ -235,6 +235,101 @@ begin
     or pg_temp.del(v_room, v_item) ->> 'status' <> 'item_not_found'
   then raise exception 'FAIL 8: 刪除不對'; end if; n := n + 1;
 
+  -- 外幣花費：新增、讀取、改回台幣清空原幣和匯率、不合規定的擋下
+  declare
+    v_fx uuid;
+    v_fx_a uuid;
+    v_case record;
+  begin
+    v_fx := (public.create_trip_room('TRPFXX', '日本', h, array['阿義', '小華']) ->> 'id')::uuid;
+    select id into v_fx_a from public.members where room_id = v_fx and name = '阿義';
+    v_weights := pg_temp.fill(v_fx, jsonb_build_object(v_fx_a::text, 1));
+    v_res := public.save_trip_item(
+      v_fx, null, null, v_fx_a, '拉麵', 323, v_fx_a, 'equal', v_weights,
+      'JPY', 1500, 0.215
+    );
+    v_item := (v_res ->> 'id')::uuid;
+    if v_res ->> 'status' <> 'ok'
+      or not exists (
+        select 1 from public.items
+        where id = v_item and currency = 'JPY' and original_amount = 1500 and exchange_rate = 0.215 and price = 323
+      )
+      or not exists (
+        select 1 from jsonb_array_elements(public.get_trip(v_fx) -> 'items') as elem
+        where elem ->> 'id' = v_item::text
+          and elem ->> 'currency' = 'JPY'
+          and (elem ->> 'original_amount')::numeric = 1500
+          and (elem ->> 'exchange_rate')::numeric = 0.215
+      )
+    then raise exception 'FAIL 外幣a: 外幣新增或讀取不對 (%)', v_res; end if;
+
+    -- 改成台幣後原幣金額和匯率必須清成 null
+    select revision into v_cnt from public.items where id = v_item;
+    v_res := public.save_trip_item(
+      v_fx, v_item, v_cnt, v_fx_a, '拉麵', 323, v_fx_a, 'equal', v_weights,
+      'TWD', null, null
+    );
+    if v_res ->> 'status' <> 'ok'
+      or not exists (
+        select 1 from public.items
+        where id = v_item and currency = 'TWD' and original_amount is null and exchange_rate is null
+      )
+      or not exists (
+        select 1 from jsonb_array_elements(public.get_trip(v_fx) -> 'items') as elem
+        where elem ->> 'id' = v_item::text
+          and elem ->> 'currency' = 'TWD'
+          and jsonb_typeof(elem -> 'original_amount') = 'null'
+          and jsonb_typeof(elem -> 'exchange_rate') = 'null'
+      )
+    then raise exception 'FAIL 外幣b: 改回台幣沒有清空原幣欄位'; end if;
+
+    -- 舊的 9 參數版本已經移除，只剩 12 參數版本
+    if (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'save_trip_item') <> 1 then
+      raise exception 'FAIL 外幣c: save_trip_item overload 數量不對';
+    end if;
+
+    -- 不合規定的外幣組合都要回 check_violation
+    for v_case in
+      select * from (values
+        ('jpy'::text, 1000::numeric, 0.215::numeric),
+        ('JP', 1000, 0.215),
+        ('GBP', 100, 41.2),
+        ('SGD', 100, 24.5),
+        ('123', 1000, 0.215),
+        ('TWD', 1000, 1),
+        ('TWD', 1000, null),
+        ('TWD', null, 1),
+        ('JPY', null, 0.215),
+        ('JPY', 1000, null),
+        ('JPY', -1, 0.215),
+        ('JPY', 100000001, 0.215),
+        ('JPY', 'NaN'::numeric, 0.215),
+        ('JPY', 1000, 0),
+        ('JPY', 1000, -0.215),
+        ('JPY', 1000, 1001),
+        ('JPY', 1000, 'NaN'::numeric)
+      ) as t(cur, amt, rate)
+    loop
+      v_ok := false;
+      begin
+        perform public.save_trip_item(
+          v_fx, null, null, v_fx_a, '壞外幣', 1, v_fx_a, 'equal', v_weights,
+          v_case.cur, v_case.amt, v_case.rate
+        );
+      exception when check_violation then v_ok := true; end;
+      if not v_ok then raise exception 'FAIL 外幣d: % % % 應該被擋', v_case.cur, v_case.amt, v_case.rate; end if;
+    end loop;
+
+    -- 直接寫資料表也一樣擋下
+    v_ok := false;
+    begin
+      insert into public.items (room_id, name, price, currency, original_amount, exchange_rate)
+      values (v_fx, '漏匯率', 100, 'USD', 3, null);
+    exception when check_violation then v_ok := true; end;
+    if not v_ok then raise exception 'FAIL 外幣e: 直接寫入漏匯率應該被擋'; end if;
+  end;
+  n := n + 1;
+
   -- 9 關閉後不能新增、刪除或切換結算方式，整間房刪得掉
   v_item := (pg_temp.save(v_room, null, '晚餐', 90, v_a, 'equal', pg_temp.fill(v_room, jsonb_build_object(v_a::text, 1))) ->> 'id')::uuid;
   update public.rooms set status = 'closed', closed_at = now() where id = v_room;

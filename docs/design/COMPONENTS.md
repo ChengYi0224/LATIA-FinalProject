@@ -175,14 +175,14 @@
 | TripMembersScreen | [components/trip-members-screen.tsx](../../components/trip-members-screen.tsx) | 旅行房間的名單頁，可加人、改名、停用和重新啟用 |
 | TripItemsTable / TripMembersTable / TripTransfers / TripPaymentsTable / TripPair | [components/trip-view.tsx](../../components/trip-view.tsx) | 旅行的花費清單、名單（付款、負擔）、結算車票（自己要付的那張可展開收款帳號與付款按鈕，結算方式確認也用）和付款紀錄清單，以及停用排最後的 `sortTripMembers` |
 | TripSettlementMethodItems / TripSettlementMethodModal | [components/trip-settlement-method.tsx](../../components/trip-settlement-method.tsx) | 旅行結算頁「⋯」裡的「結算方式」和換之前的確認，只給開房的人 |
-| TripItemModal | [components/trip-item-modal.tsx](../../components/trip-item-modal.tsx) | 新增和編輯花費，整張是車票（`.ticket-sheet`），含刪除確認 |
+| TripItemModal | [components/trip-item-modal.tsx](../../components/trip-item-modal.tsx) | 新增和編輯花費，整張是車票（`.ticket-sheet`），含收起來的幣別和刪除確認 |
 | TripRecordModal / TripMemberRow / useTripRecord | [components/trip-record-modal.tsx](../../components/trip-record-modal.tsx) | 花費和付款視窗共用車票外框與刪除確認；TripMemberRow 和 useTripRecord 也用在收款帳號視窗 |
 | useTripMemberEdits / createSaveQueue | [components/client/use-trip-member-edits.ts](../../components/client/use-trip-member-edits.ts)、[components/client/save-queue.ts](../../components/client/save-queue.ts) | 旅行名單的改名和停用。同一個人連改好幾次時排隊存，房主頁勾「已收到」也用同一個排隊 |
 | useModalHistory | [components/client/use-modal-history.ts](../../components/client/use-modal-history.ts) | 打開視窗時多留一筆瀏覽器紀錄，手機返回鍵只關視窗。儲存中不關 |
 | TripPaymentModal | [components/trip-payment-modal.tsx](../../components/trip-payment-modal.tsx) | 新增和編輯付款紀錄，整張是車票（`.ticket-sheet`），含刪除確認 |
 | TripAccountModal | [components/trip-account-modal.tsx](../../components/trip-account-modal.tsx) | 旅行結算頁「⋯」裡的收款帳號。自動帶入上次用過的，還沒存進這間房時標題右邊標「未儲存」，房主可以換成別人代填；房間關閉後只能看和複製 |
 | TripAiLinkModal | [components/trip-ai-link-modal.tsx](../../components/trip-ai-link-modal.tsx) | 旅行花費頁「⋯」裡的 AI 連結，產生、複製、重新產生（含確認）和停用。開房的人可以停用其他人的 |
-| AmountInput | [components/amount-input.tsx](../../components/amount-input.tsx) | 金額輸入框，邊打邊加千分位逗號並維持游標位置，共用在旅行的花費與付款視窗 |
+| AmountInput | [components/amount-input.tsx](../../components/amount-input.tsx) | 金額輸入框，邊打邊加千分位逗號並維持游標位置，外幣加 `decimal` 可以打小數，共用在旅行的花費與付款視窗 |
 | TripRoomFlow | [components/trip-room-flow.tsx](../../components/trip-room-flow.tsx) | 建立旅行房間 |
 | PaidRow | [components/paid-row.tsx](../../components/paid-row.tsx) | 房主頁名單上勾誰付過錢的一列 |
 | RoomNameField | [components/room-name-field.tsx](../../components/room-name-field.tsx) | 房間名稱的欄位和錯誤文字，三種房間的建房和編輯共用 |

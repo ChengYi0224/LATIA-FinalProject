@@ -30,6 +30,7 @@ import {
   updateTripMemberBodySchema,
 } from "@/lib/validation/room";
 import { isValidUuid } from "@/lib/validation/vote";
+import { TRIP_CURRENCIES, type TripCurrency } from "@/lib/trip/currency";
 
 /** 寫入時沒收到資料庫回應，不知道有沒有成功。 */
 const UNSURE_MESSAGE = "沒收到結果，先用 get_trip 查有沒有存到，再決定要不要重送。";
@@ -70,7 +71,7 @@ function writeFailure(reason: Failure): ToolError {
   return reason === "internal_error" ? new ToolError(UNSURE_MESSAGE) : failure(reason);
 }
 
-const INSTRUCTIONS = `旅行分帳房間的花費紀錄，金額都是新台幣整數元。
+const INSTRUCTIONS = `旅行分帳房間的花費紀錄。花費可以用台幣（整數元）或外幣記，外幣會換算成台幣結算。付款紀錄一律是新台幣整數元。
 這個連線已綁定使用者的旅行房間與本人身分，直接呼叫工具查詢或記帳即可。
 花費是幫大家付款的錢，付款是還錢或先收公費，兩種分開記。
 收款帳號只能查詢，要填寫或修改請使用者到網頁操作。
@@ -81,7 +82,16 @@ const INSTRUCTIONS = `旅行分帳房間的花費紀錄，金額都是新台幣�
 
 const nameSchema = z.string().describe("花費名稱，最多 40 字");
 // 範圍不寫在這裡，套件擋下時回的是英文。由工具自己檢查，回中文
-const amountSchema = z.number().describe(`金額，新台幣整數元，0 到 ${ITEM_PRICE_MAX}`);
+const amountSchema = z
+  .number()
+  .describe(`金額。台幣是 0 到 ${ITEM_PRICE_MAX} 的整數，外幣是原本的外幣金額，最多 2 位小數`);
+const addCurrencySchema = z.enum(TRIP_CURRENCIES).describe("幣別，不填就是台幣 TWD");
+const updateCurrencySchema = z
+  .enum(TRIP_CURRENCIES)
+  .describe("幣別，不填就維持原本的幣別。原本是外幣且有填 amount 時一定要填");
+const exchangeRateSchema = z
+  .number()
+  .describe("1 元外幣換多少台幣，最多 6 位小數。選外幣一定要填，沒說就問使用者，不要自己猜");
 const paidBySchema = z.string().describe("付款人，要和名單上的名字一樣");
 const revisionSchema = z.number().describe("get_trip 回傳的 revision，用來避免蓋掉別人的修改");
 const splitWithSchema = z
@@ -132,6 +142,20 @@ function resolveSplit(
   return { splitMode: shares ? "ratio" : "equal", weights };
 }
 
+/** 台幣填價格，外幣填外幣金額和匯率。 */
+function toMoney(currency: TripCurrency, amount: number, exchangeRate: number | null) {
+  if (currency === "TWD") {
+    if (exchangeRate !== null) {
+      throw new ToolError("台幣不用填 exchange_rate。");
+    }
+    return { price: amount };
+  }
+  if (exchangeRate === null) {
+    throw new ToolError("外幣要填 exchange_rate。先問使用者匯率，不要自己猜。");
+  }
+  return { currency, originalAmount: amount, exchangeRate };
+}
+
 function parseRevision(revision: number): number {
   const parsed = tripRevisionNumberSchema.safeParse(revision);
   if (!parsed.success) {
@@ -163,7 +187,14 @@ function describeTrip(identity: TripAiLinkIdentity, trip: PublicTripDto) {
       expense_id: item.id,
       revision: item.revision,
       name: item.name,
-      amount: item.price,
+      ...(item.originalAmount === null
+        ? { amount: item.price }
+        : {
+            amount: item.originalAmount,
+            amount_twd: item.price,
+            currency: item.currency,
+            exchange_rate: item.exchangeRate,
+          }),
       paid_by: nameById.get(item.payerMemberId),
       edited_by: item.editorMemberId ? nameById.get(item.editorMemberId) : null,
       split: item.splitMode,
@@ -255,7 +286,7 @@ export function createTripMcpServer(
     const parsed = tripItemBodySchema.safeParse(item);
     if (!parsed.success) {
       throw new ToolError(
-        `花費名稱要 1 到 40 字，金額要 0 到 ${ITEM_PRICE_MAX} 的整數，份數要 0 到 ${SHARE_WEIGHT_MAX} 的整數，至少要有一個人分。`,
+        `花費名稱要 1 到 40 字，台幣金額要 0 到 ${ITEM_PRICE_MAX} 的整數，外幣換算後也不能超過，外幣最多 2 位小數、匯率大於 0 最多 6 位小數，份數要 0 到 ${SHARE_WEIGHT_MAX} 的整數，至少要有一個人分。`,
       );
     }
     const res = current
@@ -325,6 +356,8 @@ export function createTripMcpServer(
         .object({
           name: nameSchema,
           amount: amountSchema,
+          currency: addCurrencySchema.optional(),
+          exchange_rate: exchangeRateSchema.optional(),
           paid_by: paidBySchema,
           split_with: splitWithSchema.optional(),
           shares: sharesSchema.optional(),
@@ -332,7 +365,7 @@ export function createTripMcpServer(
         .strict(),
       annotations: writes(false, false),
     },
-    ({ name, amount, paid_by, split_with, shares }) =>
+    ({ name, amount, currency, exchange_rate, paid_by, split_with, shares }) =>
       respond(async () => {
         ensureOpen();
         const trip = await readTripData();
@@ -343,7 +376,7 @@ export function createTripMcpServer(
         const everyone = active.map((member) => member.name);
         return save(trip, null, {
           name,
-          price: amount,
+          ...toMoney(currency ?? "TWD", amount, exchange_rate ?? null),
           payerId: memberIdByName(trip, paid_by),
           editorId: requireContext().identity.memberId,
           ...resolveSplit(trip, split_with ?? (shares ? undefined : everyone), shares),
@@ -355,13 +388,16 @@ export function createTripMcpServer(
     "update_expense",
     {
       title: "修改花費",
-      description: "修改一筆花費，只填要改的欄位，其他維持原本的。要先用 get_trip 取得 revision。",
+      description:
+        "修改一筆花費，只填要改的欄位，其他維持原本的。原本是外幣、有填 amount 時一定要填 currency。要先用 get_trip 取得 revision。",
       inputSchema: z
         .object({
           expense_id: z.string().describe("get_trip 回傳的 expense_id"),
           revision: revisionSchema,
           name: nameSchema.optional(),
           amount: amountSchema.optional(),
+          currency: updateCurrencySchema.optional(),
+          exchange_rate: exchangeRateSchema.optional(),
           paid_by: paidBySchema.optional(),
           split_with: splitWithSchema.optional(),
           shares: sharesSchema.optional(),
@@ -369,7 +405,7 @@ export function createTripMcpServer(
         .strict(),
       annotations: writes(true, true),
     },
-    ({ expense_id, revision, name, amount, paid_by, split_with, shares }) =>
+    ({ expense_id, revision, name, amount, currency, exchange_rate, paid_by, split_with, shares }) =>
       respond(async () => {
         ensureOpen();
         const checkedRevision = parseRevision(revision);
@@ -378,9 +414,20 @@ export function createTripMcpServer(
         if (!item) {
           throw failure("item_not_found");
         }
+        const sameCurrency = currency === undefined || currency === item.currency;
+        if (item.currency !== "TWD" && amount !== undefined && currency === undefined) {
+          throw new ToolError("原本是外幣，改金額時請一起填 currency。");
+        }
+        if (!sameCurrency && amount === undefined) {
+          throw new ToolError("換幣別時 amount 也要填。");
+        }
         return save(trip, { id: item.id, revision: checkedRevision }, {
           name: name ?? item.name,
-          price: amount ?? item.price,
+          ...toMoney(
+            currency ?? item.currency,
+            amount ?? item.originalAmount ?? item.price,
+            exchange_rate ?? (sameCurrency ? item.exchangeRate : null),
+          ),
           payerId: paid_by === undefined ? item.payerMemberId : memberIdByName(trip, paid_by),
           editorId: requireContext().identity.memberId,
           ...(resolveSplit(trip, split_with, shares) ?? {

@@ -29,7 +29,17 @@ import {
   TripRecordModal,
   useTripRecord,
 } from "@/components/trip-record-modal";
-import { getMemberTag, sortTripMembers } from "@/components/trip-view";
+import { getMemberTag, getOriginalAmountText, sortTripMembers } from "@/components/trip-view";
+import {
+  convertToTwd,
+  EXCHANGE_RATE_DECIMALS,
+  EXCHANGE_RATE_MAX,
+  hasAtMostDecimals,
+  ORIGINAL_AMOUNT_DECIMALS,
+  ORIGINAL_AMOUNT_MAX,
+  TRIP_CURRENCIES,
+  type TripCurrency,
+} from "@/lib/trip/currency";
 import { ITEM_NAME_MAX_LENGTH, ITEM_PRICE_MAX } from "@/lib/validation/room";
 
 interface TripItemModalProps {
@@ -44,7 +54,7 @@ interface TripItemModalProps {
   onRefresh: () => Promise<void>;
 }
 
-type Section = "payer" | "split";
+type Section = "currency" | "payer" | "split";
 
 function toDraft(trip: PublicTripDto, item: PublicTripItemDto | null): BillItemDraft {
   const draft = createBillItemDraft(
@@ -68,6 +78,17 @@ function parsePrice(text: string): number | null {
   return /^\d+$/.test(text) && Number(text) <= ITEM_PRICE_MAX ? Number(text) : null;
 }
 
+/** 還不能存的外幣金額或匯率回 null。 */
+export function parseDecimal(text: string, max: number, decimals: number): number | null {
+  const value = /^(\d+(\.\d+)?|\.\d+)$/.test(text.trim()) ? Number(text) : NaN;
+  return value <= max && hasAtMostDecimals(value, decimals) ? value : null;
+}
+
+/** 價格欄的文字。外幣是原本的金額。 */
+function toPriceText(item: PublicTripItemDto | null): string {
+  return item ? String(item.originalAmount ?? item.price) : "";
+}
+
 /** 新增或編輯一筆旅行花費。打開時才掛上，內容不受背景更新影響。 */
 export function TripItemModal({
   code,
@@ -81,14 +102,28 @@ export function TripItemModal({
   /** 表單照哪一份內容打開。儲存時發現別人改過，就換成最新的那份。 */
   const [current, setCurrent] = useState(item);
   const [name, setName] = useState(item?.name ?? "");
-  const [priceText, setPriceText] = useState(item ? String(item.price) : "");
+  const [currency, setCurrency] = useState<TripCurrency>(item?.currency ?? "TWD");
+  const [priceText, setPriceText] = useState(() => toPriceText(item));
+  const [rateText, setRateText] = useState(String(item?.exchangeRate ?? ""));
   const [payerId, setPayerId] = useState(item?.payerMemberId ?? editorId);
   const [split, setSplit] = useState(() => toDraft(trip, item));
   const [section, setSection] = useState<Section | null>(null);
 
   const { members } = trip;
   const input = validateBillItemInput(name, priceText, 0);
-  const price = parsePrice(priceText);
+  const isForeign = currency !== "TWD";
+  const originalAmount = parseDecimal(priceText, ORIGINAL_AMOUNT_MAX, ORIGINAL_AMOUNT_DECIMALS);
+  const exchangeRate = parseDecimal(rateText, EXCHANGE_RATE_MAX, EXCHANGE_RATE_DECIMALS) || null;
+  /** 外幣換算成台幣。金額或匯率還不能存時是 null。 */
+  const converted =
+    originalAmount === null || exchangeRate === null
+      ? null
+      : convertToTwd(originalAmount, exchangeRate);
+  const price = isForeign
+    ? converted !== null && converted <= ITEM_PRICE_MAX
+      ? converted
+      : null
+    : parsePrice(priceText);
   const isRatio = split.splitMode === "ratio";
   const sharing = members.filter(({ id }) => (split.weights[id] ?? 0) > 0);
   const shares =
@@ -109,7 +144,9 @@ export function TripItemModal({
       }
       setCurrent(latest);
       setName(latest.name);
-      setPriceText(String(latest.price));
+      setCurrency(latest.currency);
+      setPriceText(toPriceText(latest));
+      setRateText(String(latest.exchangeRate ?? ""));
       setPayerId(latest.payerMemberId);
       setSplit(toDraft(latestTrip, latest));
     },
@@ -124,7 +161,26 @@ export function TripItemModal({
       setError("填花費名稱");
       return;
     }
-    if (!input.ok) {
+    if (isForeign) {
+      if (originalAmount === null) {
+        setError(`價格是 0 到 ${formatAmount(ORIGINAL_AMOUNT_MAX)}，最多 ${ORIGINAL_AMOUNT_DECIMALS} 位小數`);
+        return;
+      }
+      if (exchangeRate === null) {
+        setSection("currency");
+        setError(
+          rateText.trim()
+            ? `匯率大於 0，最多 ${formatAmount(EXCHANGE_RATE_MAX)}，${EXCHANGE_RATE_DECIMALS} 位小數`
+            : "填匯率",
+        );
+        return;
+      }
+      if (price === null) {
+        setSection("currency");
+        setError(`換算後超過台幣 ${formatAmount(ITEM_PRICE_MAX)}`);
+        return;
+      }
+    } else if (!input.ok) {
       setError(input.message);
       return;
     }
@@ -135,8 +191,10 @@ export function TripItemModal({
     }
     void run("save", () =>
       saveTripItem(code, current, {
-        name: input.name,
-        price: input.price,
+        name: name.trim(),
+        ...(currency === "TWD" || originalAmount === null || exchangeRate === null
+          ? { price: price ?? 0 }
+          : { currency, originalAmount, exchangeRate }),
         payerId,
         editorId,
         splitMode: split.splitMode,
@@ -145,6 +203,7 @@ export function TripItemModal({
     );
   };
 
+  const currencyText = isForeign && exchangeRate !== null ? `${currency} × ${exchangeRate}` : currency;
   const splitText = `${isRatio ? "按比例" : "平分"} ${sharing.length} 人`;
 
   return (
@@ -169,6 +228,7 @@ export function TripItemModal({
             value={priceText}
             placeholder="價格"
             ariaLabel="價格"
+            decimal={isForeign}
             onChange={(next) => {
               setPriceText(next);
               setError(null);
@@ -184,13 +244,73 @@ export function TripItemModal({
           ? {
               title: "刪除花費確認",
               row: (
-                <ListRow name={current.name} values={[formatAmount(current.price)]} strong />
+                <ListRow
+                  name={current.name}
+                  tag={getOriginalAmountText(current)}
+                  values={[formatAmount(current.price)]}
+                  strong
+                />
               ),
               action: () => deleteTripItem(code, current),
             }
           : undefined
       }
     >
+      <ListRow
+        name="幣別"
+        tone="muted"
+        ariaLabel={`幣別 ${currencyText}`}
+        trail={<RowValue text={currencyText} open={section === "currency"} />}
+        expand={{
+          open: section === "currency",
+          onToggle: () => toggleSection("currency"),
+          hideArrow: true,
+          children: (
+            <div className={`${PANEL} space-y-3 pt-3 pb-3.5`}>
+              <div role="radiogroup" aria-label="幣別" className="grid grid-cols-4 gap-2">
+                {TRIP_CURRENCIES.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={option === currency}
+                    onClick={() => {
+                      if (option !== currency) {
+                        setCurrency(option);
+                        // 不同幣別的匯率差很多，不沿用
+                        setRateText("");
+                        setError(null);
+                      }
+                    }}
+                    className="ticket-chip"
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+              {isForeign ? (
+                <label className="flex items-center gap-3 text-[14px] text-[var(--muted)]">
+                  <span className="flex-1">匯率</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={rateText}
+                    onChange={(event) => {
+                      setRateText(event.target.value);
+                      setError(null);
+                    }}
+                    aria-label="匯率"
+                    className="ticket-rate"
+                  />
+                  <span className="min-w-[84px] text-right text-[15px] whitespace-nowrap text-[var(--text)] tabular-nums">
+                    台幣 {converted === null ? "—" : formatAmount(converted)}
+                  </span>
+                </label>
+              ) : null}
+            </div>
+          ),
+        }}
+      />
       <TripMemberRow
         label="付款人"
         members={members}

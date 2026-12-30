@@ -8,6 +8,8 @@ interface AmountInputProps {
   onChange: (next: string) => void;
   placeholder: string;
   ariaLabel: string;
+  /** 可以打小數。 */
+  decimal?: boolean;
   className?: string;
 }
 
@@ -17,13 +19,17 @@ export function AmountInput({
   onChange,
   placeholder,
   ariaLabel,
+  decimal = false,
   className = "ticket-input text-right",
 }: AmountInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   /** 游標右邊有幾個字，不算逗號。加了逗號之後照這個放回去，游標才不會跳到最後。 */
   const afterCaretRef = useRef<number | null>(null);
   // 用文字加逗號，打到超過上限時也一樣，不會忽然變一種樣子
-  const text = /^\d+$/.test(value) ? value.replace(/\B(?=(\d{3})+$)/g, ",") : value;
+  const [whole, ...rest] = decimal ? value.split(/(?=\.)/) : [value];
+  const text = /^\d+$/.test(whole)
+    ? [whole.replace(/\B(?=(\d{3})+$)/g, ","), ...rest].join("")
+    : value;
 
   useLayoutEffect(() => {
     if (afterCaretRef.current === null) {
@@ -47,7 +53,7 @@ export function AmountInput({
     <input
       ref={inputRef}
       type="text"
-      inputMode="numeric"
+      inputMode={decimal ? "decimal" : "numeric"}
       value={text}
       onChange={(event) => {
         const { value: typed, selectionStart } = event.target;

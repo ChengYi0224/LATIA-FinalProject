@@ -221,6 +221,9 @@ beforeEach(() => {
         id: I_1,
         name: "火車票",
         price: 1500,
+        currency: "TWD",
+        originalAmount: null,
+        exchangeRate: null,
         splitMode: "equal",
         payerMemberId: M_B,
         editorMemberId: M_A,
@@ -487,6 +490,9 @@ describe("MCP（/api/mcp?ai=...）", () => {
     expect(saveTripItem).toHaveBeenLastCalledWith(ROOM_ID, null, {
       name: "晚餐",
       price: 1200,
+      currency: "TWD",
+      originalAmount: null,
+      exchangeRate: null,
       payerId: M_A,
       editorId: M_B,
       splitMode: "equal",
@@ -535,6 +541,136 @@ describe("MCP（/api/mcp?ai=...）", () => {
       null,
       expect.objectContaining({ weights: { [M_A]: 1, [M_B]: 1 } }),
     );
+  });
+
+  it("外幣要有匯率才記；查詢與修改的 amount 都是原幣，外幣改金額要填幣別", async () => {
+    const linkB = await generateLink(M_B);
+    const init = await rawMcp(linkB, "initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "test", version: "1.0" },
+    });
+    expect(init.json.result.instructions).not.toContain("金額都是新台幣整數元");
+
+    const listed = await rawMcp(linkB, "tools/list", {});
+    const tools = new Map<string, { inputSchema: { properties: Record<string, { description: string }> } }>(
+      listed.json.result.tools.map((tool: { name: string; inputSchema: { properties: Record<string, { description: string }> } }) => [
+        tool.name,
+        tool,
+      ]),
+    );
+    expect(tools.get("add_expense")!.inputSchema.properties.currency.description).toContain("不填就是台幣");
+    const updateCurrencyDesc = tools.get("update_expense")!.inputSchema.properties.currency.description;
+    expect(updateCurrencyDesc).toContain("維持原本的幣別");
+    expect(updateCurrencyDesc).not.toContain("不填就是台幣");
+
+    const ramen = { name: "拉麵", amount: 1500, currency: "JPY", paid_by: "小華" };
+    const missing = await call(linkB, "add_expense", ramen);
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toContain("先問使用者匯率");
+    await call(linkB, "add_expense", { ...ramen, exchange_rate: 0.215 });
+    expect(saveTripItem).toHaveBeenLastCalledWith(
+      ROOM_ID,
+      null,
+      expect.objectContaining({ price: 323, currency: "JPY", originalAmount: 1500 }),
+    );
+
+    Object.assign(state.trip.items[0], {
+      price: 323,
+      currency: "JPY",
+      originalAmount: 1500,
+      exchangeRate: 0.215,
+    });
+    const queried = JSON.parse((await call(linkB, "get_trip")).text).expenses[0];
+    expect(queried).toMatchObject({
+      amount: 1500,
+      amount_twd: 323,
+      currency: "JPY",
+      exchange_rate: 0.215,
+    });
+    expect(queried).not.toHaveProperty("original_amount");
+
+    const target = { expense_id: I_1, revision: 3 };
+    vi.mocked(saveTripItem).mockClear();
+    const missingCurrency = await call(linkB, "update_expense", { ...target, amount: 400 });
+    expect(missingCurrency.isError).toBe(true);
+    expect(missingCurrency.text).toContain("currency");
+    expect(saveTripItem).not.toHaveBeenCalled();
+
+    // 查到的欄位原樣送回，金額不能變
+    const echoed = await call(linkB, "update_expense", {
+      ...target,
+      name: "拉麵大碗",
+      amount: queried.amount,
+      currency: queried.currency,
+      exchange_rate: queried.exchange_rate,
+    });
+    expect(echoed.isError).toBe(false);
+    expect(saveTripItem).toHaveBeenLastCalledWith(
+      ROOM_ID,
+      { id: I_1, revision: 3 },
+      expect.objectContaining({
+        name: "拉麵大碗",
+        price: 323,
+        currency: "JPY",
+        originalAmount: 1500,
+        exchangeRate: 0.215,
+      }),
+    );
+
+    // 只改名稱，沒填 amount 和 currency 時維持原本的幣別和金額
+    await call(linkB, "update_expense", { ...target, paid_by: "阿義" });
+    expect(saveTripItem).toHaveBeenLastCalledWith(
+      ROOM_ID,
+      { id: I_1, revision: 3 },
+      expect.objectContaining({
+        price: 323,
+        currency: "JPY",
+        originalAmount: 1500,
+        exchangeRate: 0.215,
+        payerId: M_A,
+      }),
+    );
+
+    await call(linkB, "update_expense", { ...target, currency: "JPY", amount: 2000 });
+    expect(saveTripItem).toHaveBeenLastCalledWith(
+      ROOM_ID,
+      { id: I_1, revision: 3 },
+      expect.objectContaining({ price: 430, currency: "JPY", exchangeRate: 0.215 }),
+    );
+    const noAmount = await call(linkB, "update_expense", { ...target, currency: "TWD" });
+    expect(noAmount.text).toContain("amount 也要填");
+    const twdWithRate = await call(linkB, "update_expense", {
+      ...target,
+      currency: "TWD",
+      amount: 300,
+      exchange_rate: 0.215,
+    });
+    expect(twdWithRate.isError).toBe(true);
+    expect(twdWithRate.text).toContain("台幣不用填 exchange_rate");
+    await call(linkB, "update_expense", { ...target, currency: "TWD", amount: 300 });
+    expect(saveTripItem).toHaveBeenLastCalledWith(
+      ROOM_ID,
+      { id: I_1, revision: 3 },
+      expect.objectContaining({ price: 300, currency: "TWD", originalAmount: null }),
+    );
+    Object.assign(state.trip.items[0], {
+      price: 300,
+      currency: "TWD",
+      originalAmount: null,
+      exchangeRate: null,
+    });
+    const addTwdRate = await call(linkB, "add_expense", {
+      name: "午餐",
+      amount: 120,
+      exchange_rate: 0.215,
+      paid_by: "小華",
+    });
+    expect(addTwdRate.isError).toBe(true);
+    expect(addTwdRate.text).toContain("台幣不用填 exchange_rate");
+    const editTwdRate = await call(linkB, "update_expense", { ...target, exchange_rate: 0.215 });
+    expect(editTwdRate.isError).toBe(true);
+    expect(editTwdRate.text).toContain("台幣不用填 exchange_rate");
   });
 
   it("付款只能記自己付的，修改和刪除照本人的權限", async () => {
@@ -598,6 +734,9 @@ describe("MCP（/api/mcp?ai=...）", () => {
     expect(saveTripItem).toHaveBeenCalledWith(ROOM_ID, { id: I_1, revision: 3 }, {
       name: "火車票",
       price: 1600,
+      currency: "TWD",
+      originalAmount: null,
+      exchangeRate: null,
       payerId: M_B,
       editorId: M_B,
       splitMode: "equal",

@@ -16,6 +16,7 @@ import type {
 } from "@/lib/db/types";
 import { hashClientNetwork } from "@/lib/rooms/quota";
 import { calculateTrip, type TripTransfer } from "@/lib/trip/calculate";
+import type { TripCurrency } from "@/lib/trip/currency";
 import {
   EXPECTED_TOTAL_MAX,
   MAX_BILL_ITEMS,
@@ -51,6 +52,9 @@ export interface PublicTripItemDto {
   id: string;
   name: string;
   price: number;
+  currency: TripCurrency;
+  originalAmount: number | null;
+  exchangeRate: number | null;
   payerMemberId: string;
   editorMemberId: string | null;
   revision: number;
@@ -116,6 +120,9 @@ export function buildPublicTripDto(trip: TripDataRecord, isOwner = false): Publi
       id: item.id,
       name: item.name,
       price: item.price,
+      currency: item.currency,
+      originalAmount: item.originalAmount,
+      exchangeRate: item.exchangeRate,
       payerMemberId: item.payerMemberId,
       editorMemberId: item.editorMemberId,
       revision: item.revision,

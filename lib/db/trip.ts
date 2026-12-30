@@ -16,6 +16,7 @@ import type {
   TripPaymentBody,
   UpdateTripMemberBody,
 } from "@/lib/validation/room";
+import type { TripCurrency } from "@/lib/trip/currency";
 import type { Sha256Hex } from "@/lib/vote/crypto";
 
 export interface TripDataRecord {
@@ -25,6 +26,9 @@ export interface TripDataRecord {
     id: string;
     name: string;
     price: number;
+    currency: TripCurrency;
+    originalAmount: number | null;
+    exchangeRate: number | null;
     splitMode: SplitMode;
     payerMemberId: string;
     /** 最後編輯的人。 */
@@ -58,6 +62,9 @@ interface TripPayload {
     id: string;
     name: string;
     price: number;
+    currency?: TripCurrency;
+    original_amount?: number | null;
+    exchange_rate?: number | null;
     split_mode: SplitMode;
     payer_member_id: string;
     editor_member_id: string | null;
@@ -243,6 +250,10 @@ export function createTripDb(client?: SupabaseClient): TripDb {
           id: row.id,
           name: row.name,
           price: row.price,
+          // 舊的資料庫函式沒有這三欄，當成台幣
+          currency: row.currency ?? "TWD",
+          originalAmount: row.original_amount ?? null,
+          exchangeRate: row.exchange_rate ?? null,
           splitMode: row.split_mode,
           payerMemberId: row.payer_member_id,
           editorMemberId: row.editor_member_id,
@@ -469,6 +480,14 @@ export function createTripDb(client?: SupabaseClient): TripDb {
         p_payer_member_id: item.payerId,
         p_split_mode: item.splitMode,
         p_weights: item.weights,
+        // 台幣不送外幣的參數，資料庫還沒更新時也存得進去
+        ...(item.currency === "TWD"
+          ? {}
+          : {
+              p_currency: item.currency,
+              p_original_amount: item.originalAmount,
+              p_exchange_rate: item.exchangeRate,
+            }),
       }),
     deleteTripItem: (roomId, current) =>
       mutateTrip("delete_trip_item", {

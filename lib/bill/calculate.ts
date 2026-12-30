@@ -80,7 +80,7 @@ export function addFractions(a: Fraction, b: Fraction): Fraction {
 }
 
 /** 以 BigInt 精確執行四捨五入到整數元（非負值採 .5 進位）。 */
-function roundHalfUp(num: bigint, den: bigint): number {
+export function roundHalfUp(num: bigint, den: bigint): number {
   if (den <= ZERO) {
     throw new Error("Denominator must be positive");
   }

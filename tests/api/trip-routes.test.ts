@@ -101,6 +101,7 @@ import {
   updateTripMember,
 } from "@/lib/db/trip";
 
+const TWD = { currency: "TWD", originalAmount: null, exchangeRate: null };
 const BODY = {
   name: "晚餐",
   price: 1200,
@@ -152,6 +153,9 @@ beforeEach(() => {
         id: I_1,
         name: "火車票",
         price: 1500,
+        currency: "TWD",
+        originalAmount: null,
+        exchangeRate: null,
         splitMode: "equal",
         payerMemberId: M_B,
         editorMemberId: M_A,
@@ -230,6 +234,9 @@ describe("旅行房間 API", () => {
           id: I_1,
           name: "午餐",
           price: 300,
+          currency: "TWD",
+          originalAmount: null,
+          exchangeRate: null,
           splitMode: "equal",
           payerMemberId: M_B,
           editorMemberId: M_B,
@@ -240,6 +247,9 @@ describe("旅行房間 API", () => {
           id: "40000000-0000-0000-0000-000000000002",
           name: "車票",
           price: 300,
+          currency: "TWD",
+          originalAmount: null,
+          exchangeRate: null,
           splitMode: "equal",
           payerMemberId: M_C,
           editorMemberId: M_C,
@@ -250,6 +260,9 @@ describe("旅行房間 API", () => {
           id: "40000000-0000-0000-0000-000000000003",
           name: "門票",
           price: 150,
+          currency: "TWD",
+          originalAmount: null,
+          exchangeRate: null,
           splitMode: "equal",
           payerMemberId: M_C,
           editorMemberId: M_C,
@@ -347,14 +360,46 @@ describe("旅行房間 API", () => {
     expect((await putSettlement(req("PUT", { method: "direct" }, owner), roomCtx)).status).toBe(404);
   });
 
+  it("外幣換算成台幣存，不合規定的不存也不扣額度", async () => {
+    const { price, ...rest } = BODY;
+    const jpy = { ...rest, currency: "JPY", originalAmount: 1500, exchangeRate: 0.215 };
+    expect((await postItem(req("POST", jpy), roomCtx)).status).toBe(201);
+    expect(saveTripItem).toHaveBeenLastCalledWith(ROOM_ID, null, { ...jpy, price: 323 });
+
+    vi.mocked(saveTripItem).mockClear();
+    vi.mocked(takeRoomQuota).mockClear();
+    for (const bad of [
+      { ...jpy, exchangeRate: undefined },
+      { ...jpy, originalAmount: undefined },
+      { ...jpy, price },
+      { ...BODY, exchangeRate: 1 },
+      { ...BODY, currency: null },
+      { ...jpy, currency: "GBP" },
+      { ...jpy, exchangeRate: 0 },
+      { ...jpy, exchangeRate: 1001 },
+      { ...jpy, exchangeRate: 0.1234567 },
+      { ...jpy, originalAmount: -1 },
+      { ...jpy, originalAmount: 12.345 },
+      // 換算後超過台幣上限
+      { ...jpy, originalAmount: 1_000_000 },
+    ]) {
+      expect((await postItem(req("POST", bad), roomCtx)).status).toBe(400);
+    }
+    expect(saveTripItem).not.toHaveBeenCalled();
+    expect(takeRoomQuota).not.toHaveBeenCalled();
+  });
+
   it("不用房主金鑰就能新增、修改、刪除花費", async () => {
     const added = await postItem(req("POST", BODY), roomCtx);
     expect(added.status).toBe(201);
-    expect(saveTripItem).toHaveBeenLastCalledWith(ROOM_ID, null, BODY);
+    expect(saveTripItem).toHaveBeenLastCalledWith(ROOM_ID, null, { ...BODY, ...TWD });
     expect(takeRoomQuota).toHaveBeenCalledWith(expect.any(String), 3);
 
     expect((await putItem(put(), ctx(I_1))).status).toBe(200);
-    expect(saveTripItem).toHaveBeenLastCalledWith(ROOM_ID, { id: I_1, revision: 3 }, BODY);
+    expect(saveTripItem).toHaveBeenLastCalledWith(ROOM_ID, { id: I_1, revision: 3 }, {
+      ...BODY,
+      ...TWD,
+    });
 
     expect((await deleteItem(del(), ctx(I_1))).status).toBe(200);
     expect(deleteTripItem).toHaveBeenCalledWith(ROOM_ID, { id: I_1, revision: 3 });
@@ -463,14 +508,14 @@ describe("旅行房間 API", () => {
     state.trip.members[1].isActive = false;
     const res = await postItem(req("POST", BODY), roomCtx);
     expect(res.status).toBe(201);
-    expect(saveTripItem).toHaveBeenCalledWith(ROOM_ID, null, BODY);
+    expect(saveTripItem).toHaveBeenCalledWith(ROOM_ID, null, { ...BODY, ...TWD });
   });
 
   it("新增花費時少了剛加進名單的成員，一樣能存進去", async () => {
     state.trip.members.push({ id: M_C, name: "小美", isActive: true, payment: null });
     const res = await postItem(req("POST", BODY), roomCtx);
     expect(res.status).toBe(201);
-    expect(saveTripItem).toHaveBeenCalledWith(ROOM_ID, null, BODY);
+    expect(saveTripItem).toHaveBeenCalledWith(ROOM_ID, null, { ...BODY, ...TWD });
     expect(takeRoomQuota).toHaveBeenCalledWith(expect.any(String), 4);
   });
 
