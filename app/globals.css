@@ -805,6 +805,23 @@ button {
   animation: sheet-up 280ms var(--ease-out-expo) both;
 }
 
+/* 確認視窗避開剛才按的按鈕時，離開底部，四個角都要圓 */
+.modal-scrim[data-place="center"] {
+  align-items: center;
+  padding-inline: 16px;
+}
+
+.modal-scrim[data-place="top"] {
+  align-items: flex-start;
+  padding-inline: 16px;
+}
+
+.modal-scrim:is([data-place="center"], [data-place="top"]) > .modal-sheet {
+  border-radius: var(--r-modal);
+  border-bottom-width: 1px;
+  padding-bottom: 20px;
+}
+
 /* React View Transitions (Next.js 16 + React 19.3) */
 ::view-transition {
   pointer-events: none;

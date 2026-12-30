@@ -500,6 +500,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
 
       <Modal
         open={Boolean(revealTarget)}
+        confirm
         title="揭曉後不能再投票"
         ornament={
           <>
@@ -536,6 +537,7 @@ export function ManageScreen({ code }: ManageScreenProps) {
 
       <Modal
         open={closeModalOpen}
+        confirm
         title="結束後不能再投票"
         onClose={() => {
           if (!closing) {

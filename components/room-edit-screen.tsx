@@ -306,7 +306,10 @@ export function RoomEditScreen({ code: rawCode }: { code: string }) {
         />
       )}
       <Modal
+        // 名單變了就當成新的確認，位置重新避開剛才按的「儲存」
+        key={[...collect, "/", ...refund].join("、")}
         open={repay !== null}
+        confirm
         title={collect.length > 0 ? collectText : refundText}
         onClose={() => {
           if (!confirming) {

@@ -180,6 +180,28 @@ def assert_aligned(page) -> None:
     assert not bad, f"清單沒有對齊：{bad}"
 
 
+def assert_apart(page, pressed) -> None:
+    """確認視窗的按鈕不能疊在剛才按的位置上，不然連按兩下就直接確認了。"""
+    dialog = page.locator(".modal-scrim[data-place] [role=dialog]")
+    expect(dialog).to_be_visible()
+    page.wait_for_timeout(400)
+    for item in dialog.locator("button").all():
+        box = item.bounding_box()
+        apart = (box["y"] >= pressed["y"] + pressed["height"] or box["y"] + box["height"] <= pressed["y"]
+                 or box["x"] >= pressed["x"] + pressed["width"] or box["x"] + box["width"] <= pressed["x"])
+        assert apart, f"確認視窗的「{item.inner_text()}」疊在剛才按的按鈕上：{box} {pressed}"
+    sheet = dialog.bounding_box()
+    view = page.viewport_size
+    assert sheet["y"] >= 0 and sheet["y"] + sheet["height"] <= view["height"] + 1, f"確認視窗超出畫面：{sheet}"
+
+
+def click_to_confirm(page, button) -> None:
+    """按下去會跳出確認視窗的按鈕。"""
+    pressed = button.bounding_box()
+    button.click()
+    assert_apart(page, pressed)
+
+
 def maybe_shot(page, filename: str) -> None:
     if not SCREENSHOT_DIR:
         return
@@ -404,7 +426,7 @@ def run_batch_items_flow(browser) -> None:
     add_items(("打錯", "1"), ("也打錯", "2"))
 
     dialog = page.get_by_role("dialog")
-    button("全部清除").click()
+    click_to_confirm(page, button("全部清除"))
     dialog.get_by_role("button", name="取消").click()
     expect(page.get_by_text("也打錯")).to_be_visible()
     button("全部清除").click()
@@ -890,7 +912,7 @@ def run_edit_room_flow(browser) -> None:
     expect(page.get_by_text("有人投過了，不能關掉")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "360px 有橫向捲軸"
 
-    page.get_by_role("button", name="儲存").click()
+    click_to_confirm(page, page.get_by_role("button", name="儲存"))
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_text("儲存後要重新跟乙收款")).to_be_visible()
     assert_aligned(page)
@@ -903,8 +925,10 @@ def run_edit_room_flow(browser) -> None:
     page.get_by_role("button", name="儲存").click()
     expect(dialog.get_by_text("儲存後要重新跟乙收款")).to_be_visible()
     room["bill"]["members"][2]["paidAt"] = "2026-12-29T10:05:00.000Z"
+    pressed = dialog.get_by_role("button", name="儲存").bounding_box()
     dialog.get_by_role("button", name="儲存").click()
     expect(dialog.get_by_text("儲存後要重新跟乙、丙收款")).to_be_visible()
+    assert_apart(page, pressed)
     assert saved == []
     dialog.get_by_role("button", name="儲存").click()
     expect(page.get_by_role("heading", name="週六火鍋")).to_be_visible()
@@ -1273,6 +1297,20 @@ def run_modal_scrim_flow(browser) -> None:
     assert page.locator(".modal-scrim").bounding_box() == {"x": 0, "y": 0, "width": 1280, "height": 800}
     page.mouse.click(20, 20)
     expect(page.get_by_role("dialog")).to_have_count(0)
+
+    # 「揭曉」在畫面的每個高度，確認視窗都要避開它
+    for height in (568, 640, 844):
+        page.set_viewport_size({"width": 360, "height": height})
+        reveal = page.get_by_role("button", name="揭曉")
+        for top in (0, height // 2 - 120, height - 330):
+            page.evaluate("(top) => { document.querySelector('h1').style.paddingTop = `${top}px`; }", top)
+            page.wait_for_timeout(100)
+            click_to_confirm(page, reveal)
+            page.keyboard.press("Escape")
+            expect(page.get_by_role("dialog")).to_have_count(0)
+
+    page.get_by_role("button", name="更多").click()
+    click_to_confirm(page, page.get_by_role("menuitem", name="關閉房間"))
     context.close()
     print("PASS: modal scrim flow")
 

@@ -858,6 +858,7 @@ export function BillRoomFlow({
 
         <Modal
           open={clearItemsOpen}
+          confirm
           title={`清除 ${draft.items.length} 筆品項`}
           onClose={() => setClearItemsOpen(false)}
           actions={

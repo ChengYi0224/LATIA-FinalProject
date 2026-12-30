@@ -842,6 +842,7 @@ export function AdminTemplatesPanel({
       {/* 刪除台詞確認 Modal */}
       <Modal
         open={Boolean(deletePhraseTarget)}
+        confirm
         title="刪除台詞確認"
         onClose={() => {
           if (!deletingPhrase) {

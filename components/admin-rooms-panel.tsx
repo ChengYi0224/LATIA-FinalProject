@@ -306,6 +306,7 @@ export function AdminRoomsPanel({
       {/* 關閉房間確認 Modal */}
       <Modal
         open={Boolean(closeTarget)}
+        confirm
         title="關閉房間確認"
         onClose={() => {
           if (!closing) {
@@ -344,6 +345,7 @@ export function AdminRoomsPanel({
       {/* 刪除房間確認 Modal */}
       <Modal
         open={Boolean(deleteTarget)}
+        confirm
         title="刪除房間確認"
         onClose={() => {
           if (!deleting) {

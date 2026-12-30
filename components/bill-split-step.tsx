@@ -541,6 +541,7 @@ export function BillSplitStep({
 
       <Modal
         open={clearOpen}
+        confirm
         title="清除所有人的分帳"
         onClose={() => setClearOpen(false)}
         actions={

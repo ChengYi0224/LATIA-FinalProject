@@ -1,10 +1,63 @@
 "use client";
 
-import { useEffect, useEffectEvent, useId, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
+
+/** 最後按的那顆按鈕的位置。按鈕所在的視窗可能已經換掉，所以按下去時就記。 */
+let lastPressed: DOMRect | null = null;
+
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "click",
+    (event) => {
+      const button = (event.target as Element | null)?.closest?.("button");
+      if (button) {
+        lastPressed = button.getBoundingClientRect();
+      }
+    },
+    true,
+  );
+}
+
+/** 和剛才那顆按鈕至少隔這麼遠，手指稍微偏掉也不會按到。 */
+const SAFE_GAP = 16;
+
+/** 確認視窗剛打開的這段時間，連按的第二下會點到遮罩，不能把視窗關掉。 */
+const DOUBLE_TAP_MS = 400;
+
+/** 確認視窗放哪裡，按鈕才不會疊在剛才按的那顆上。預設在底部，會疊到就往上移。 */
+function findSafePlace(sheet: HTMLElement, actions: HTMLElement): "bottom" | "center" | "top" {
+  const pressed = lastPressed;
+  if (!pressed) {
+    return "bottom";
+  }
+  // 視窗還在滑進來，用排版的高度算，不量動畫中的位置
+  const height = sheet.offsetHeight;
+  const tops = {
+    bottom: window.innerHeight - height,
+    center: (window.innerHeight - height) / 2,
+    top: 0,
+  };
+  const isSafe = (place: keyof typeof tops) => {
+    const top = tops[place] + actions.offsetTop;
+    return (
+      top - SAFE_GAP >= pressed.bottom || top + actions.offsetHeight + SAFE_GAP <= pressed.top
+    );
+  };
+  return (["bottom", "center", "top"] as const).find(isSafe) ?? "bottom";
+}
 
 interface ModalProps {
   open: boolean;
+  /** 確認才執行的視窗。按鈕會避開剛才按的那顆，連按兩下才不會直接確認。 */
+  confirm?: boolean;
   title: string;
   onClose: () => void;
   children?: ReactNode;
@@ -16,9 +69,20 @@ interface ModalProps {
 /**
  * 底部滑出確認視窗（桌面維持置中比例），取代瀏覽器內建 alert 與 confirm。
  */
-export function Modal({ open, title, onClose, children, actions, ornament }: ModalProps) {
+export function Modal({
+  open,
+  confirm = false,
+  title,
+  onClose,
+  children,
+  actions,
+  ornament,
+}: ModalProps) {
   const titleId = useId();
+  const scrimRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const openedAtRef = useRef(0);
 
   // onClose 每次重畫都是新的；放進相依會讓下面的 focus 重跑，搶走輸入框焦點
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
@@ -43,6 +107,14 @@ export function Modal({ open, title, onClose, children, actions, ornament }: Mod
     };
   }, [open]);
 
+  // 畫出來之前就要決定位置，不然會看到它跳一下
+  useLayoutEffect(() => {
+    openedAtRef.current = performance.now();
+    if (open && confirm && scrimRef.current && sheetRef.current && actionsRef.current) {
+      scrimRef.current.dataset.place = findSafePlace(sheetRef.current, actionsRef.current);
+    }
+  }, [open, confirm]);
+
   if (!open) {
     return null;
   }
@@ -50,9 +122,11 @@ export function Modal({ open, title, onClose, children, actions, ornament }: Mod
   // 頁面外框有進場動畫，放在裡面的話 fixed 只會蓋住外框
   return createPortal(
     <div
+      ref={scrimRef}
       className="modal-scrim fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-[2px]"
       onClick={(event) => {
-        if (event.target === event.currentTarget) {
+        const tooSoon = confirm && performance.now() - openedAtRef.current < DOUBLE_TAP_MS;
+        if (event.target === event.currentTarget && !tooSoon) {
           onClose();
         }
       }}
@@ -73,7 +147,7 @@ export function Modal({ open, title, onClose, children, actions, ornament }: Mod
           {title}
         </h3>
         {children ? <div className="mt-3 text-[15px] text-[var(--muted)]">{children}</div> : null}
-        {actions ? <div className="mt-6 flex gap-2.5">{actions}</div> : null}
+        {actions ? <div ref={actionsRef} className="mt-6 flex gap-2.5">{actions}</div> : null}
       </div>
     </div>,
     document.body,
